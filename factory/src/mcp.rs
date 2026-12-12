@@ -21,7 +21,7 @@ fn call(home: &Path, key: &str, p: &Value) -> Result<String> {
                 args.is_null() || args.as_object().is_some_and(|m| m.is_empty()),
                 "unexpected arguments"
             );
-            Ok(crate::summary(home, &r).to_string())
+            Ok(crate::shared_status(crate::summary(home, &r)).to_string())
         }
         Some("read_output") => {
             ensure!(

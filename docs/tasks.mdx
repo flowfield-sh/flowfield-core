@@ -19,6 +19,7 @@ Save this as `refund.json`. It uses the Alpine image from the [first check](./ge
     {
       "id": "verify",
       "needs": ["calculate"],
+      "inputs": {"calculate": ["artifacts/cents.txt"]},
       "image": "alpine:3.22",
       "command": ["cat", ".inputs/calculate/artifacts/cents.txt"],
       "expect": "900"
@@ -39,9 +40,15 @@ flowfield-factory apply refund.json
 
 `plan` validates the recipe without starting the job. `apply` runs it. The first step writes a file. The second reads a private copy. If the output matches, the job waits and exits with code 3. Use [review and handoff](./review.mdx) to continue.
 
+## Which files should a step see?
+
+`needs` sets the order. The `inputs` map above gives the verifier just the amount. Leave out the map to copy all evidence from direct dependencies, including logs and diagnostics. Use `"inputs": {}` to wait for a step without copying anything from it. Each step still receives its own source tree.
+
+The same selection applies to a [workspace overlay](./review.mdx). A missing selected file stops the consumer before launch. Selecting files doesn’t isolate a host process.
+
 ## Change only what you need
 
-- **Add a repository.** Pass `--repo .` from a trusted Git root. The default is HEAD. Use `--at working` for tracked edits. Untracked files stay out. Pause edits while capturing. Git archives honor export attributes. Symlinks and submodules are unsupported.
+- **Add a repository.** Pass `--repo .` from a trusted Git root. The default is HEAD. Use `--at working` for tracked edits. Untracked files stay out. Resolve merge conflicts first. Pause edits while capturing. Git archives honor export attributes. Symlinks and submodules are unsupported.
 - **Run independent checks.** Steps without dependencies can overlap. Set `parallel` from 1 to 16 on the recipe. Give steps the same `resource` name to serialize access within a store.
 - **Retain failures.** Add `"diagnostics": ["failure.png"]` to a command or worker. Missing diagnostics are optional. Missing declared outputs fail the step.
 - **Skip unnecessary inference.** The [conditional repair example](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/repair.json) uses `unless` to skip a worker when the original answer is correct. Read the recipe before applying it. It can start a paid Codex session.

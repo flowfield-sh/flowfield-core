@@ -56,6 +56,13 @@ pub struct Step {
     pub id: String,
     #[serde(default)]
     pub needs: Vec<String>,
+    /// Absent keeps the original transfer behavior. An empty map orders work only.
+    #[serde(
+        default,
+        deserialize_with = "input_selection",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub inputs: Option<Inputs>,
     #[serde(default)]
     pub command: Vec<String>,
     #[serde(default)]
@@ -99,6 +106,81 @@ pub struct Match {
     pub step: String,
     pub stdout: String,
 }
+type Inputs = BTreeMap<String, Vec<String>>;
+
+// A generated recipe containing explicit null must never silently widen access.
+fn input_selection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Inputs>, D::Error> {
+    Inputs::deserialize(d).map(Some)
+}
+
+impl Step {
+    fn provides(&self, key: &str) -> bool {
+        if let Some(saved) = &self.saved {
+            return saved.hashes.contains_key(key);
+        }
+        match key.split_once('/') {
+            Some(("artifacts", rel)) => self.outputs.iter().any(|p| p.to_str() == Some(rel)),
+            Some(("diagnostics", rel)) => self.diagnostics.iter().any(|p| p.to_str() == Some(rel)),
+            _ => key == "stdout" || (key == "stderr" && self.question.is_none()),
+        }
+    }
+    fn check_inputs(&self, plan: &Plan) -> Result<()> {
+        let mut deps = std::collections::HashSet::new();
+        ensure!(
+            self.needs.iter().all(|d| deps.insert(d)),
+            "duplicate dependency for {}",
+            self.id
+        );
+        let Some(inputs) = &self.inputs else {
+            return Ok(());
+        };
+        ensure!(
+            self.saved.is_none() && self.question.is_none(),
+            "inputs require an executable step"
+        );
+        for (dep, keys) in inputs {
+            ensure!(
+                deps.contains(dep),
+                "inputs require a direct dependency: {dep}"
+            );
+            let producer = plan
+                .steps
+                .iter()
+                .find(|p| p.id == *dep)
+                .context("unknown input step")?;
+            let mut seen = std::collections::HashSet::new();
+            for key in keys {
+                ensure!(seen.insert(key), "duplicate input {dep}/{key}");
+                if !producer.provides(key) {
+                    if producer.saved.is_some() {
+                        bail!(
+                            "missing saved input {dep}/{key}. Rerun the producer or select a different result"
+                        );
+                    }
+                    bail!("unknown input {dep}/{key}");
+                }
+            }
+        }
+        if let Some(w) = &self.workspace_from {
+            ensure!(
+                inputs
+                    .get(w)
+                    .is_some_and(|keys| keys.iter().any(|k| k.starts_with("artifacts/"))),
+                "workspace_from needs at least one selected artifact"
+            );
+        }
+        if let Some(cond) = &self.unless {
+            ensure!(
+                inputs
+                    .get(&cond.step)
+                    .is_some_and(|keys| keys.iter().any(|k| k == "stdout")),
+                "unless needs selected stdout"
+            );
+        }
+        Ok(())
+    }
+}
+
 impl Plan {
     pub fn check(&self, local: bool) -> Result<()> {
         ensure!(
@@ -112,6 +194,7 @@ impl Plan {
         let mut keys = std::collections::HashSet::new();
         for s in &self.steps {
             name(&s.id)?;
+            s.check_inputs(self)?;
             ensure!(
                 keys.insert(s.id.to_ascii_lowercase()),
                 "duplicate step {}",
@@ -196,7 +279,13 @@ impl Plan {
                     "duplicate output"
                 );
                 relative(f)?;
-                ensure!(!f.starts_with(".inputs"), ".inputs is reserved");
+                ensure!(
+                    f.to_string_lossy().split('/').all(|part| !part.is_empty()
+                        && part != "."
+                        && !part.eq_ignore_ascii_case(".inputs")
+                        && !part.eq_ignore_ascii_case(".git")),
+                    "reserved or ambiguous output path"
+                );
             }
             if let Some(image) = &s.image {
                 ensure!(
@@ -274,6 +363,9 @@ pub struct Outcome {
     pub usage: Option<crate::agent::Usage>,
     #[serde(default)]
     pub reused: bool,
+    /// Absent on older records and non-worker steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_started: Option<bool>,
     pub files: BTreeMap<String, Artifact>,
 }
 impl Outcome {
@@ -286,6 +378,7 @@ impl Outcome {
             note: String::new(),
             usage: None,
             reused: false,
+            worker_started: None,
             files: BTreeMap::new(),
         }
     }

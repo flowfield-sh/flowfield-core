@@ -1,3 +1,5 @@
+#[path = "runtime/recovery.rs"]
+mod recovery;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 fn ff(d: &Path, args: &[&str], code: i32) -> Value {
@@ -285,8 +287,13 @@ fn recorded_source_is_immutable() {
         "modified",
     )
     .unwrap();
-    let failed = ff(d, &["recheck", origin, "--allow-local"], 1);
-    assert_eq!(failed["steps"][2]["state"], "skipped");
+    let failed = ff(d, &["recheck", origin, "--allow-local"], 2);
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("changed artifact")
+    );
 }
 
 #[test]
@@ -423,6 +430,28 @@ fn scoped_mcp_and_role_checks() {
     }
     let read = wire(d, &["gateway"], &[json!({"action":"show","id":id})]);
     assert_eq!(read[0]["result"]["id"], id);
+    assert!(a["report"].is_string() && a["actor"].is_string());
+    let mut status = msgs[..3].to_vec();
+    status
+        .push(json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run_status"}}));
+    let reply = wire(d, &["mcp", id], &status);
+    let projected: Value =
+        serde_json::from_str(reply[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(read[0]["result"], projected);
+    assert!(projected.get("actor").is_none() && projected.get("report").is_none());
+    let list = wire(d, &["gateway"], &[json!({"action":"list"})]);
+    assert_eq!(list[0]["result"][0], projected);
+    let missing = wire(
+        d,
+        &["gateway"],
+        &[json!({"action":"show","id":"f".repeat(32)})],
+    );
+    assert!(
+        !missing[0]["error"]
+            .as_str()
+            .unwrap()
+            .contains(d.to_str().unwrap())
+    );
     for q in [
         json!({"action":"dispatch","workflow":"w","key":"request"}),
         json!({"action":"stop","id":id}),

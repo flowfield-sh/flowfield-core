@@ -38,7 +38,7 @@ flowfield-factory --json remote team show RUN_ID
 flowfield-factory remote team fetch RUN_ID candidate artifacts/total ./total --hash HASH
 ```
 
-Use `remote team --ssh-config FILE show RUN_ID` for an explicit SSH configuration. The viewer can inspect the whole store, including logs and declared files. Fetch verifies the reviewed digest on both machines and refuses replacement. File transfer is limited to 1 MiB per file. Registration, answers, recovery, cleanup and timer configuration stay local to the controller. The gateway accepts one JSON request per SSH session. It cannot submit arbitrary recipes.
+Use `remote team --ssh-config FILE show RUN_ID` for an explicit SSH configuration. The viewer can inspect the whole store, including logs and declared files. Fetch verifies the reviewed digest on both machines and refuses replacement. File transfer is limited to 1 MiB per file. Registration, answers, recovery, cleanup and timer configuration stay local to the controller. Shared status omits the local report path and actor. The event history still identifies actors. Treat titles, questions, logs and output contents as private. The gateway accepts one JSON request per SSH session. It cannot submit arbitrary recipes.
 
 Use separate stores and operating system accounts for separate trust boundaries. This is a shared controller for trusted users. There is no tenant isolation, central identity provider, secret broker or fleet scheduler. A native executable can change between invocations. Pin the controller's tools and images operationally. Use a persistent host where SSH session cleanup does not reap detached supervisors. A lost supervisor requires explicit inspection and recovery.
 

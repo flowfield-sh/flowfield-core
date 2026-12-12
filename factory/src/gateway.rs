@@ -100,9 +100,16 @@ pub fn serve(home: &Path, role: Role, actor: &str) -> Result<()> {
     std::io::stdin().take(65_537).read_to_end(&mut buf)?;
     ensure!(buf.len() <= 65_536, "oversized request");
     let q = serde_json::from_slice(&buf)?;
+    let status = matches!(
+        q,
+        Request::List | Request::Show { .. } | Request::Dispatch { .. } | Request::Stop { .. }
+    );
     let response = match handle(home, role, actor, q) {
+        Ok(v) if status => json!({"result":crate::shared_status(v)}),
         Ok(v) => json!({"result":v}),
-        Err(e) => json!({"error":format!("{e:#}")}),
+        Err(e) => {
+            json!({"error":format!("{e:#}").replace(home.to_string_lossy().as_ref(), "<store>")})
+        }
     };
     println!("{response}");
     Ok(())

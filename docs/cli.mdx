@@ -18,7 +18,9 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Respond to a question | `answer ID STEP "TEXT"` |
 | Rebuild local HTML | `report ID` or `board --refresh` |
 | Compare stdout | `compare FIRST SECOND --step STEP` |
+| Preview work and permissions | Add `--dry-run` to `repeat` or `recheck` |
 | Check again | `repeat ID` or `recheck ID` |
+| Retry failures and skipped steps | `repeat ID --failed` |
 | Reuse declared files | `pin ID STEP --as candidate` |
 | Inspect a complete file set | `bundle ID STEP` |
 | Copy a single reviewed file | `export ID STEP artifacts/FILE NEW_PATH --hash HASH` |

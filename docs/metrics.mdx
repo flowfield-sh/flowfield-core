@@ -17,8 +17,10 @@ The board links to each report. Refresh rebuilds inactive reports from retained 
 ## Read the numbers
 
 - **Time.** Run duration includes waits. Worker durations can overlap. Adding them won’t give wall time.
-- **Tokens.** Count input plus output. Cached tokens are already included in input. A reused result adds no new worker attempt.
+- **Tokens.** Count input plus output. Cached tokens are already included in input. A reused result or a setup failure before worker launch adds no new attempt.
 - **Cost.** A missing price means unknown. A reported price may be an estimate. Check how many attempts have measurements before comparing totals.
+
+A worker can report a cache count larger than its input or a negative price. Flowfield flags the step and leaves the invalid field unknown. A reported zero stays zero.
 
 These figures cover native workers started by Flowfield. They exclude your ongoing chat and models called from inside arbitrary commands.
 

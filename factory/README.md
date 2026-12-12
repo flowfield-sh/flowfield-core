@@ -2,13 +2,13 @@
 
 Experimental Rust runtime for coding agents on macOS and Linux. The existing Flowfield app and its data stay separate. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
 
-## What changed in 0.3.2
+## Rust preview 0.3.3
 
 Start with the [guide for people](../docs/). Your existing agent can call one command or assemble a recipe. It keeps its conversation and model. Native workers are optional.
 
-`pin RUN_ID STEP --as candidate` prints a recipe step for the exact declared files from a passed run. Use `protect_snapshot: true` with `workspace_from` to prevent incoming files from replacing an independent check during preparation.
+Use `inputs` to send a check only the files it needs. If a later step fails, inspect `repeat ID --failed --dry-run` before deciding what to run again. A pending question now checks its source and retained evidence before recording an answer.
 
-[Two end-to-end trials](docs/studio.md) led to workstreams, multi-file delivery, reusable checked files, failure screenshots, and an export for worker usage. The offline viewer now embeds the Core logo and theme at compile time. Build from the repository checkout so `web/src/theme.css` and `web/public/assets/flowfield.svg` are available. The resulting binary still works by itself.
+Build from the repository checkout so the offline viewer can embed the theme and logo from `web/src/theme.css` and `web/public/assets/flowfield.svg`. The resulting binary works by itself.
 
 ## Start with the preview
 
@@ -28,7 +28,7 @@ For a source install over SSH with a configured GitHub key and a Rust toolchain,
 CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
 ```
 
-See [real trial results](docs/trials.md) and [sharing one controller](docs/controller.md). The project has no public binary release or automatic updater.
+See [repeatable checks](docs/trials.md) and [sharing one controller](docs/controller.md). The project has no public binary release or automatic updater.
 
 ## Use the installed CLI
 
@@ -54,11 +54,12 @@ Use `--json` for structured output. Run IDs point into `~/.flowfield-factory`. S
 
 ## Operations
 
-* `run --repo PATH --at HEAD --image IMAGE --output FILE -- PROGRAM ARG...` exports the specified Git commit and runs the argv in a fresh copy. With no repository, the working directory starts empty. `--at working` copies tracked files present on disk. Review dirty inputs first. Pause edits while capturing. Git archive honors export attributes. Symlinks and submodules are unsupported.
-* `plan FILE` validates the JSON schema, IDs, paths and dependency graph. `apply FILE` executes that graph. Each step has its own source copy. Declare dependencies with `needs`. Read immutable copies of predecessor files from `.inputs/STEP/artifacts/FILE`, or `.inputs/STEP/stdout` and `stderr`. Failure skips dependent work. Independent checks continue. Set `parallel` from 1 to 16 and a step's `resource` string for exclusive use among cooperating processes on this store.
+* `run --repo PATH --at HEAD --image IMAGE --output FILE -- PROGRAM ARG...` exports the specified Git commit and runs the argv in a fresh copy. With no repository, the working directory starts empty. `--at working` copies tracked files present on disk. Resolve unmerged index entries and review dirty inputs first. Pause edits while capturing. Git archive honors export attributes. Symlinks and submodules are unsupported.
+* `plan FILE` validates the JSON schema, IDs, paths and dependency graph. `apply FILE` executes that graph. Each step has its own source copy. Declare dependencies with `needs`. Read private copies of predecessor files from `.inputs/STEP/artifacts/FILE`, or `.inputs/STEP/stdout` and `stderr`. Failure skips dependent work. Independent checks continue. Set `parallel` from 1 to 16 and a step's `resource` string for exclusive use among cooperating processes on this store.
+* Use `"inputs":{"build":["artifacts/app.py"]}` to limit a step to selected evidence from direct dependencies, including the files copied by `workspace_from`. An empty object keeps ordering only. Omitting `inputs` copies all predecessor evidence. See [independent checks](docs/studio.md).
 * `run` and `apply` support `--detach` when your host allows background processes. Use `wait ID --seconds 30`, `show ID`, `logs ID STEP stderr`, `report ID` and `stop ID`. Detached launch confirms submission only. A step defaults to 300 seconds and checks combined log size against 32 MiB. A requested stop is asynchronous. Wait for the terminal state.
 * `repeat ID` starts a new run on the stored snapshot. `compare A B --step ID --file artifacts/FILE` compares the selected content and shows the first differing line on smaller files. Equality does not imply either command passed. `logs ID STEP artifacts/FILE` reads verified evidence. Use the exact files for binary outputs.
-* Exit code 0 indicates successful execution or inspection. Exit 1 means an unsuccessful run or expired wait. Exit 2 means the request could not be processed.
+* Exit code 0 indicates successful execution or inspection. Exit 1 means an unsuccessful run or expired wait. Exit 2 means the request could not be processed. Exit 3 means a decision is pending.
 
 ## Execution boundary
 
@@ -99,6 +100,7 @@ Each native step must report a completed answer. Captured token usage belongs to
 
 * `events ID` shows the sequence of durable state changes. A run record and its transitions are saved together with a single writer and atomic file replacement. The controller stores runs, content digests, workflow registrations and dispatch receipts on local disk. There is no daemon to install. A detached supervisor needs a host that allows a process to outlive its shell.
 * If the supervisor is lost, inspect the run, its logs, the host workers and any containers named `ff-ID-STEP`. Verify they have exited and check for external effects. Only then use `recover ID --confirm-clean`. This refuses a live owner, closes the run as interrupted, preserves completed results and releases stale reservations. It neither kills nor retries a possibly live worker. `repeat` starts from the beginning. Only use it when replay is safe.
+* `repeat ID --failed` verifies and reuses passed steps from a failed run, then retries failures and their skipped dependents. It refuses runs with an answered or declined question. An unreached question can still pause the new run. Add `--dry-run` to either form of `repeat` or to `recheck` for planned actions and required permissions. A preview starts no workers.
 * `recheck ID` constructs a new recipe from the original run, replacing every successful native step with its recorded output names and BLAKE3 hashes. It requires all native steps to have passed. No additional native calls are allowed. All other commands and questions run again on the same snapshot. Check for external side effects and pass `--allow-local` again if needed. Preserve the original evidence in this store. A `saved` recipe step can also explicitly reference a previously passed step by `run`, `step` and a `hashes` map of retained names to reviewed digests.
 * `board` writes the local run index. `report ID` rebuilds an individual static report with verified evidence. Use `show` for live state. Report contents include command arguments, prompts and file excerpts. Treat the entire store as private.
 * Review a passed run with `--json show ID`. Use the full BLAKE3 hash under the chosen step's `evidence` for `export ID STEP artifacts/FILE NEW_FILE --hash HASH`. Delivery requires an exact match and a new path. For example, export `handoff artifacts/candidate.py` from the repair exercise to a separate file for code review. No automatic commits or deployment.

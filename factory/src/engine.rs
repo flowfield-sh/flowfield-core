@@ -74,6 +74,18 @@ pub fn spawn(home: &Path, r: &Run) -> Result<()> {
         .spawn()?;
     Ok(())
 }
+// Validate the evidence the human saw before recording an answer, and again
+// when a supervisor takes over (which can happen in another process).
+fn verify_checkpoint(dir: &Path, r: &Run) -> Result<()> {
+    ensure!(tree(&dir.join("source"))? == r.snapshot, "changed source");
+    for (step, outcome) in &r.results {
+        for key in outcome.files.keys() {
+            artifact_path(dir, r, step, key).with_context(|| format!("verify {step}/{key}"))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn drive(home: &Path, key: &str) -> Result<Run> {
     name(key)?;
     let dir = home.join("runs").join(key);
@@ -81,7 +93,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     let mut r = load(home, key)?;
     ensure!(r.state == State::Queued, "run is not queued");
     r.plan.check(true)?;
-    ensure!(tree(&dir.join("source"))? == r.snapshot, "changed source");
+    verify_checkpoint(&dir, &r)?;
     let cancel = Arc::new(AtomicBool::new(false));
     for sig in [libc::SIGINT, libc::SIGTERM] {
         signal_hook::flag::register(sig, cancel.clone())?;
@@ -146,6 +158,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                     Ok(None) => continue,
                     Err(e) => {
                         let mut blocked = Outcome::new(State::Failed);
+                        blocked.worker_started = step.agent.as_ref().map(|_| false);
                         blocked.note = e.to_string();
                         r.results.insert(step.id.clone(), blocked);
                         dirty = true;
@@ -214,6 +227,8 @@ pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) ->
     let _guard = lock(&dir.join("owner"))?.context("run still being updated")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Waiting, "no pending question");
+    ensure!(!dir.join("stop").exists(), "stop requested");
+    verify_checkpoint(&dir, &r)?;
     let o = r.results.get_mut(step).context("unknown question")?;
     ensure!(o.state == State::Waiting, "question already resolved");
     let files = dir.join("steps").join(step).join("files");

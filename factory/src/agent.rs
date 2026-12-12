@@ -34,6 +34,9 @@ pub struct Usage {
     pub cached: Option<u64>,
     pub total: u64,
     pub reported_usd: Option<f64>,
+    /// Report invalid optional counters without discarding valid token counts.
+    #[serde(skip)]
+    pub invalid_fields: bool,
 }
 pub fn command(a: &Agent, work: &Path) -> Command {
     let mut c = match a.harness {
@@ -132,12 +135,15 @@ fn usage(h: Harness, u: &Value, price: Option<f64>) -> Option<Usage> {
             )
         }
     };
+    let valid_cached = cached.filter(|n| *n <= input);
+    let valid_price = price.filter(|n| n.is_finite() && *n >= 0.);
     Some(Usage {
         input,
         output,
-        cached,
+        cached: valid_cached,
         total: input.checked_add(output)?,
-        reported_usd: price,
+        reported_usd: valid_price,
+        invalid_fields: valid_cached != cached || valid_price != price,
     })
 }
 fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
@@ -209,15 +215,20 @@ fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
                 cached: Some(0),
                 total: 0,
                 reported_usd: Some(0.),
+                invalid_fields: false,
             },
             |a, b| {
                 let b = b?;
+                let price = a.reported_usd.zip(b.reported_usd).map(|(x, y)| x + y);
                 Some(Usage {
                     input: a.input.checked_add(b.input)?,
                     output: a.output.checked_add(b.output)?,
                     total: a.total.checked_add(b.total)?,
                     cached: a.cached.zip(b.cached).and_then(|(x, y)| x.checked_add(y)),
-                    reported_usd: a.reported_usd.zip(b.reported_usd).map(|(x, y)| x + y),
+                    reported_usd: price.filter(|p| p.is_finite()),
+                    invalid_fields: a.invalid_fields
+                        || b.invalid_fields
+                        || price.is_some_and(|p| !p.is_finite()),
                 })
             },
         );
@@ -259,20 +270,56 @@ pub fn attempts(
         .filter_map(|s| r.results.get(&s.id).map(|o| (s, o)))
         .filter(|(_, o)| {
             !o.reused
+                && o.worker_started != Some(false)
                 && o.state != crate::model::State::Skipped
                 && !(o.state == crate::model::State::Stopped && o.files.is_empty())
         })
 }
 pub fn totals(r: &crate::model::Run) -> Value {
-    let attempts: Vec<_> = attempts(r).map(|(_, o)| o).collect();
-    let measured: Vec<_> = attempts.iter().filter_map(|o| o.usage.as_ref()).collect();
-    let sum = (!measured.is_empty()).then(|| measured.iter().map(|u| u.total).sum::<u64>());
-    let prices: Vec<_> = measured.iter().filter_map(|u| u.reported_usd).collect();
-    json!({"attempts":attempts.len(),"measured":measured.len(),"tokens":sum,"priced":prices.len(),"reported_usd":(!prices.is_empty()).then(||prices.iter().sum::<f64>())})
+    aggregate(std::iter::once(r))
+}
+
+/// Run and workstream summaries use the same counters, including partial data.
+pub fn aggregate<'a>(runs: impl Iterator<Item = &'a crate::model::Run>) -> Value {
+    let (mut count, mut measured, mut priced) = (0usize, 0usize, 0usize);
+    let mut tokens = Some(0u64);
+    let mut cost = 0.0;
+    for (_, outcome) in runs.flat_map(attempts) {
+        count += 1;
+        if let Some(u) = &outcome.usage {
+            measured += 1;
+            tokens = tokens.and_then(|n| n.checked_add(u.total));
+            if let Some(usd) = u.reported_usd {
+                cost += usd;
+                priced += 1;
+            }
+        }
+    }
+    json!({"attempts":count,"measured":measured,"tokens":tokens.filter(|_| measured > 0),
+           "priced":priced,"reported_usd":(priced > 0 && cost.is_finite()).then_some(cost)})
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invalid_optional_metrics_stay_unknown() {
+        let bad = usage(
+            Harness::Codex,
+            &json!({"input_tokens":4,"output_tokens":1,"cached_input_tokens":5}),
+            Some(-1.),
+        )
+        .unwrap();
+        assert!(bad.invalid_fields && bad.cached.is_none() && bad.reported_usd.is_none());
+        assert_eq!(bad.total, 5);
+        let zero = usage(
+            Harness::Claude,
+            &json!({"input_tokens":2,"output_tokens":1}),
+            Some(0.),
+        )
+        .unwrap();
+        assert!(!zero.invalid_fields);
+        assert_eq!(zero.reported_usd, Some(0.));
+    }
     #[test]
     fn native_counters() {
         let codex=b"{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"ok\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"cached_input_tokens\":8,\"output_tokens\":3}}";

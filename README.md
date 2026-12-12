@@ -21,6 +21,6 @@ Open the printed local report and expand **run**. The output should be `900`. No
 - [Guide for people](docs/) covers installation, the first check, building blocks, handoff and troubleshooting.
 - [Skill for agents](factory/skills/flowfield/SKILL.md) explains how to choose operations and respect limits.
 - [Examples](factory/examples/) include parallel checks and an optional Codex repair.
-- [Trial results](factory/docs/studio.md) describe what we tested and what changed.
+- [Independent verification](factory/docs/studio.md) shows how to check a saved candidate and hand off the reviewed files.
 
 See the [implementation guide](factory/README.md) for build commands and the [license](LICENSE).

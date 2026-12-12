@@ -6,6 +6,7 @@ mod gateway;
 mod maintenance;
 mod mcp;
 mod model;
+mod replay;
 mod report;
 mod store;
 mod stream;
@@ -103,6 +104,9 @@ enum Action {
     /// Rerun checks on the same snapshot with verified prior outputs for all native agents.
     Recheck {
         id: String,
+        /// List the planned actions and permissions without creating a run.
+        #[arg(long, conflicts_with = "detach")]
+        dry_run: bool,
         #[arg(long)]
         allow_local: bool,
         #[arg(long)]
@@ -111,6 +115,12 @@ enum Action {
     /// Repeat the same frozen inputs under a new ID.
     Repeat {
         id: String,
+        /// Retry failed and skipped steps, verifying prior successes for reuse.
+        #[arg(long)]
+        failed: bool,
+        /// List the planned actions and permissions without creating a run.
+        #[arg(long, conflicts_with = "detach")]
+        dry_run: bool,
         #[arg(long)]
         allow_local: bool,
         #[arg(long, default_value_t = 0)]
@@ -257,27 +267,33 @@ enum Action {
     },
 }
 fn summary(home: &Path, r: &Run) -> Value {
-    let steps: Vec<_> = r
-        .plan
-        .steps
-        .iter()
-        .map(|s| {
-            let key = &s.id;
-            let Some(v) = r.results.get(key) else {
-                return json!({"id":key, "state":"pending", "note":""});
-            };
-            let alert=if v.state==State::Running && s.agent.is_some(){
-                let path=engine::directory(home,r).join("steps").join(key).join("files/stderr");
-                log_text(&path,4096).ok().and_then(|log|agent::retry_notice(&log))
-            }else{None};
+    let steps: Vec<_> = r.plan.steps.iter().map(|s| {
+        let mut status = if let Some(v) = r.results.get(&s.id) {
+            let alert = if v.state == State::Running && s.agent.is_some() {
+                let path = engine::directory(home, r).join("steps").join(&s.id).join("files/stderr");
+                log_text(&path, 4096).ok().and_then(|log| agent::retry_notice(&log))
+            } else { None };
+            let elapsed = if matches!(v.state, State::Running | State::Waiting) {
+                now().saturating_sub(v.started_ms)
+            } else { v.elapsed_ms };
             json!({
-                "id":key, "state":v.state, "usage":v.usage, "exit":v.exit, "note":alert.unwrap_or(&v.note),
-                "elapsed_ms":if matches!(v.state,State::Running|State::Waiting){now().saturating_sub(v.started_ms)}else{v.elapsed_ms}, "reused":v.reused, "evidence":v.files,
+                "state":v.state, "usage":v.usage, "exit":v.exit, "note":alert.unwrap_or(&v.note),
+                "elapsed_ms":elapsed, "reused":v.reused, "evidence":v.files,
                 "files":v.files.keys().collect::<Vec<_>>(), "question":s.question,
                 "resource":s.resource, "image":s.image, "harness":s.agent.as_ref().map(|a|a.harness)
             })
-        })
-        .collect();
+        } else { json!({"state":"pending","note":""}) };
+        status["id"] = json!(s.id);
+        status["needs"] = json!(s.needs);
+        if let Some(inputs) = &s.inputs {
+            status["inputs"] = json!(inputs);
+        }
+        if let Some(from) = &s.workspace_from {
+            status["workspace_from"] = json!(from);
+            status["protect_snapshot"] = json!(s.protect_snapshot);
+        }
+        status
+    }).collect();
     json!({
         "id":r.id, "actor":r.actor, "title":r.plan.title, "state":r.state,
         "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
@@ -286,6 +302,36 @@ fn summary(home: &Path, r: &Run) -> Value {
         "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
     })
 }
+/// Keep controller metadata in local reports and explicit audit history.
+/// Shared output, titles, questions and logs are still trusted project data.
+fn shared_status(mut v: Value) -> Value {
+    fn strip(v: &mut Value) {
+        let Value::Object(obj) = v else { return };
+        obj.remove("report");
+        obj.remove("actor");
+        let Some(Value::Array(steps)) = obj.get_mut("steps") else {
+            return;
+        };
+        for step in steps {
+            if step["question"].is_string() {
+                match step["state"].as_str() {
+                    Some("passed") => step["note"] = json!("Answered"),
+                    Some("declined") => step["note"] = json!("Rejected"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    if let Some(rows) = v.as_array_mut() {
+        for row in rows {
+            strip(row);
+        }
+    } else {
+        strip(&mut v);
+    }
+    v
+}
+
 fn launch(home: &Path, r: Run, detach: bool) -> Result<(Value, bool)> {
     if detach {
         engine::spawn(home, &r)?;
@@ -295,6 +341,26 @@ fn launch(home: &Path, r: Run, detach: bool) -> Result<(Value, bool)> {
         let r = engine::drive(home, &r.id)?;
         Ok((summary(home, &r), r.state == State::Passed))
     }
+}
+fn replay_run(
+    home: &Path,
+    id: &str,
+    mode: replay::Mode,
+    allow_local: bool,
+    agents: usize,
+    detach: bool,
+    dry_run: bool,
+) -> Result<(Value, bool)> {
+    let old = load(home, id)?;
+    let plan = replay::plan(home, &old, mode)?;
+    if dry_run {
+        return Ok((replay::preview(home, &old, &plan)?, true));
+    }
+    launch(
+        home,
+        engine::create(home, plan, None, "HEAD", allow_local, agents, Some(&old))?,
+        detach,
+    )
 }
 fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     let value = match action {
@@ -400,41 +466,16 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             id,
             allow_local,
             detach,
+            dry_run,
         } => {
-            let old = load(home, &id)?;
-            let mut plan = old.plan.clone();
-            plan.title = format!("Recheck · {}", plan.title);
-            anyhow::ensure!(
-                plan.steps.iter().any(|s| s.agent.is_some()),
-                "no agent results to reuse"
-            );
-            for s in &mut plan.steps {
-                if s.agent.is_none() {
-                    continue;
-                }
-                let o = old.results.get(&s.id).context("agent has no evidence")?;
-                anyhow::ensure!(o.state == State::Passed, "agent {} did not pass", s.id);
-                let hashes = o
-                    .files
-                    .iter()
-                    .map(|(k, a)| (k.clone(), a.hash.clone()))
-                    .collect();
-                *s = Step {
-                    id: s.id.clone(),
-                    needs: s.needs.clone(),
-                    timeout_s: s.timeout_s,
-                    saved: Some(Saved {
-                        run: id.clone(),
-                        step: s.id.clone(),
-                        hashes,
-                    }),
-                    ..Step::default()
-                };
-            }
-            return launch(
+            return replay_run(
                 home,
-                engine::create(home, plan, None, "HEAD", allow_local, 0, Some(&old))?,
+                &id,
+                replay::Mode::Recheck,
+                allow_local,
+                0,
                 detach,
+                dry_run,
             );
         }
         Action::Repeat {
@@ -442,21 +483,15 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             allow_local,
             agents,
             detach,
+            failed,
+            dry_run,
         } => {
-            let old = load(home, &id)?;
-            return launch(
-                home,
-                engine::create(
-                    home,
-                    old.plan.clone(),
-                    None,
-                    "HEAD",
-                    allow_local,
-                    agents,
-                    Some(&old),
-                )?,
-                detach,
-            );
+            let mode = if failed {
+                replay::Mode::Failed
+            } else {
+                replay::Mode::All
+            };
+            return replay_run(home, &id, mode, allow_local, agents, detach, dry_run);
         }
         Action::Drive { id } => {
             let r = engine::drive(home, &id)?;

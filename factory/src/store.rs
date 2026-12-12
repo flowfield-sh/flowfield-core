@@ -74,6 +74,10 @@ pub fn copy(src: &Path, dest: &Path) -> Result<()> {
 }
 pub fn tree(base: &Path) -> Result<String> {
     use std::os::unix::fs::PermissionsExt;
+    ensure!(
+        base.symlink_metadata()?.is_dir(),
+        "invalid source directory"
+    );
     let mut h = blake3::Hasher::new();
     each(base, base, &mut |path, rel| {
         h.update(rel.as_os_str().as_encoded_bytes());
@@ -105,18 +109,37 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
         );
         if rev == "working" {
             use std::os::unix::ffi::OsStrExt;
-            let paths = git(base, &["ls-files", "--cached", "-z"])?;
+            // Read modes, merge stages and paths from a single view of the index.
+            let paths = git(base, &["ls-files", "--stage", "-z"])?;
             for p in paths.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                let rel = Path::new(std::ffi::OsStr::from_bytes(p));
-                if base.join(rel).try_exists()? {
-                    let path = file(base, rel)?;
-                    let dest = src.join(rel);
-                    fs::create_dir_all(dest.parent().unwrap())?;
-                    fs::copy(&path, &dest)?;
-                    ensure!(
-                        hash(&path)?.hash == hash(&dest)?.hash,
-                        "source changed while copying"
-                    );
+                let tab = p
+                    .iter()
+                    .position(|&b| b == b'\t')
+                    .context("invalid index entry")?;
+                let entry = &p[..tab];
+                ensure!(
+                    entry.ends_with(b" 0"),
+                    "unmerged index entries. Resolve the merge or select a commit with --at"
+                );
+                ensure!(
+                    entry.starts_with(b"100644 ") || entry.starts_with(b"100755 "),
+                    "submodules and symlinks are unsupported"
+                );
+                let rel = Path::new(std::ffi::OsStr::from_bytes(&p[tab + 1..]));
+                // A missing tracked file is a deletion. A dangling link is still a link.
+                match base.join(rel).symlink_metadata() {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e.into()),
+                    Ok(_) => {
+                        let path = file(base, rel)?;
+                        let dest = src.join(rel);
+                        fs::create_dir_all(dest.parent().unwrap())?;
+                        fs::copy(&path, &dest)?;
+                        ensure!(
+                            hash(&path)?.hash == hash(&dest)?.hash,
+                            "source changed while copying"
+                        );
+                    }
                 }
             }
             "working (tracked only)".to_owned()

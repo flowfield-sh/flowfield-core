@@ -11,6 +11,10 @@ Use `flowfield-factory list`, then `show RUN_ID` and `events RUN_ID`. A waiting 
 
 Read `logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
 
+## An input is missing
+
+Inspect `--json show RUN_ID`. Compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved a needed diagnostic, retrying the consumer alone cannot restore it. Request the file as an output and rerun the producer.
+
 ## Docker can’t find the image
 
 Check the local engine and pull the requested image separately if you trust it. Flowfield won’t download it or silently run the command on your host. If a window opened, look for a host command or a local native tool.

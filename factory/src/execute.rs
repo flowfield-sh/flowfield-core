@@ -110,53 +110,63 @@ fn collect(path: &Path, work: &Path, step: &Step, out: &mut Outcome) -> Result<(
     }
     Ok(())
 }
+fn overlay(work: &Path, from: &Path, rel: &str, expected: &str, protect: bool) -> Result<()> {
+    relative(Path::new(rel))?;
+    ensure!(
+        !rel.split('/')
+            .any(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".inputs")),
+        "reserved workspace path"
+    );
+
+    let target = work.join(rel);
+    fs::create_dir_all(target.parent().context("overlay parent")?)?;
+    if protect {
+        let mut target_file = File::options()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .with_context(|| format!("protected workspace requires a new file: {rel}"))?;
+        std::io::copy(&mut File::open(from)?, &mut target_file)?;
+    } else {
+        fs::copy(from, &target)?;
+    }
+    ensure!(hash(&target)?.hash == expected, "workspace input changed");
+
+    Ok(())
+}
+
+fn stage_inputs(dir: &Path, work: &Path, run: &Run, s: &Step) -> Result<()> {
+    let mut overlaid = false;
+    for dep in &s.needs {
+        let base = work.join(".inputs").join(dep);
+        let keys: Vec<_> = match &s.inputs {
+            None => run.results[dep].files.keys().collect(),
+            Some(inputs) => inputs.get(dep).into_iter().flatten().collect(),
+        };
+        for key in keys {
+            let src = artifact_path(dir, run, dep, key)?;
+            let dest = base.join(key);
+            fs::create_dir_all(dest.parent().context("input directory")?)?;
+            fs::copy(src, &dest)?;
+            let expected = &run.results[dep].files[key].hash;
+            ensure!(hash(&dest)?.hash == *expected, "input changed: {dep}/{key}");
+            if s.workspace_from.as_ref() == Some(dep)
+                && let Some(rel) = key.strip_prefix("artifacts/")
+            {
+                overlay(work, &dest, rel, expected, s.protect_snapshot)?;
+                overlaid = true;
+            }
+        }
+    }
+    ensure!(
+        s.workspace_from.is_none() || overlaid,
+        "workspace_from step has no declared artifacts"
+    );
+    Ok(())
+}
 fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outcome) -> Result<()> {
     let d = dir.join("steps").join(&s.id);
     fs::create_dir_all(&d)?;
-    let work = d.join("work");
-    copy(&dir.join("source"), &work)?;
-    for dep in &s.needs {
-        let base = work.join(".inputs").join(dep);
-        for key in run.results[dep].files.keys() {
-            let src = artifact_path(dir, run, dep, key)?;
-            let dest = base.join(key);
-            fs::create_dir_all(dest.parent().unwrap())?;
-            fs::copy(src, dest)?;
-        }
-    }
-    if let Some(parent) = &s.workspace_from {
-        let mut count = 0;
-        for (key, receipt) in &run.results[parent].files {
-            let Some(rel) = key.strip_prefix("artifacts/") else {
-                continue;
-            };
-            relative(Path::new(rel))?;
-            ensure!(
-                !rel.split('/')
-                    .any(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".inputs")),
-                "reserved workspace path"
-            );
-            let from = artifact_path(dir, run, parent, key)?;
-            let target = work.join(rel);
-            fs::create_dir_all(target.parent().context("overlay parent")?)?;
-            if s.protect_snapshot {
-                let mut target_file = File::options()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)
-                    .with_context(|| format!("protected workspace requires a new file: {rel}"))?;
-                std::io::copy(&mut File::open(from)?, &mut target_file)?;
-            } else {
-                fs::copy(from, &target)?;
-            }
-            ensure!(
-                hash(&target)?.hash == receipt.hash,
-                "workspace input changed"
-            );
-            count += 1;
-        }
-        ensure!(count > 0, "workspace_from step has no declared artifacts");
-    }
     let files = d.join("files");
     fs::create_dir(&files)?;
     if let Some(saved) = &s.saved {
@@ -191,8 +201,11 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         out.state = State::Passed;
         return Ok(());
     }
+    let work = d.join("work");
+    copy(&dir.join("source"), &work)?;
+    stage_inputs(dir, &work, run, s)?;
     if let Some(cond) = &s.unless {
-        let path = artifact_path(dir, run, &cond.step, "stdout")?;
+        let path = file(&work.join(".inputs").join(&cond.step), Path::new("stdout"))?;
         ensure!(
             path.metadata()?.len() <= 32 * 1024 * 1024,
             "condition input too large"
@@ -226,6 +239,7 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         return Ok(());
     }
     let mut child = ChildGuard(cmd.spawn().with_context(|| format!("launch {}", s.id))?);
+    out.worker_started = s.agent.as_ref().map(|_| true);
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.0.try_wait()? {
@@ -295,10 +309,18 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
 }
 pub fn perform(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool) -> Outcome {
     let mut out = Outcome::new(State::Failed);
+    out.worker_started = s.agent.as_ref().map(|_| false);
     let start = Instant::now();
     if let Err(e) = execute(dir, run, s, cancel, &mut out) {
         out.note = format!("{e:#}");
         out.state = State::Failed;
+    }
+    if out.usage.as_ref().is_some_and(|u| u.invalid_fields) {
+        if !out.note.is_empty() {
+            out.note.push(' ');
+        }
+        out.note
+            .push_str("Invalid worker cache count or price omitted from usage.");
     }
     // Diagnostics are optional and kept separate from transferable outputs. Failure of
     // a diagnostic must never hide the actual command's status.

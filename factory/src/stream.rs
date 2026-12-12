@@ -47,13 +47,7 @@ pub fn group(home: &Path, key: &str, add: &[String]) -> Result<Vec<Run>> {
     Ok(items)
 }
 pub fn usage(items: &[Run]) -> Value {
-    let metrics: Vec<_> = items.iter().map(crate::agent::totals).collect();
-    let sum = |k: &str| metrics.iter().filter_map(|u| u[k].as_u64()).sum::<u64>();
-    let measured = sum("measured");
-    let priced = sum("priced");
-    json!({"attempts":sum("attempts"), "measured":measured, "priced":priced,
-        "tokens":(measured>0).then(||sum("tokens")),
-        "reported_usd":(priced>0).then(||metrics.iter().filter_map(|u|u["reported_usd"].as_f64()).sum::<f64>())})
+    crate::agent::aggregate(items.iter())
 }
 pub fn show(home: &Path, key: &str, add: &[String]) -> Result<Value> {
     let items = group(home, key, add)?;
