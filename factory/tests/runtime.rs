@@ -640,3 +640,16 @@ fn supervisor_loss_never_restarts_work() {
     assert!(!dir.join("steps/later").exists());
     assert!(!marker.exists());
 }
+
+#[test]
+fn skill_install_matches_shipped_file() {
+    let t = tempfile::tempdir().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+        .arg("--home")
+        .arg(t.path())
+        .arg("skill")
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert_eq!(o.stdout, include_bytes!("../skills/flowfield/SKILL.md"));
+}

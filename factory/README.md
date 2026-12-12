@@ -17,7 +17,7 @@ The launcher uses its own store beside the script. Use `./demo.command list` and
 For a source install over SSH with a configured GitHub key and a Rust toolchain, use this single command. It tracks the experiment branch. For a reproducible build use `--rev COMMIT` in place of the branch option.
 
 ```sh
-cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
 ```
 
 See [real trial results](docs/trials.md) and [sharing one controller](docs/controller.md). The project has no public binary release or automatic updater.

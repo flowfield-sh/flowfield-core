@@ -588,7 +588,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if cli.json {
         println!("{v}")
     } else if let Some(s) = v.as_str() {
-        println!("{s}")
+        if s.ends_with('\n') {
+            print!("{s}")
+        } else {
+            println!("{s}")
+        }
     } else if let Some(state) = v.get("state") {
         println!(
             "{}   {}   {} ms",
