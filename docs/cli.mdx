@@ -25,11 +25,17 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Inspect a complete file set | `bundle ID STEP` |
 | Copy a single reviewed file | `export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
 | Group runs or export measurements | `stream NAME ID` or `usage NAME` |
+| Check a restored store | `verify-store` |
+| Restore provably missing receipts | `verify-store --repair-receipts` |
 | Remove working copies | `clean ID` |
 
 ## Limits and exits
 
 A step defaults to 300 seconds of execution. Set `resource_timeout_s` to 1–86400 seconds for a separate wait limit on a named resource. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
+
+A command normally needs exit 0. For a [specific expected failure](./getting-started.mdx#check-a-full-refund), combine `--expect-exit 1` through `124` with nonempty `--expect TEXT`. In a recipe use `"expect_exit": 1, "expect": "0"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
+
+The table describes the CLI’s exit status. The run record also keeps each program’s own exit status.
 
 | Exit | Meaning |
 | --- | --- |

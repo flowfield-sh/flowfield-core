@@ -178,7 +178,7 @@ fn removal_requires_a_file_before_and_absence_after() {
         apply(d, json!([step]), 2);
     }
     step["removals"] = json!(["old.txt"]);
-    step["outputs"] = json!(["OLD.txt"]);
+    step["outputs"] = json!(["old.txt"]);
     apply(d, json!([step]), 2);
 }
 

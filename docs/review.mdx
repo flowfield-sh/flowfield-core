@@ -59,4 +59,6 @@ For tools that need files at the project root, set `"workspace_from": "candidate
 
 If `app.js` moved to `assets/app.js`, check both `artifacts/assets/app.js` and `removals/app.js`. Include both in an explicit input selection to reproduce the move. An overlay removes the old file only in the private copy after checking the original bytes. A missing or changed target stops the check. Protected overlays refuse removals.
 
+For a case-only file rename such as `app.js` to `App.js`, move through an intermediate name and declare both spellings. Check the filename as well as the content. An old spelling can still resolve on a case-insensitive disk. For a working snapshot, stage the rename in Git first. Use a case-sensitive store for a revision that contains both names at once.
+
 `bundle` shows the removal list and binds it to the review hash. Delivery copies declared files into a new directory. It leaves your checkout untouched.

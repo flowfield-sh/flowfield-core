@@ -2,6 +2,8 @@
 mod continuity;
 #[path = "runtime/recovery.rs"]
 mod recovery;
+#[path = "runtime/workflows.rs"]
+mod workflows;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 fn ff(d: &Path, args: &[&str], code: i32) -> Value {

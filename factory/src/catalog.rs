@@ -20,10 +20,13 @@ struct Workflow {
     // Persist the latest key and reservation in the same atomic replacement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_request: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    previous: std::collections::BTreeMap<String, String>,
 }
 impl Workflow {
     fn summary(mut self) -> Value {
         self.last_request = None;
+        self.previous.clear();
         json!(self)
     }
 }
@@ -75,6 +78,7 @@ pub fn register(
         remaining: limit.unwrap_or(0),
         last: None,
         last_request: None,
+        previous: Default::default(),
         paused: false,
     };
     save(&path, &w)?;
@@ -131,15 +135,32 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
         .to_hex()
         .to_string();
     let receipt = home.join("requests").join(&req_id);
-    if w.last_request.as_ref() == Some(&req_id) {
-        let prior = w.last.as_deref().context("missing dispatch reservation")?;
+    let reserved = if w.last_request.as_ref() == Some(&req_id) {
+        Some(w.last.as_deref().context("missing dispatch reservation")?)
+    } else {
+        w.previous.get(&req_id).map(String::as_str)
+    };
+    if let Some(prior) = reserved {
         let run = load(home, prior)?;
+        ensure!(
+            run.parent.as_ref() == Some(&w.origin)
+                && run.actor == actor
+                && digest(&run)? == w.definition,
+            "dispatch belongs to a different workflow or actor"
+        );
         retain_receipt(&receipt, prior)?;
         return Ok(Some((run, false)));
     }
     if receipt.try_exists()? {
         let prior: String = read(&receipt)?;
-        return Ok(Some((load(home, &prior)?, false)));
+        let run = load(home, &prior)?;
+        ensure!(
+            run.parent.as_ref() == Some(&w.origin)
+                && run.actor == actor
+                && digest(&run)? == w.definition,
+            "receipt belongs to a different workflow or actor"
+        );
+        return Ok(Some((run, false)));
     }
     ensure!(!w.paused, "workflow paused");
     if let Some(prev) = &w.last {
@@ -160,6 +181,7 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
         name(request)?;
         let previous = home.join("requests").join(request);
         retain_receipt(&previous, last)?;
+        w.previous.insert(request.clone(), last.clone());
     }
     let src = load(home, &w.origin)?;
     ensure!(
@@ -191,6 +213,68 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
     save(&receipt, &r.id)?;
     Ok(Some((r, true)))
 }
+/// Cross-check the authoritative reservation against its external index.
+/// The verifier can rebuild missing entries but never overwrite conflicts.
+pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Audit) -> Result<()> {
+    let _guard = if repair { Some(locked(home, k)?) } else { None };
+    let w: Workflow = read(&record(home, k)?)?;
+    ensure!(w.name == k, "workflow name mismatch");
+    let source = load(home, &w.origin)?;
+    ensure!(
+        source.state == State::Passed && digest(&source)? == w.definition,
+        "workflow definition mismatch"
+    );
+    let mut all = w.previous;
+    if let Some(request) = w.last_request {
+        let prior = w.last.context("missing last run")?;
+        ensure!(
+            all.insert(request, prior).is_none(),
+            "duplicate reservation"
+        );
+    } else if let Some(id) = w.last {
+        load(home, &id)?;
+    }
+    for (request, id) in all {
+        let check = || -> Result<bool> {
+            ensure!(
+                request.len() == 64 && request.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid request digest"
+            );
+            let r = load(home, &id)?;
+            ensure!(
+                r.parent.as_ref() == Some(&w.origin) && digest(&r)? == w.definition,
+                "wrong dispatch target"
+            );
+            let p = home.join("requests").join(&request);
+            match p.symlink_metadata() {
+                Ok(m) => ensure!(
+                    m.is_file() && read::<String>(&p)? == id,
+                    "conflicting receipt"
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    ensure!(repair, "missing receipt");
+                    fs::create_dir_all(home.join("requests"))?;
+                    let mut tmp = tempfile::NamedTempFile::new_in(home.join("requests"))?;
+                    serde_json::to_writer(&mut tmp, &id)?;
+                    tmp.as_file().sync_all()?;
+                    tmp.persist_noclobber(p)?;
+                    return Ok(true);
+                }
+                Err(e) => return Err(e.into()),
+            }
+            Ok(false)
+        };
+        match check() {
+            Ok(true) => audit.repaired += 1,
+            Ok(false) => {}
+            Err(e) => audit
+                .issues
+                .push(format!("workflow {k}, dispatch {id}: {e}")),
+        }
+    }
+    Ok(())
+}
+
 pub fn dispatch(home: &Path, k: &str, actor: &str, key: &str) -> Result<Value> {
     let (r, start) = claim(home, k, actor, Some(key))?.context("nothing to run")?;
     if start {

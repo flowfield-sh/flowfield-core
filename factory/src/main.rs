@@ -6,10 +6,12 @@ mod gateway;
 mod maintenance;
 mod mcp;
 mod model;
+mod queue;
 mod replay;
 mod report;
 mod store;
 mod stream;
+mod verify;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use model::*;
@@ -61,6 +63,9 @@ enum Action {
         outputs: Vec<PathBuf>,
         #[arg(long)]
         expect: Option<String>,
+        /// Expected command status. A nonzero status requires exact stdout via --expect.
+        #[arg(long)]
+        expect_exit: Option<u8>,
         #[arg(long, default_value_t = 300)]
         timeout: u64,
         #[arg(last = true, required = true)]
@@ -175,6 +180,12 @@ enum Action {
     Skill,
     /// Check which executable names are discoverable without starting them.
     Doctor,
+    /// Check snapshots, evidence, references and dispatch receipts without running work.
+    VerifyStore {
+        /// Restore missing receipts only when a matching workflow reservation remains.
+        #[arg(long)]
+        repair_receipts: bool,
+    },
     List,
     /// Durable state changes, oldest first.
     Events {
@@ -293,6 +304,7 @@ fn summary(home: &Path, r: &Run) -> Value {
         }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);
+        if let Some(code) = s.expect_exit {status["expect_exit"] = json!(code);}
         if !s.removals.is_empty() { status["removals"] = json!(s.removals); }
         if let Some(inputs) = &s.inputs {
             status["inputs"] = json!(inputs);
@@ -378,6 +390,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             image,
             outputs,
             expect,
+            expect_exit,
             timeout,
             command,
         } => {
@@ -392,6 +405,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     timeout_s: timeout,
                     outputs,
                     expect,
+                    expect_exit,
                     ..Step::default()
                 }],
             };
@@ -539,6 +553,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             }
             json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1})
         }
+        Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
         Action::List => Value::Array(
             runs(home)?
                 .iter()
@@ -654,8 +669,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if home.as_os_str().is_empty() {
         bail!("empty home")
     }
-    for k in ["runs", "locks", "catalog", "requests", "streams"] {
-        fs::create_dir_all(home.join(k))?
+    if !matches!(cli.action, Action::VerifyStore { .. }) {
+        for k in ["runs", "locks", "catalog", "requests", "streams"] {
+            fs::create_dir_all(home.join(k))?
+        }
     }
     let home = home.canonicalize()?;
     match &cli.action {

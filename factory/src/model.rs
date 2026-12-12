@@ -94,6 +94,8 @@ pub struct Step {
     #[serde(default)]
     pub expect: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_exit: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unless: Option<Match>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved: Option<Saved>,
@@ -258,6 +260,17 @@ impl Plan {
                     "invalid question step"
                 );
             }
+            if let Some(code) = s.expect_exit {
+                ensure!(
+                    !s.command.is_empty()
+                        && (code == 0
+                            || (code < 125
+                                && s.expect
+                                    .as_ref()
+                                    .is_some_and(|text| !text.trim().is_empty()))),
+                    "expect_exit requires a command and an exit code from 0 to 124. Nonzero codes require nonempty expected stdout"
+                );
+            }
             if let Some(c) = s.command.first() {
                 ensure!(!c.is_empty(), "empty executable");
             }
@@ -290,12 +303,29 @@ impl Plan {
                     || (s.unless.is_none() && (!s.command.is_empty() || s.agent.is_some())),
                 "removals require an unconditional command or worker"
             );
-            let mut outputs = std::collections::HashSet::new();
-            for f in s.outputs.iter().chain(&s.diagnostics).chain(&s.removals) {
+            // A case-only file move has two distinct names in different namespaces.
+            // Two simultaneous outputs still cannot alias one another.
+            let mut outputs = std::collections::HashMap::new();
+            for f in s.outputs.iter().chain(&s.diagnostics) {
                 ensure!(
-                    outputs.insert(f.to_string_lossy().to_ascii_lowercase()),
+                    outputs
+                        .insert(f.as_os_str().as_encoded_bytes().to_ascii_lowercase(), f)
+                        .is_none(),
                     "duplicate output"
                 );
+            }
+            let mut removed = std::collections::HashSet::new();
+            for f in &s.removals {
+                let key = f.as_os_str().as_encoded_bytes().to_ascii_lowercase();
+                if let Some(new) = outputs.get(&key) {
+                    ensure!(
+                        *new != f && new.parent() == f.parent() && s.outputs.contains(new),
+                        "duplicate output or ambiguous rename"
+                    );
+                }
+                ensure!(removed.insert(key), "duplicate removal");
+            }
+            for f in s.outputs.iter().chain(&s.diagnostics).chain(&s.removals) {
                 relative(f)?;
                 ensure!(
                     f.to_string_lossy().split('/').all(|part| !part.is_empty()
@@ -372,6 +402,8 @@ pub struct Artifact {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ResourceWait {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<usize>,
     pub since_ms: u64,
     pub holder: Option<String>,
     pub elapsed_ms: u64,

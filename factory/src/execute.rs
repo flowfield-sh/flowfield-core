@@ -28,9 +28,27 @@ pub fn resolve_images(plan: &mut Plan) -> Result<()> {
     }
     Ok(())
 }
+// A store may live in a checkout. If Git discovers that enclosing repository,
+// git apply can report success while silently skipping every file in a patch.
+fn limit_git_discovery(cmd: &mut Command, work: &Path) -> Result<()> {
+    let parent = work.parent().context("missing work parent")?;
+    let ceiling = std::env::join_paths([parent]).context("invalid Git discovery boundary")?;
+    cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    Ok(())
+}
 fn command(step: &Step, work: &Path, container: &str) -> Result<Command> {
     if let Some(agent) = &step.agent {
-        return Ok(crate::agent::command(agent, work));
+        let mut c = crate::agent::command(agent, work);
+        for key in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+        ] {
+            c.env_remove(key);
+        }
+        limit_git_discovery(&mut c, work)?;
+        return Ok(c);
     }
     let mut c = if let Some(image) = &step.image {
         let mut c = Command::new("docker");
@@ -77,6 +95,7 @@ fn command(step: &Step, work: &Path, container: &str) -> Result<Command> {
             .env("LANG", "en_US.UTF-8")
             .env("CI", "1")
             .env("GIT_TERMINAL_PROMPT", "0");
+        limit_git_discovery(&mut c, work)?;
         c
     };
     c.args(&step.command[1..])
@@ -102,6 +121,11 @@ fn collect(path: &Path, work: &Path, step: &Step, out: &mut Outcome) -> Result<(
     for p in &step.outputs {
         let source = file(work, p)
             .with_context(|| format!("required output {} missing or unsafe", p.display()))?;
+        ensure!(
+            exact_entry(work, p)?,
+            "output spelling differs from declaration: {}",
+            p.display()
+        );
         let key = format!("artifacts/{}", p.display());
         let dest = path.join(&key);
         fs::create_dir_all(dest.parent().unwrap())?;
@@ -120,6 +144,15 @@ fn overlay(work: &Path, from: &Path, rel: &str, expected: &str, protect: bool) -
 
     let target = work.join(rel);
     fs::create_dir_all(target.parent().context("overlay parent")?)?;
+    let parent = target.parent().context("overlay parent")?;
+    let name = target.file_name().context("overlay file")?;
+    for item in fs::read_dir(parent)? {
+        let found = item?.file_name();
+        ensure!(
+            found == name || !found.eq_ignore_ascii_case(name),
+            "overlay conflicts by case: {rel}. Include the original removal"
+        );
+    }
     if protect {
         let mut target_file = File::options()
             .write(true)
@@ -139,10 +172,12 @@ fn stage_inputs(dir: &Path, work: &Path, run: &Run, s: &Step) -> Result<()> {
     let mut overlaid = false;
     for dep in &s.needs {
         let base = work.join(".inputs").join(dep);
-        let keys: Vec<_> = match &s.inputs {
+        let mut keys: Vec<_> = match &s.inputs {
             None => run.results[dep].files.keys().collect(),
             Some(inputs) => inputs.get(dep).into_iter().flatten().collect(),
         };
+        // Apply verified removals first so an old spelling cannot alias its replacement.
+        keys.sort_by_key(|key| !key.starts_with("removals/"));
         for key in keys {
             let src = artifact_path(dir, run, dep, key)?;
             let dest = base.join(key);
@@ -158,6 +193,10 @@ fn stage_inputs(dir: &Path, work: &Path, run: &Run, s: &Step) -> Result<()> {
                     ensure!(
                         !s.protect_snapshot,
                         "protected workspace refuses removal: {rel}"
+                    );
+                    ensure!(
+                        exact_entry(work, Path::new(rel))?,
+                        "missing removal target: {rel}"
                     );
                     let target = file(work, Path::new(rel))
                         .with_context(|| format!("missing removal target: {rel}"))?;
@@ -240,6 +279,11 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     for path in &s.removals {
         let original = file(&dir.join("source"), path)
             .with_context(|| format!("missing removal source: {}", path.display()))?;
+        ensure!(
+            exact_entry(&dir.join("source"), path)?,
+            "removal source spelling differs: {}",
+            path.display()
+        );
         removals.push((path, hash(&original)?.hash));
     }
     let container = format!("ff-{}-{}", run.id, s.id);
@@ -309,7 +353,7 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     }
     if out.note == "stopped by request" {
         out.state = State::Stopped;
-    } else if status.success() && out.note.is_empty() {
+    } else if out.exit == Some(i32::from(s.expect_exit.unwrap_or(0))) && out.note.is_empty() {
         ensure!(
             answer.metadata()?.len() + stderr.metadata()?.len() <= 32 * 1024 * 1024,
             "output limit exceeded"
@@ -321,10 +365,13 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
                 "stdout mismatch. Expected {expected:?}. Inspect logs for the observed result."
             );
         }
+        if let Some(code) = s.expect_exit.filter(|code| *code != 0) {
+            out.note = format!("Matched expected exit {code} and stdout");
+        }
         collect(&files, &work, s, out)?;
         for (path, original) in removals {
             ensure!(
-                matches!(work.join(path).symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                !exact_entry(&work, path)?,
                 "declared removal still present or inaccessible: {}",
                 path.display()
             );
@@ -336,7 +383,10 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         }
         out.state = State::Passed;
     } else if out.note.is_empty() {
-        out.note = format!("{status}");
+        out.note = match s.expect_exit {
+            Some(code) => format!("Expected exit {code}, observed {status}"),
+            None => format!("{status}"),
+        };
     }
     Ok(())
 }

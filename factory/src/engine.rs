@@ -1,4 +1,10 @@
-use crate::{execute, model::*, report, store::*};
+use crate::{
+    execute,
+    model::*,
+    queue::{Claim, Queue},
+    report,
+    store::*,
+};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File},
@@ -87,7 +93,7 @@ fn verify_checkpoint(dir: &Path, r: &Run) -> Result<()> {
 }
 
 /// Record changes of holder without writing the run on every poll.
-fn queue_for_resource(home: &Path, r: &mut Run, step: &Step, k: &str) -> bool {
+fn queue_for_resource(home: &Path, r: &mut Run, step: &Step, k: &str, position: usize) -> bool {
     let holder = crate::maintenance::Lease::holder(home, k);
     let outcome = r.results.entry(step.id.clone()).or_insert_with(|| {
         let mut o = Outcome::new(State::Queued);
@@ -97,16 +103,17 @@ fn queue_for_resource(home: &Path, r: &mut Run, step: &Step, k: &str) -> bool {
     if outcome
         .resource_wait
         .as_ref()
-        .is_none_or(|w| w.holder != holder)
+        .is_none_or(|w| w.holder != holder || w.position != Some(position))
     {
         outcome.note = format!(
-            "Waiting for {k}{}",
+            "Waiting for {k}{} · Queue position {position}",
             holder
                 .as_deref()
                 .map(|h| format!(" held by {h}"))
                 .unwrap_or_default()
         );
         outcome.resource_wait = Some(ResourceWait {
+            position: Some(position),
             since_ms: outcome.started_ms,
             holder,
             elapsed_ms: 0,
@@ -123,6 +130,7 @@ fn finish_wait(run: &mut Run, step: &Step, state: State, note: String) {
     result.note = note;
     result.resource_wait = run.results.remove(&step.id).and_then(|o| o.resource_wait);
     if let Some(wait) = &mut result.resource_wait {
+        wait.position = None;
         wait.elapsed_ms = now().saturating_sub(wait.since_ms);
         result.elapsed_ms = wait.elapsed_ms;
         result.started_ms = wait.since_ms;
@@ -147,6 +155,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     checkpoint(&record, &mut r)?;
     let plan = r.plan.clone();
     let mut workers = vec![];
+    let mut queue = Queue::default();
     let (tx, rx) = std::sync::mpsc::channel::<(String, Outcome)>();
     loop {
         let stopped = cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
@@ -159,6 +168,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 continue;
             }
             if stopped {
+                queue.leave(&step.id);
                 finish_wait(&mut r, step, State::Stopped, String::new());
                 dirty = true;
                 continue;
@@ -170,6 +180,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 && let Some(limit) = step.resource_timeout_s
                 && now().saturating_sub(wait.since_ms) >= limit * 1000
             {
+                queue.leave(&step.id);
                 finish_wait(
                     &mut r,
                     step,
@@ -205,6 +216,15 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 .count()
                 >= r.plan.parallel
             {
+                // A step that cannot launch must not block a ready step in another run.
+                queue.leave(&step.id);
+                if let Some(o) = r.results.get_mut(&step.id)
+                    && let Some(wait) = &mut o.resource_wait
+                    && wait.position.take().is_some()
+                {
+                    o.note = "Waiting for a parallel slot".to_owned();
+                    dirty = true;
+                }
                 continue;
             }
             if let Some(q) = &step.question {
@@ -223,13 +243,14 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 return Ok(r);
             }
             let lease = if let Some(k) = &step.resource {
-                match crate::maintenance::Lease::claim(home, k, key) {
-                    Ok(Some(l)) => Some(l),
-                    Ok(None) => {
-                        dirty |= queue_for_resource(home, &mut r, step, k);
+                match queue.claim(home, k, key, &step.id) {
+                    Ok(Claim::Granted(l)) => Some(l),
+                    Ok(Claim::Waiting(position)) => {
+                        dirty |= queue_for_resource(home, &mut r, step, k, position);
                         continue;
                     }
                     Err(e) => {
+                        queue.leave(&step.id);
                         finish_wait(&mut r, step, State::Failed, e.to_string());
                         dirty = true;
                         continue;
@@ -241,6 +262,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             let mut active = Outcome::new(State::Running);
             active.resource_wait = r.results.remove(&step.id).and_then(|o| o.resource_wait);
             if let Some(wait) = &mut active.resource_wait {
+                wait.position = None;
                 wait.elapsed_ms = now().saturating_sub(wait.since_ms);
             }
             r.results.insert(step.id.clone(), active);

@@ -1,26 +1,37 @@
 # Flowfield
 
-A modular software factory your coding agent assembles when it needs one. Keep the conversation, model and tools you use today.
+**A modular software factory for the coding agent you already use.**
 
-Ask your agent to reproduce a bug in Docker, save the failing output and check a candidate file. It can use just the parts it needs. If an explanation is enough, it can answer directly.
+Your agent fixes a refund bug. The first test passes. Then you think of a customer who got two refunds. Can you check the exact file you just reviewed, even if the branch has moved?
 
-## Try the Rust preview
+Flowfield keeps the source, the proposed files and the results of each check together. Your agent can test the saved file again without asking a model to recreate it. You can inspect the evidence offline and decide what to keep.
 
-This branch contains the experimental [Rust runtime](factory/) for macOS and Linux. The [published Flowfield workspace app](https://github.com/flowfield-sh/flowfield-core/tree/main) remains separate. The preview has its own executable and data directory.
+Keep your chat, harness and model. The agent can call one command, connect several steps or skip Flowfield when a direct answer is enough.
 
-With Rust 1.90+, Git, GitHub SSH access and a local Docker engine, run a check without making a model call.
+## Try one check
+
+This is the **Rust preview** for macOS and Linux. With Git and [Rust 1.90+](https://rustup.rs/) installed, run these commands in a terminal. The example uses the system’s `expr` program to subtract a refund in cents. It needs no repository, Docker or model account.
 
 ```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
-docker pull alpine:3.22
-flowfield-factory run --image alpine:3.22 --expect 900 -- expr 1200 - 300
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
+flowfield-factory run --allow-local --expect 900 -- expr 1200 - 300
 ```
 
-Open the printed local report and expand **run**. The output should be `900`. Nothing opens automatically.
+Look for **passed**. Open the printed HTML report and expand **run** to see `900`. Change `-` to `+` and run the check again. The program still exits successfully, but Flowfield catches the wrong total.
 
-- [Guide for people](docs/) covers installation, the first check, building blocks, handoff and troubleshooting.
-- [Skill for agents](factory/skills/flowfield/SKILL.md) explains how to choose operations and respect limits.
-- [Examples](factory/examples/) include parallel checks and an optional Codex repair.
-- [Independent verification](factory/docs/studio.md) shows how to check a saved candidate and hand off the reviewed files.
+`--allow-local` runs trusted commands with your account’s permissions. For checks that should stay off your desktop, see [running in Docker](docs/getting-started.mdx) or [using a shared machine](docs/workspaces.mdx).
 
-See the [implementation guide](factory/README.md) for build commands and the [license](LICENSE).
+## Try it with your agent
+
+Give your agent the [Flowfield skill](factory/skills/flowfield/SKILL.md) or run `flowfield-factory skill` to print it. Then try a request like this in a project of your own.
+
+> Reproduce the bug on a copy of this revision. If you can confirm it, propose a fix and test the same files against a second case. Show me both results before changing my checkout.
+
+## Find your next step
+
+- [Human guide](docs/) · [Install over SSH](docs/installation.mdx) · [Building blocks](docs/concepts.mdx)
+- [Connect steps](docs/tasks.mdx) · [Review and keep files](docs/review.mdx) · [Track time and usage](docs/metrics.mdx)
+- [CLI reference](docs/cli.mdx) · [Read one run over MCP](docs/mcp-integration.mdx) · [Troubleshooting](docs/troubleshooting.mdx)
+- [Examples](factory/examples/) · [Build from source](factory/README.md) · [Feedback](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+
+Using the published workspace app? Its [0.13 guide](https://docs.flowfield.sh/getting-started) covers that version. The preview has a separate executable and store.

@@ -39,4 +39,14 @@ The board is an offline index. Run the command again to update it.
 
 Use the same command with `1200 + 300`. The program exits normally but produces `1500`, so Flowfield marks the run **failed**. That’s why an explicit expectation matters. A successful process alone wouldn’t catch this bug.
 
+## Check a full refund
+
+What if the customer gets all $12 back? `expr` prints `0` and exits with status 1 for a zero result. Test both parts of that contract.
+
+```sh
+flowfield-factory run --allow-local --expect 0 --expect-exit 1 -- expr 1200 - 1200
+```
+
+The check passes and the report keeps the original exit code. For a bug report, use this pattern to confirm a specific failure before asking a worker to fix it. If you see a different error, investigate the setup first.
+
 Next, [give the job to your agent](./agents/overview.mdx) or [connect two checks](./tasks.mdx).

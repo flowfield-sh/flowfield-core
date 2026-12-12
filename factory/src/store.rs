@@ -44,6 +44,65 @@ pub fn file(base: &Path, rel: &Path) -> Result<PathBuf> {
     ensure!(path.is_file(), "expected regular file {}", rel.display());
     Ok(path)
 }
+/// Test the spelling on disk, even when an alias resolves on this filesystem.
+/// Check each directory component without following a link outside the copy.
+pub fn exact_entry(root: &Path, rel: &Path) -> Result<bool> {
+    relative(rel)?;
+    let mut parent = root.to_owned();
+    for component in rel.iter() {
+        ensure!(
+            parent.symlink_metadata()?.is_dir(),
+            "invalid parent: {}",
+            rel.display()
+        );
+        let mut found = false;
+        for entry in fs::read_dir(&parent)? {
+            if entry?.file_name() == component {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Ok(false);
+        }
+        parent.push(component);
+    }
+    Ok(true)
+}
+
+/// Reject a Git tree that would silently drop a file or merge directories
+/// when archived onto a case-insensitive volume.
+fn check_git_names(dir: &Path, listing: &[u8]) -> Result<()> {
+    // The freshly created source directory doubles as a probe of the store volume.
+    if !dir.join("SOURCE").try_exists()? {
+        return Ok(());
+    }
+    let mut names = std::collections::HashMap::new();
+    for entry in listing.split(|b| *b == 0).filter(|v| !v.is_empty()) {
+        let tab = entry
+            .iter()
+            .position(|b| *b == b'\t')
+            .context("invalid Git listing")?;
+        let path = &entry[tab + 1..];
+        for len in path
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| (*c == b'/').then_some(i))
+            .chain(std::iter::once(path.len()))
+        {
+            let part = &path[..len];
+            let existing = names.entry(part.to_ascii_lowercase()).or_insert(part);
+            ensure!(
+                *existing == part,
+                "snapshot paths differ only in case: {} and {}",
+                String::from_utf8_lossy(existing),
+                String::from_utf8_lossy(part)
+            );
+        }
+    }
+    Ok(())
+}
+
 fn each(dir: &Path, base: &Path, f: &mut impl FnMut(&Path, &Path) -> Result<()>) -> Result<()> {
     let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
     entries.sort_by_key(|e| e.file_name());
@@ -111,6 +170,8 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
             use std::os::unix::ffi::OsStrExt;
             // Read modes, merge stages and paths from a single view of the index.
             let paths = git(base, &["ls-files", "--stage", "-z"])?;
+            check_git_names(dir, &paths)?;
+            let mut spellings = std::collections::HashMap::new();
             for p in paths.split(|b| *b == 0).filter(|p| !p.is_empty()) {
                 let tab = p
                     .iter()
@@ -132,6 +193,25 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
                     Err(e) => return Err(e.into()),
                     Ok(_) => {
                         let path = file(base, rel)?;
+                        // A case-only rename may still resolve under the old index spelling.
+                        // Read each directory at most once, even for large flat repositories.
+                        let mut parent = base.to_path_buf();
+                        for part in rel.iter() {
+                            let names = match spellings.entry(parent.clone()) {
+                                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                                std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                                    fs::read_dir(&parent)?
+                                        .map(|e| e.map(|f| f.file_name()))
+                                        .collect::<std::io::Result<std::collections::HashSet<_>>>()?
+                                ),
+                            };
+                            ensure!(
+                                names.contains(part),
+                                "tracked spelling differs on disk: {}. Stage the rename first",
+                                rel.display()
+                            );
+                            parent.push(part);
+                        }
                         let dest = src.join(rel);
                         fs::create_dir_all(dest.parent().unwrap())?;
                         fs::copy(&path, &dest)?;
@@ -162,6 +242,7 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
                     .any(|p| p.starts_with(b"160000 ") || p.starts_with(b"120000 ")),
                 "submodules and symlinks are unsupported"
             );
+            check_git_names(dir, &listing)?;
             let mut child = Command::new("git")
                 .args(["archive", "--format=tar", &sha])
                 .current_dir(base)

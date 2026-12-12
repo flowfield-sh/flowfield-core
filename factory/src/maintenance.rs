@@ -139,6 +139,7 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
             o.state = State::Skipped;
             o.note = "Supervisor lost before resource acquisition".into();
             if let Some(wait) = &mut o.resource_wait {
+                wait.position = None;
                 wait.elapsed_ms = now().saturating_sub(wait.since_ms);
             }
         } else if o.state.active() {
