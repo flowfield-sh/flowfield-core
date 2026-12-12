@@ -126,6 +126,55 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     }
     let files = d.join("files");
     fs::create_dir(&files)?;
+    if let Some(saved) = &s.saved {
+        let home = dir.parent().and_then(Path::parent).context("run store")?;
+        let source = load(home, &saved.run)?;
+        ensure!(
+            source
+                .results
+                .get(&saved.step)
+                .is_some_and(|o| o.state == State::Passed),
+            "source step did not pass"
+        );
+        for (key, expected) in &saved.hashes {
+            let src = artifact_path(
+                &crate::engine::directory(home, &source),
+                &source,
+                &saved.step,
+                key,
+            )?;
+            let dest = files.join(key);
+            fs::create_dir_all(dest.parent().context("destination")?)?;
+            fs::copy(src, &dest)?;
+            let a = hash(&dest)?;
+            ensure!(a.hash == *expected, "changed saved output {key}");
+            out.files.insert(key.clone(), a);
+        }
+        out.reused = true;
+        out.note = format!(
+            "Verified {} retained outputs. No new agent call.",
+            out.files.len()
+        );
+        out.state = State::Passed;
+        return Ok(());
+    }
+    if let Some(cond) = &s.unless {
+        let path = artifact_path(dir, run, &cond.step, "stdout")?;
+        ensure!(
+            path.metadata()?.len() <= 32 * 1024 * 1024,
+            "condition input too large"
+        );
+        if fs::read_to_string(path)?.trim_end_matches(['\r', '\n']) == cond.stdout {
+            out.reused = true;
+            collect(&files, &work, s, out)?;
+            out.note = format!(
+                "{} already matched. Used snapshot files without an agent call.",
+                cond.step
+            );
+            out.state = State::Passed;
+            return Ok(());
+        }
+    }
     let container = format!("ff-{}-{}", run.id, s.id);
     let mut cmd = command(s, &work, &container)?;
     let answer = files.join("stdout");

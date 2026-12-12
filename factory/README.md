@@ -2,7 +2,27 @@
 
 Experimental Rust runtime for coding agents on macOS and Linux. The existing Flowfield app and its data stay separate. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
 
-## Try it
+## Start with the preview
+
+On the `experiment/rust-factory` branch, run these commands inside `factory/`. Have Docker running with the Alpine image available. The comparison makes no model calls.
+
+```sh
+cargo build --release --locked
+docker pull alpine:3.22
+./demo.command
+```
+
+The launcher uses its own store beside the script. Use `./demo.command list` and `./demo.command board` to revisit those runs. Open the local HTML file printed at the end. The panel works offline. The optional `./demo.command repair` creates a disposable Git fixture, calls a signed-in Codex CLI once and pauses for review. It also needs a local `python:3.13-alpine` image. Use the same launcher to answer the review. No personal checkout is involved.
+
+For a source install over SSH with a configured GitHub key and a Rust toolchain, use this single command. It tracks the experiment branch. For a reproducible build use `--rev COMMIT` in place of the branch option.
+
+```sh
+cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
+```
+
+See [real trial results](docs/trials.md) and [sharing one controller](docs/controller.md). The project has no public binary release or automatic updater.
+
+## Use the installed CLI
 
 Build from this directory with stable Rust 1.90 or later. A normal installation only needs the single executable, Git and tar for source snapshots, and any engines you select.
 
@@ -52,7 +72,9 @@ flowfield-factory agent codex "Review total.py and explain how it treats refunds
 
 Direct `agent` explicitly requests one native session. In a recipe declare `agent` with `harness` (codex, claude or pi), `prompt`, an optional `model` and optional `write`. Native agents run locally with their own authentication and permissions. They default to read-oriented tools. They can access more than the current directory. Use them only in trusted environments. For isolation, run the entire factory on a dedicated machine. A command's `image` applies only to that step.
 
-Pass `--agents N` on apply or repeat to bound the number of declared native sessions. Default zero. This is separate from permitting host commands. It cannot police arbitrary work performed by a trusted program. Steps can include `expect` to require exact UTF-8 stdout with trailing line endings ignored. Missing or incorrect evidence fails the step regardless of exit status. A `question` pauses at a durable checkpoint and returns exit 3. `answer ID STEP TEXT` continues it and supplies TEXT to dependents as stdout. `--reject` fails that step. This is a workflow decision in a trusted store. It grants no Git privileges.
+Pass `--agents N` on apply or repeat to bound the number of declared native sessions. Default zero. This is separate from permitting host commands. It cannot police arbitrary work performed by a trusted program. Steps can include `expect` to require exact UTF-8 stdout with trailing line endings ignored. Missing or incorrect evidence fails the step regardless of exit status. A `question` pauses at a durable checkpoint and returns exit 3. `answer ID STEP TEXT` continues it and supplies TEXT to dependents as stdout. `--reject` records a declined decision and skips dependent work. Declined runs exit 1. This is a workflow decision in a trusted store. It grants no Git privileges.
+
+The repair step can include `"unless":{"step":"reproduce","stdout":"900"}` when reproduce is a direct dependency. A match copies the unchanged declared files from the snapshot, skips the model and reports `reused: true`. A mismatch permits one authorized attempt. The downstream verifier runs on those same file names either way. No automated retry loop can spend through a failure. The allowance covers the maximum possible calls.
 
 The [repair fixture](examples/repair.json) is an opt-in live exercise. It uses one Codex call and the installed Docker images python:3.13-alpine and alpine:3.22. Put [total.py](examples/total.py) at the root of an otherwise disposable Git repository and commit it there. Then use these commands from the factory directory.
 
@@ -64,3 +86,19 @@ flowfield-factory answer RUN_ID review 'Keep the verified fixture'
 ```
 
 Each native step must report a completed answer. Captured token usage belongs to that step. Codex counts cached input inside input. Claude and Pi add disjoint cache components. Unknown counters and prices remain unknown. Harness-reported dollar values may be estimates. Outside conversations and nested model usage are outside the meter.
+
+## Persistence and delivery
+
+* `events ID` shows the sequence of durable state changes. A run record and its transitions are saved together with a single writer and atomic file replacement. The controller stores runs, content digests, workflow registrations and dispatch receipts on local disk. There is no daemon to install. A detached supervisor needs a host that allows a process to outlive its shell.
+* If the supervisor is lost, inspect the run, its logs, the host workers and any containers named `ff-ID-STEP`. Verify they have exited and check for external effects. Only then use `recover ID --confirm-clean`. This refuses a live owner, closes the run as interrupted, preserves completed results and releases stale reservations. It neither kills nor retries a possibly live worker. `repeat` starts from the beginning. Only use it when replay is safe.
+* `recheck ID` constructs a new recipe from the original run, replacing every successful native step with its recorded output names and BLAKE3 hashes. It requires all native steps to have passed. No additional native calls are allowed. All other commands and questions run again on the same snapshot. Check for external side effects and pass `--allow-local` again if needed. Preserve the original evidence in this store. A `saved` recipe step can also explicitly reference a previously passed step by `run`, `step` and a `hashes` map of retained names to reviewed digests.
+* `board` writes the local run index. `report ID` rebuilds an individual static report with verified evidence. Use `show` for live state. Report contents include command arguments, prompts and file excerpts. Treat the entire store as private.
+* Review a passed run with `--json show ID`. Use the full BLAKE3 hash under the chosen step's `evidence` for `export ID STEP artifacts/FILE NEW_FILE --hash HASH`. Delivery requires an exact match and a new path. For example, export `handoff artifacts/candidate.py` from the repair exercise to a separate file for code review. No automatic commits or deployment.
+* `clean ID` removes scratch and working copies after completion. Check for undeclared changes first. Frozen source, retained artifacts, logs and reports remain. There is no automatic expiry or disk quota.
+* `mcp ID` provides a read-only stdio connection for one run. Use it in an existing host when granting the full CLI would be excessive. The only tools are `run_status` and `read_output`. See [controller configuration](docs/controller.md).
+
+## Extending the recipe
+
+A command step can run any existing executable in the chosen environment. Keep dependencies in a locally provisioned image. Declare the executable and argv, named input steps, relative output files, resource, timeout and optional expected stdout. The consumer gets a private copy of each verified file. Inputs may contain untrusted text. Never evaluate them as shell commands. The examples use Python and shell programs through the same interface as a compiler or project test suite.
+
+The implementation separates the versioned plan and run model, orchestration, command environments, native agent adapters, snapshot store, read projections and transport. Scheduling reuses the same run engine. The CLI is the control interface. The MCP server is a narrow projection. Replacing an adapter does not require a new planner, account or chat client.

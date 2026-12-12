@@ -72,6 +72,23 @@ pub struct Step {
     pub question: Option<String>,
     #[serde(default)]
     pub expect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<Match>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<Saved>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Saved {
+    pub run: String,
+    pub step: String,
+    pub hashes: BTreeMap<String, String>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Match {
+    pub step: String,
+    pub stdout: String,
 }
 impl Plan {
     pub fn check(&self, local: bool) -> Result<()> {
@@ -86,7 +103,11 @@ impl Plan {
         let mut keys = std::collections::HashSet::new();
         for s in &self.steps {
             name(&s.id)?;
-            ensure!(keys.insert(&s.id), "duplicate step {}", s.id);
+            ensure!(
+                keys.insert(s.id.to_ascii_lowercase()),
+                "duplicate step {}",
+                s.id
+            );
             ensure!(
                 (1..=86400).contains(&s.timeout_s),
                 "invalid timeout for {}",
@@ -94,12 +115,36 @@ impl Plan {
             );
             ensure!(
                 s.agent.is_some() as u8
+                    + s.saved.is_some() as u8
                     + s.question.is_some() as u8
                     + (!s.command.is_empty()) as u8
                     == 1,
-                "{} needs exactly one of command, agent or question",
+                "{} needs exactly one of command, agent, saved or question",
                 s.id
             );
+            if let Some(saved) = &s.saved {
+                name(&saved.step)?;
+                name(&saved.run)?;
+                ensure!(
+                    !saved.hashes.is_empty()
+                        && s.image.is_none()
+                        && s.expect.is_none()
+                        && s.outputs.is_empty(),
+                    "saved step requires run, step and an output hash map"
+                );
+                for k in saved.hashes.keys() {
+                    relative(Path::new(k))?;
+                }
+            }
+            if let Some(cond) = &s.unless {
+                ensure!(
+                    s.agent.is_some()
+                        && s.needs.contains(&cond.step)
+                        && !s.outputs.is_empty()
+                        && s.expect.is_none(),
+                    "unless requires an agent producing files and a direct dependency"
+                );
+            }
             if let Some(a) = &s.agent {
                 ensure!(
                     !a.prompt.trim().is_empty() && s.image.is_none(),
@@ -121,7 +166,12 @@ impl Plan {
             if let Some(r) = &s.resource {
                 name(r)?;
             }
+            let mut outputs = std::collections::HashSet::new();
             for f in &s.outputs {
+                ensure!(
+                    outputs.insert(f.to_string_lossy().to_ascii_lowercase()),
+                    "duplicate output"
+                );
                 relative(f)?;
                 ensure!(!f.starts_with(".inputs"), ".inputs is reserved");
             }
@@ -132,7 +182,7 @@ impl Plan {
                         && !image.contains(char::is_whitespace),
                     "invalid image"
                 );
-            } else if s.agent.is_none() && s.question.is_none() {
+            } else if s.agent.is_none() && s.question.is_none() && s.saved.is_none() {
                 ensure!(
                     local,
                     "{} would execute on the host. Select a Docker image or explicitly pass --allow-local for trusted work",
@@ -170,7 +220,9 @@ pub enum State {
     Running,
     Passed,
     Failed,
+    Declined,
     Stopped,
+    Interrupted,
     Skipped,
 }
 impl State {
@@ -197,6 +249,8 @@ pub struct Outcome {
     pub note: String,
     #[serde(default)]
     pub usage: Option<crate::agent::Usage>,
+    #[serde(default)]
+    pub reused: bool,
     pub files: BTreeMap<String, Artifact>,
 }
 impl Outcome {
@@ -208,6 +262,7 @@ impl Outcome {
             exit: None,
             note: String::new(),
             usage: None,
+            reused: false,
             files: BTreeMap::new(),
         }
     }
@@ -224,4 +279,13 @@ pub struct Run {
     pub plan: Plan,
     pub parent: Option<String>,
     pub results: BTreeMap<String, Outcome>,
+    #[serde(default)]
+    pub events: Vec<Event>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Event {
+    pub at_ms: u64,
+    pub step: Option<String>,
+    pub state: State,
+    pub actor: String,
 }

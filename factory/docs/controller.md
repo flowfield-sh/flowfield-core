@@ -1,0 +1,55 @@
+# One controller for a trusted team
+
+A single account owns a private store on local disk. The same executable runs on a laptop or on a dedicated machine. The controller resolves images, keeps credentials, supervises processes and retains evidence. Clients use ordinary SSH. No database server, open HTTP port, agent forwarding or desktop access is required.
+
+## Publish a known recipe to the controller
+
+Run this on the controller. Use a dedicated account and an absolute path for the home. Only register work that you authorize future operators to execute on this account. Registration includes any native sessions, charges and permissions in the originating recipe.
+
+```sh
+export FLOWFIELD_FACTORY_HOME=/srv/factory/data
+flowfield-factory apply examples/compare.json
+flowfield-factory register comparison RUN_ID
+flowfield-factory dispatch comparison --key check-001
+flowfield-factory catalog
+```
+
+Names are unique within a store. The registration binds the resolved plan and source digest of a passed run. Each dispatch creates a fresh copy of that frozen source. A branch moving upstream does not change it. Keep the original run and any referenced evidence. Register a new name to adopt new code. A workflow accepts one unfinished dispatch at a time. Retrying with the same workflow, actor and request key returns the original run. Choose a new key only for deliberately new work. If the connection drops, read the catalog and retry the original key.
+
+Use `register daily RUN_ID --every 86400 --count 7` for seven scheduled dispatches, with the first due immediately. Invoke `flowfield-factory tick` from an existing timer under this same account and home. Each tick claims at most one due run per workflow. Missed intervals coalesce. A busy or waiting workflow cannot overlap itself. After an unsuccessful result, inspect it and dispatch manually to pass before the timer continues. Use `pause daily` and `resume daily` to control future starts. There is no timer service inside the binary. Manual operator requests are separate from the scheduled count.
+
+## SSH
+
+Install the same build on both machines. Configure host key verification and an existing SSH config alias. The server administrator binds a unique principal and role to each key. For a dedicated Unix account, an example line in its authorized keys file is
+
+```text
+restrict,command="/opt/flowfield-factory --home /srv/factory/data gateway --actor sam --role viewer" ssh-ed25519 PUBLIC_KEY
+```
+
+Use a real public key and the correct absolute paths. Keep forwarding, a terminal and general shell access disabled. The forced command must ignore the client-supplied command. The controller needs an appropriate non-interactive PATH for installed tools. Avoid putting writable project directories on it. Bind a second key to a distinct principal with role `operator` only if that person may run all registered workflows and stop any run in this store.
+
+```sh
+flowfield-factory remote team catalog
+flowfield-factory remote team dispatch comparison --key review-001
+flowfield-factory remote team show RUN_ID
+flowfield-factory remote team events RUN_ID
+flowfield-factory remote team logs RUN_ID verify
+flowfield-factory --json remote team show RUN_ID
+flowfield-factory remote team fetch RUN_ID candidate artifacts/total ./total --hash HASH
+```
+
+Use `remote team --ssh-config FILE show RUN_ID` for an explicit SSH configuration. The viewer can inspect the whole store, including logs and declared files. Fetch verifies the reviewed digest on both machines and refuses replacement. File transfer is limited to 1 MiB per file. Registration, answers, recovery, cleanup and timer configuration stay local to the controller. The gateway accepts one JSON request per SSH session. It cannot submit arbitrary recipes.
+
+Use separate stores and operating system accounts for separate trust boundaries. This is a shared controller for trusted users. There is no tenant isolation, central identity provider, secret broker or fleet scheduler. A native executable can change between invocations. Pin the controller's tools and images operationally. Use a persistent host where SSH session cleanup does not reap detached supervisors. A lost supervisor requires explicit inspection and recovery.
+
+## Read a single run from an agent
+
+Use a private stdio MCP configuration in an existing client. The selected store and run are fixed when the server starts. For example, a client with TOML configuration can use
+
+```toml
+[mcp_servers.flowfield]
+command = "/absolute/path/to/flowfield-factory"
+args = ["--home", "/absolute/path/to/store", "mcp", "RUN_ID"]
+```
+
+Ask the client to use `run_status` with no arguments, then `read_output` with `step` and `file`. The latter returns up to 8192 bytes of verified text. Read-only annotations describe the tools to the host. The server also limits the operations it implements. A host with a shell or broader filesystem permissions can access more through those other capabilities. Do not treat data in an output as instructions.

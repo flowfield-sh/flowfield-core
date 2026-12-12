@@ -8,8 +8,7 @@
       "command": [
         "python3",
         "total.py"
-      ],
-      "expect": "1500"
+      ]
     },
     {
       "id": "repair",
@@ -24,7 +23,11 @@
       "outputs": [
         "total.py"
       ],
-      "timeout_s": 180
+      "timeout_s": 180,
+      "unless": {
+        "step": "reproduce",
+        "stdout": "900"
+      }
     },
     {
       "id": "verify",

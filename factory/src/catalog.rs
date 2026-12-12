@@ -1,0 +1,179 @@
+//! Trusted, pinned workflows. A registration refers to one frozen, proven run.
+use crate::{engine, model::*, store::*};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+#[derive(Serialize, Deserialize)]
+struct Workflow {
+    name: String,
+    origin: String,
+    definition: String,
+    paused: bool,
+    interval_s: Option<u64>,
+    next_ms: u64,
+    remaining: u32,
+    last: Option<String>,
+}
+fn record(home: &Path, k: &str) -> Result<PathBuf> {
+    name(k)?;
+    Ok(home.join("catalog").join(format!("{k}.json")))
+}
+fn locked(home: &Path, k: &str) -> Result<fs::File> {
+    name(k)?;
+    lock(&home.join("locks").join(format!("catalog.{k}")))?
+        .context("catalog busy, retry the same key")
+}
+fn digest(r: &Run) -> Result<String> {
+    Ok(blake3::hash(&serde_json::to_vec(&(&r.plan, &r.snapshot))?)
+        .to_hex()
+        .to_string())
+}
+pub fn register(
+    home: &Path,
+    k: &str,
+    id: &str,
+    interval: Option<u64>,
+    limit: Option<u32>,
+) -> Result<Value> {
+    let _l = locked(home, k)?;
+    let path = record(home, k)?;
+    ensure!(!path.exists(), "name already registered, choose a new name");
+    ensure!(
+        interval.is_some() == limit.is_some(),
+        "use --every and --count together"
+    );
+    if let Some(s) = interval {
+        ensure!(
+            (1..=31_536_000).contains(&s) && limit.is_some_and(|n| (1..=10_000).contains(&n)),
+            "invalid interval or count"
+        );
+    }
+    let r = load(home, id)?;
+    ensure!(
+        r.state == State::Passed,
+        "only passed runs can become workflows"
+    );
+    let w = Workflow {
+        name: k.into(),
+        origin: id.into(),
+        definition: digest(&r)?,
+        interval_s: interval,
+        next_ms: now(),
+        remaining: limit.unwrap_or(0),
+        last: None,
+        paused: false,
+    };
+    save(&path, &w)?;
+    Ok(json!(w))
+}
+pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
+    let _l = locked(home, k)?;
+    let path = record(home, k)?;
+    let mut w: Workflow = read(&path)?;
+    ensure!(w.name == k, "workflow name must match case");
+    w.paused = paused;
+    save(&path, &w)?;
+    Ok(json!(w))
+}
+pub fn list(home: &Path) -> Result<Value> {
+    let mut out = vec![];
+    for entry in fs::read_dir(home.join("catalog"))? {
+        let p = entry?.path();
+        if p.extension().is_some_and(|s| s == "json") {
+            out.push(read::<Workflow>(&p)?);
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(json!(out))
+}
+fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<(Run, bool)>> {
+    let _l = locked(home, k)?;
+    let path = record(home, k)?;
+    let mut w: Workflow = read(&path)?;
+    ensure!(w.name == k, "workflow name must match case");
+    let request = if let Some(key) = key {
+        name(key)?;
+        format!("manual/{actor}/{key}")
+    } else {
+        if w.paused || w.remaining == 0 || w.next_ms > now() {
+            return Ok(None);
+        }
+        format!("scheduled/{}", w.remaining)
+    };
+    let req_id = blake3::hash(&serde_json::to_vec(&(k, &request))?)
+        .to_hex()
+        .to_string();
+    let receipt = home.join("requests").join(&req_id);
+    if receipt.exists() {
+        let prior: String = read(&receipt)?;
+        return Ok(Some((load(home, &prior)?, false)));
+    }
+    ensure!(!w.paused, "workflow paused");
+    if let Some(prev) = &w.last {
+        let r = load(home, prev)?;
+        if key.is_none() && !r.state.active() && !matches!(r.state, State::Passed | State::Waiting)
+        {
+            anyhow::bail!("unsuccessful schedule. Inspect {prev} and dispatch manually to continue")
+        }
+        if r.state.active() || r.state == State::Waiting {
+            if key.is_none() {
+                return Ok(None);
+            }
+            anyhow::bail!("previous dispatch {prev} still needs attention")
+        }
+    }
+    let src = load(home, &w.origin)?;
+    ensure!(
+        digest(&src)? == w.definition,
+        "workflow definition has changed"
+    );
+    let mut r = engine::create(
+        home,
+        src.plan.clone(),
+        None,
+        "HEAD",
+        true,
+        src.plan.steps.len(),
+        Some(&src),
+    )?;
+    r.actor = actor.to_owned();
+    if let Some(event) = r.events.first_mut() {
+        event.actor = actor.to_owned();
+    }
+    save(&engine::directory(home, &r).join("run.json"), &r)?;
+    w.last = Some(r.id.clone());
+    if key.is_none() {
+        w.remaining -= 1;
+        w.next_ms = now() + w.interval_s.context("interval")? * 1000;
+    }
+    // Persist the reservation before starting any work. A lost start stays queued.
+    save(&path, &w)?;
+    save(&receipt, &r.id)?;
+    Ok(Some((r, true)))
+}
+pub fn dispatch(home: &Path, k: &str, actor: &str, key: &str) -> Result<Value> {
+    let (r, start) = claim(home, k, actor, Some(key))?.context("nothing to run")?;
+    if start {
+        engine::spawn(home, &r)?;
+    }
+    Ok(crate::summary(home, &r))
+}
+pub fn tick(home: &Path) -> Result<Value> {
+    let mut submitted = vec![];
+    for w in list(home)?.as_array().context("catalog")? {
+        let k = w["name"].as_str().context("workflow")?;
+        match claim(home, k, "timer", None) {
+            Ok(Some((r, true))) => {
+                engine::spawn(home, &r)?;
+                submitted.push(json!({"name":k,"id":r.id}));
+            }
+            Err(e) => submitted.push(json!({"name":k,"error":e.to_string()})),
+            _ => {}
+        }
+    }
+    Ok(json!(submitted))
+}

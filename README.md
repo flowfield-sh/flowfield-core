@@ -1,3 +1,5 @@
+> **Rust factory experiment** · [Start with the 0.3 preview](factory/README.md) or [review the live trials](factory/docs/trials.md). The code in `factory/` is independent of the published Flowfield application described below.
+
 <h1 align="center">Flowfield</h1>
 
 <p align="center"><strong>Stop being the glue between your agents.</strong></p>

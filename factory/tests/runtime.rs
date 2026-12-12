@@ -1,7 +1,25 @@
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 fn ff(d: &Path, args: &[&str], code: i32) -> Value {
-    let o = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"));
+    // If a conditional guard regresses, fail the fixture instead of contacting a provider.
+    if args.contains(&"--agents") {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = d.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let stub = bin.join("codex");
+        fs::write(&stub, "#!/bin/sh\nexit 97\n").unwrap();
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+        cmd.env(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(bin)
+                    .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            )
+            .unwrap(),
+        );
+    }
+    let o = cmd
         .arg("--home")
         .arg(d)
         .arg("--json")
@@ -204,6 +222,44 @@ fn recorded_source_is_immutable() {
     );
     assert_eq!(cmp["first_difference"]["left"], "base");
     assert_eq!(cmp["first_difference"]["right"], "dirty");
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"skip","steps":[
+            {"id":"baseline","command":["cat","x"]},
+            {"id":"repair","agent":{"harness":"codex","prompt":"never called"},"outputs":["x"],
+             "needs":["baseline"],"unless":{"step":"baseline","stdout":"base"}},
+            {"id":"check","needs":["repair"],"command":["cat",".inputs/repair/artifacts/x"],"expect":"base"}
+        ]}),
+    );
+    let result = ff(
+        d,
+        &[
+            "apply",
+            &p,
+            "--allow-local",
+            "--agents",
+            "1",
+            "--repo",
+            path,
+        ],
+        0,
+    );
+    assert_eq!(result["steps"][1]["reused"], true);
+    assert_eq!(result["usage"]["attempts"], 0);
+    let origin = result["id"].as_str().unwrap();
+    let replay = ff(d, &["recheck", origin, "--allow-local"], 0);
+    assert_eq!(replay["steps"][1]["reused"], true);
+    assert_eq!(replay["parent"], origin);
+    assert_eq!(replay["usage"]["attempts"], 0);
+    fs::write(
+        d.join("runs")
+            .join(origin)
+            .join("steps/repair/files/artifacts/x"),
+        "modified",
+    )
+    .unwrap();
+    let failed = ff(d, &["recheck", origin, "--allow-local"], 1);
+    assert_eq!(failed["steps"][2]["state"], "skipped");
 }
 
 #[test]
@@ -239,4 +295,348 @@ fn assertions_gates_and_limits() {
     let p = json!({"version":1,"title":"Input","steps":[{"id":"costly","agent":{"harness":"codex","prompt":"test"}}]});
     let deny = ff(d, &["apply", &recipe(d, p)], 2);
     assert!(deny["error"].as_str().unwrap().contains("allowance"));
+}
+
+#[test]
+fn schedule_and_retry() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let good = ff(d, &["run", "--allow-local", "--", "printf", "ok"], 0);
+    let id = good["id"].as_str().unwrap();
+    ff(d, &["register", "probe", id, "--count", "3"], 2);
+    ff(
+        d,
+        &["register", "probe", id, "--every", "1", "--count", "1"],
+        0,
+    );
+    ff(d, &["pause", "probe"], 0);
+    assert_eq!(ff(d, &["tick"], 0), json!([]));
+    ff(d, &["dispatch", "probe", "--key", "one"], 2);
+    ff(d, &["resume", "probe"], 0);
+    let tick = ff(d, &["tick"], 0);
+    let jid = tick[0]["id"].as_str().unwrap();
+    let run = ff(d, &["wait", jid, "--seconds", "6"], 0);
+    assert_eq!(run["actor"], "timer");
+    assert_eq!(run["parent"], id);
+    assert_eq!(ff(d, &["catalog"], 0)[0]["remaining"], 0);
+    assert_eq!(ff(d, &["tick"], 0), json!([]));
+    let a = ff(d, &["dispatch", "probe", "--key", "one"], 0);
+    let b = ff(d, &["dispatch", "probe", "--key", "one"], 0);
+    assert_eq!(a["id"], b["id"]);
+    let jid = a["id"].as_str().unwrap();
+    ff(d, &["wait", jid, "--seconds", "6"], 0);
+    assert_eq!(ff(d, &["list"], 0).as_array().unwrap().len(), 3);
+    let events = ff(d, &["events", jid], 0);
+    assert_eq!(events[0]["state"], "queued");
+    assert_eq!(
+        events.as_array().unwrap().last().unwrap()["state"],
+        "passed"
+    );
+    let board = ff(d, &["board"], 0);
+    assert!(
+        fs::read_to_string(board.as_str().unwrap())
+            .unwrap()
+            .contains(jid)
+    );
+}
+fn wire(d: &Path, args: &[&str], messages: &[Value]) -> Vec<Value> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut c = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+        .arg("--home")
+        .arg(d)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut w = c.stdin.take().unwrap();
+    for message in messages {
+        writeln!(w, "{message}").unwrap();
+    }
+    drop(w);
+    let out = c.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+#[test]
+fn scoped_mcp_and_role_checks() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let a = ff(d, &["run", "--allow-local", "--", "printf", "evidence"], 0);
+    let id = a["id"].as_str().unwrap();
+    let msgs = [
+        json!({"jsonrpc":"2.0","id":0,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_output","arguments":{"step":"run","file":"stdout"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_output","arguments":{"step":"run","file":"../work"}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_status","arguments":{"id":"other"}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"dispatch"}}),
+    ];
+    let replies = wire(d, &["mcp", id], &msgs);
+    assert_eq!(replies.len(), 7);
+    assert!(replies[0]["error"].is_object());
+    assert_eq!(replies[1]["result"]["protocolVersion"], "2025-06-18");
+    let tools = replies[2]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert!(
+        tools
+            .iter()
+            .all(|t| t["annotations"]["readOnlyHint"] == true)
+    );
+    assert_eq!(replies[3]["result"]["content"][0]["text"], "evidence");
+    for reply in &replies[4..] {
+        assert_eq!(reply["result"]["isError"], true);
+    }
+    let read = wire(d, &["gateway"], &[json!({"action":"show","id":id})]);
+    assert_eq!(read[0]["result"]["id"], id);
+    for q in [
+        json!({"action":"dispatch","workflow":"w","key":"request"}),
+        json!({"action":"stop","id":id}),
+    ] {
+        assert!(
+            wire(d, &["gateway"], &[q])[0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("permission")
+        );
+    }
+}
+#[test]
+fn delivery_requires_hash_and_fresh_path() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let r = ff(
+        d,
+        &[
+            "run",
+            "--allow-local",
+            "--output",
+            "out",
+            "--",
+            "sh",
+            "-ec",
+            "printf '<script>hello</script>' > out",
+        ],
+        0,
+    );
+    let id = r["id"].as_str().unwrap();
+    let file = "artifacts/out";
+    let hash = r["steps"][0]["evidence"][file]["hash"].as_str().unwrap();
+    let dest = d.join("result");
+    let save = |h: &str, code| {
+        ff(
+            d,
+            &[
+                "export",
+                id,
+                "run",
+                file,
+                dest.to_str().unwrap(),
+                "--hash",
+                h,
+            ],
+            code,
+        )
+    };
+    save("bad", 2);
+    assert!(!dest.exists());
+    save(hash, 0);
+    fs::write(&dest, "other").unwrap();
+    save(hash, 2);
+    assert_eq!(fs::read_to_string(dest).unwrap(), "other");
+    assert_eq!(ff(d, &["clean", id], 0)["directories_removed"], 2);
+    assert_eq!(ff(d, &["clean", id], 0)["directories_removed"], 0);
+    assert_eq!(
+        ff(d, &["logs", id, "run", file], 0),
+        "<script>hello</script>"
+    );
+    let html = fs::read_to_string(r["report"].as_str().unwrap()).unwrap();
+    assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+    fs::write(
+        d.join("runs")
+            .join(id)
+            .join("steps/run/files/artifacts/out"),
+        "changed",
+    )
+    .unwrap();
+    ff(d, &["report", id], 2);
+}
+#[test]
+fn interrupted_reservation_and_recovery() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"one","steps":[{"id":"hold","command":["printf","done"],"resource":"test"}]}),
+    );
+    let r = ff(d, &["apply", &p, "--allow-local"], 0);
+    let id = r["id"].as_str().unwrap();
+    let dir = d.join("runs").join(id);
+    let record = dir.join("run.json");
+    // Simulate the on-disk image after a supervisor disappears.
+    let mut v: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    v["state"] = json!("running");
+    v["ended_ms"] = Value::Null;
+    v["results"]["hold"]["state"] = json!("running");
+    fs::write(&record, v.to_string()).unwrap();
+    fs::write(d.join("locks/test.claim"), json!(id).to_string()).unwrap();
+    let failed = ff(d, &["apply", &p, "--allow-local"], 1);
+    assert!(failed["steps"][0]["note"].as_str().unwrap().contains(id));
+    let owner = fs::File::open(dir.join("owner")).unwrap();
+    owner.lock().unwrap();
+    ff(d, &["recover", id, "--confirm-clean"], 2);
+    drop(owner);
+    ff(d, &["recover", id], 2);
+    let closed = ff(d, &["recover", id, "--confirm-clean"], 0);
+    assert_eq!(closed["state"], "interrupted");
+    assert_eq!(closed["steps"][0]["state"], "interrupted");
+    ff(d, &["apply", &p, "--allow-local"], 0);
+    ff(d, &["recover", id, "--confirm-clean"], 2);
+}
+#[test]
+fn decline_is_distinct_from_failure() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"deliver","steps":[{"id":"ok","question":"Continue?"},{"id":"send","needs":["ok"],"command":["false"]}]}),
+    );
+    let r = ff(d, &["apply", &p, "--allow-local"], 3);
+    let id = r["id"].as_str().unwrap();
+    ff(d, &["clean", id], 2);
+    let declined = ff(d, &["answer", id, "ok", "No", "--reject"], 1);
+    assert_eq!(declined["state"], "declined");
+    assert_eq!(declined["steps"][1]["state"], "skipped");
+    let r = ff(d, &["apply", &p, "--allow-local"], 3);
+    let id = r["id"].as_str().unwrap();
+    let stop = wire(
+        d,
+        &["gateway", "--actor", "alex", "--role", "operator"],
+        &[json!({"action":"stop","id":id})],
+    );
+    assert_eq!(stop[0]["result"]["state"], "stopped");
+    let events = ff(d, &["events", id], 0);
+    assert_eq!(events.as_array().unwrap().last().unwrap()["actor"], "alex");
+    ff(d, &["answer", id, "ok", "too late"], 2);
+}
+
+#[test]
+#[ignore = "requires a local Docker daemon and alpine:3.22"]
+fn docker_isolation_and_cancellation() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let r = ff(
+        d,
+        &[
+            "run",
+            "--image",
+            "alpine:3.22",
+            "--output",
+            "result",
+            "--",
+            "sh",
+            "-ec",
+            "test ! -S /var/run/docker.sock; test -z \"$DISPLAY\"; test ! -d /Users; test $(wc -l </proc/net/route) -le 1; echo result > result",
+        ],
+        0,
+    );
+    assert!(
+        r["steps"][0]["image"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:")
+    );
+    let r = ff(
+        d,
+        &[
+            "run",
+            "--image",
+            "alpine:3.22",
+            "--timeout",
+            "2",
+            "--",
+            "sleep",
+            "30",
+        ],
+        1,
+    );
+    assert_eq!(r["steps"][0]["note"], "timeout");
+    let name = format!("ff-{}-run", r["id"].as_str().unwrap());
+    let query = Command::new("docker")
+        .args([
+            "ps",
+            "-a",
+            "--filter",
+            &format!("name={name}"),
+            "--format",
+            "{{.Names}}",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        query.status.success() && query.stdout.is_empty(),
+        "{query:?}"
+    );
+}
+
+#[test]
+fn supervisor_loss_never_restarts_work() {
+    use std::{
+        thread::sleep,
+        time::{Duration, Instant},
+    };
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"interrupt","steps":[
+            {"id":"bounded","resource":"unit","command":["sh","-ec","echo started; sleep 1; echo done"]},
+            {"id":"later","needs":["bounded"],"command":["false"]}
+        ]}),
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+        .arg("--home")
+        .arg(d)
+        .args(["apply", &p, "--allow-local"])
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let marker = d.join("locks/unit.claim");
+    let id = loop {
+        if let Ok(bytes) = fs::read(&marker) {
+            let id: String = serde_json::from_slice(&bytes).unwrap();
+            let log = d.join("runs").join(&id).join("steps/bounded/files/stdout");
+            if fs::read_to_string(log)
+                .unwrap_or_default()
+                .contains("started")
+            {
+                break id;
+            }
+        }
+        assert!(Instant::now() < deadline);
+        sleep(Duration::from_millis(15));
+    };
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let dir = d.join("runs").join(&id);
+    while !fs::read_to_string(dir.join("steps/bounded/files/stdout"))
+        .unwrap()
+        .contains("done")
+    {
+        assert!(Instant::now() < deadline);
+        sleep(Duration::from_millis(20));
+    }
+    let r = ff(d, &["recover", &id, "--confirm-clean"], 0);
+    assert_eq!(r["state"], "interrupted");
+    assert_eq!(r["steps"][1]["state"], "skipped");
+    assert!(!dir.join("steps/later").exists());
+    assert!(!marker.exists());
 }

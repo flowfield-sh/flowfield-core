@@ -1,10 +1,14 @@
 mod agent;
+mod catalog;
 mod engine;
 mod execute;
+mod gateway;
+mod maintenance;
+mod mcp;
 mod model;
 mod report;
 mod store;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use model::*;
 use serde_json::{Value, json};
@@ -95,6 +99,14 @@ enum Action {
     Plan {
         recipe: PathBuf,
     },
+    /// Rerun checks on the same snapshot with verified prior outputs for all native agents.
+    Recheck {
+        id: String,
+        #[arg(long)]
+        allow_local: bool,
+        #[arg(long)]
+        detach: bool,
+    },
     /// Repeat the same frozen inputs under a new ID.
     Repeat {
         id: String,
@@ -105,11 +117,58 @@ enum Action {
         #[arg(long)]
         detach: bool,
     },
+    /// Start a read-only MCP server for one run on stdin/stdout.
+    Mcp {
+        id: String,
+    },
+    /// Serve one request on an SSH channel. Configure a forced command per key.
+    Gateway {
+        #[arg(long, value_enum, default_value = "viewer")]
+        role: gateway::Role,
+        #[arg(long, default_value = "guest")]
+        actor: String,
+    },
+    /// Query a controller through an existing SSH host or config alias.
+    Remote {
+        host: String,
+        #[arg(long)]
+        ssh_config: Option<PathBuf>,
+        #[command(subcommand)]
+        request: gateway::Request,
+    },
+    /// Make a successful, frozen run repeatable by the controller.
+    Register {
+        workflow: String,
+        id: String,
+        #[arg(long)]
+        every: Option<u64>,
+        #[arg(long)]
+        count: Option<u32>,
+    },
+    Catalog,
+    Pause {
+        workflow: String,
+    },
+    Resume {
+        workflow: String,
+    },
+    /// Claim a named job once per request key.
+    Dispatch {
+        workflow: String,
+        #[arg(long)]
+        key: String,
+    },
+    /// Launch due schedules once. Invoke from an external timer.
+    Tick,
     /// Print agent instructions for installation in a host skill directory.
     Skill,
     /// Check which executable names are discoverable without starting them.
     Doctor,
     List,
+    /// Durable state changes, oldest first.
+    Events {
+        id: String,
+    },
     Show {
         id: String,
     },
@@ -137,6 +196,27 @@ enum Action {
         #[arg(long, default_value = "stdout")]
         file: String,
     },
+    /// Copy a reviewed, verified artifact to a new file.
+    Export {
+        id: String,
+        step: String,
+        file: String,
+        destination: PathBuf,
+        #[arg(long)]
+        hash: String,
+    },
+    /// Remove only step working copies and scratch directories for a finished run.
+    Clean {
+        id: String,
+    },
+    /// Close a lost supervisor record without retrying any steps.
+    Recover {
+        id: String,
+        #[arg(long)]
+        confirm_clean: bool,
+    },
+    /// Build a local HTML index of all runs in this store.
+    Board,
     Report {
         id: String,
     },
@@ -146,8 +226,30 @@ enum Action {
     },
 }
 fn summary(home: &Path, r: &Run) -> Value {
-    let steps:Vec<_>=r.results.iter().map(|(key,v)|json!({"id":key,"state":v.state,"usage":v.usage,"exit":v.exit,"note":v.note,"elapsed_ms":v.elapsed_ms,"files":v.files.keys().collect::<Vec<_>>() })).collect();
-    json!({"id":r.id,"title":r.plan.title,"state":r.state,"usage":agent::totals(r),"parent":r.parent,"created_ms":r.created_ms,"elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),"source":r.source,"snapshot":r.snapshot,"steps":steps,"report":engine::directory(home,r).join("report.html")})
+    let steps: Vec<_> = r
+        .plan
+        .steps
+        .iter()
+        .map(|s| {
+            let key = &s.id;
+            let Some(v) = r.results.get(key) else {
+                return json!({"id":key, "state":"pending", "note":""});
+            };
+            json!({
+                "id":key, "state":v.state, "usage":v.usage, "exit":v.exit, "note":v.note,
+                "elapsed_ms":v.elapsed_ms, "reused":v.reused, "evidence":v.files,
+                "files":v.files.keys().collect::<Vec<_>>(), "question":s.question,
+                "resource":s.resource, "image":s.image, "harness":s.agent.as_ref().map(|a|a.harness)
+            })
+        })
+        .collect();
+    json!({
+        "id":r.id, "actor":r.actor, "title":r.plan.title, "state":r.state,
+        "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
+        "elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),
+        "source":r.source, "snapshot":r.snapshot, "steps":steps,
+        "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
+    })
 }
 fn launch(home: &Path, r: Run, detach: bool) -> Result<(Value, bool)> {
     if detach {
@@ -259,6 +361,47 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 start.detach,
             );
         }
+        Action::Recheck {
+            id,
+            allow_local,
+            detach,
+        } => {
+            let old = load(home, &id)?;
+            let mut plan = old.plan.clone();
+            plan.title = format!("Recheck · {}", plan.title);
+            anyhow::ensure!(
+                plan.steps.iter().any(|s| s.agent.is_some()),
+                "no agent results to reuse"
+            );
+            for s in &mut plan.steps {
+                if s.agent.is_none() {
+                    continue;
+                }
+                let o = old.results.get(&s.id).context("agent has no evidence")?;
+                anyhow::ensure!(o.state == State::Passed, "agent {} did not pass", s.id);
+                let hashes = o
+                    .files
+                    .iter()
+                    .map(|(k, a)| (k.clone(), a.hash.clone()))
+                    .collect();
+                *s = Step {
+                    id: s.id.clone(),
+                    needs: s.needs.clone(),
+                    timeout_s: s.timeout_s,
+                    saved: Some(Saved {
+                        run: id.clone(),
+                        step: s.id.clone(),
+                        hashes,
+                    }),
+                    ..Step::default()
+                };
+            }
+            return launch(
+                home,
+                engine::create(home, plan, None, "HEAD", allow_local, 0, Some(&old))?,
+                detach,
+            );
+        }
         Action::Repeat {
             id,
             allow_local,
@@ -284,6 +427,23 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             let r = engine::drive(home, &id)?;
             summary(home, &r)
         }
+        Action::Register {
+            workflow,
+            id,
+            every,
+            count,
+        } => catalog::register(home, &workflow, &id, every, count)?,
+        Action::Catalog => catalog::list(home)?,
+        Action::Dispatch { workflow, key } => catalog::dispatch(home, &workflow, "local", &key)?,
+        Action::Pause { workflow } => catalog::pause(home, &workflow, true)?,
+        Action::Resume { workflow } => catalog::pause(home, &workflow, false)?,
+        Action::Tick => catalog::tick(home)?,
+        Action::Remote {
+            host,
+            ssh_config,
+            request,
+        } => gateway::remote(&host, ssh_config.as_deref(), request)?,
+        Action::Gateway { .. } | Action::Mcp { .. } => unreachable!(),
         Action::Skill => json!(include_str!("../skills/flowfield/SKILL.md")),
         Action::Doctor => {
             use std::os::unix::fs::PermissionsExt;
@@ -307,6 +467,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 .map(|r| summary(home, r))
                 .collect(),
         ),
+        Action::Events { id } => json!(load(home, &id)?.events),
         Action::Show { id } => summary(home, &load(home, &id)?),
         Action::Wait { id, seconds } => {
             let started = Instant::now();
@@ -318,26 +479,11 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 std::thread::sleep(Duration::from_millis(120));
             }
         }
-        Action::Stop { id } => {
-            let r = load(home, &id)?;
-            if r.state == State::Waiting {
-                let (k, _) = r
-                    .results
-                    .iter()
-                    .find(|(_, o)| o.state == State::Waiting)
-                    .context("no question")?;
-                let mut stopped = engine::answer(home, &id, k, "Stopped", true)?;
-                atomic(
-                    &engine::directory(home, &stopped).join("stop"),
-                    b"requested",
-                )?;
-                stopped = engine::drive(home, &id)?;
-                return Ok((summary(home, &stopped), true));
-            }
-            ensure!(r.state.active(), "already finished");
-            atomic(&engine::directory(home, &r).join("stop"), b"requested")?;
-            json!({"stop_requested":r.id})
-        }
+        Action::Stop { id } => engine::stop(
+            home,
+            &id,
+            &std::env::var("USER").unwrap_or_else(|_| "local".into()),
+        )?,
         Action::Logs {
             id,
             step,
@@ -354,10 +500,23 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             };
             Value::String(log_text(&path, bytes.min(1_048_576))?)
         }
+        Action::Recover { id, confirm_clean } => {
+            summary(home, &maintenance::recover(home, &id, confirm_clean)?)
+        }
+        Action::Export {
+            id,
+            step,
+            file,
+            destination,
+            hash,
+        } => maintenance::export(home, &id, &step, &file, &hash, &destination)?,
+        Action::Clean { id } => maintenance::clean(home, &id)?,
+        Action::Board => json!(report::board(home)?),
         Action::Report { id } => {
             let r = load(home, &id)?;
             let d = engine::directory(home, &r);
-            report::render(&d, &r)?;
+            let _guard = lock(&d.join("owner"))?.context("use show for live runs")?;
+            report::render(&d, &load(home, &id)?)?;
             json!(d.join("report.html"))
         }
         Action::Compare {
@@ -410,10 +569,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if home.as_os_str().is_empty() {
         bail!("empty home")
     }
-    for k in ["runs", "locks"] {
+    for k in ["runs", "locks", "catalog", "requests"] {
         fs::create_dir_all(home.join(k))?
     }
-    let (v, ok) = act(&home.canonicalize()?, cli.action)?;
+    let home = home.canonicalize()?;
+    match &cli.action {
+        Action::Gateway { role, actor } => {
+            gateway::serve(&home, *role, actor)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Action::Mcp { id } => {
+            mcp::serve(&home, id)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
+    }
+    let (v, ok) = act(&home, cli.action)?;
     if cli.json {
         println!("{v}")
     } else if let Some(s) = v.as_str() {
@@ -421,16 +592,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
     } else if let Some(state) = v.get("state") {
         println!(
             "{}   {}   {} ms",
-            v["id"].as_str().unwrap(),
-            state.as_str().unwrap(),
+            v["id"].as_str().context("invalid response")?,
+            state.as_str().context("invalid response")?,
             v["elapsed_ms"]
         );
-        for step in v["steps"].as_array().unwrap() {
+        for step in v["steps"].as_array().context("invalid step list")? {
             println!(
                 "  {}   {}   {}",
-                step["id"].as_str().unwrap(),
-                step["state"].as_str().unwrap(),
-                step["note"].as_str().unwrap()
+                step["id"].as_str().context("invalid response")?,
+                step["state"].as_str().context("invalid response")?,
+                step["note"].as_str().unwrap_or("")
             );
         }
         if v["usage"]["attempts"].as_u64().unwrap_or(0) > 0 {

@@ -166,8 +166,15 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
     Ok((source, tree(&src)?))
 }
 pub fn load(home: &Path, key: &str) -> Result<Run> {
-    name(key)?;
+    ensure!(
+        key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid run ID"
+    );
     let r: Run = read(&home.join("runs").join(key).join("run.json"))?;
+    ensure!(
+        r.snapshot.len() == 64 && r.snapshot.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid source hash"
+    );
     ensure!(r.id == key, "run ID mismatch");
     Ok(r)
 }
@@ -218,4 +225,35 @@ pub fn artifact_path(dir: &Path, r: &Run, step: &str, artifact: &str) -> Result<
     )?;
     ensure!(hash(&p)?.hash == saved.hash, "changed artifact {artifact}");
     Ok(p)
+}
+
+/// Persist transitions in the same atomic record as the state they describe.
+pub fn checkpoint(path: &Path, r: &mut Run) -> Result<()> {
+    let at_ms = now();
+    let stop_actor = path
+        .parent()
+        .and_then(|dir| fs::read_to_string(dir.join("stop")).ok());
+    let mut latest = std::collections::HashMap::new();
+    for e in &r.events {
+        latest.insert(e.step.clone(), e.state);
+    }
+    let mut record = |step: Option<String>, state: State| {
+        if latest.get(&step) != Some(&state) {
+            r.events.push(Event {
+                step,
+                state,
+                at_ms,
+                actor: if state == State::Stopped {
+                    stop_actor.clone().unwrap_or_else(|| r.actor.clone())
+                } else {
+                    r.actor.clone()
+                },
+            });
+        }
+    };
+    for (k, o) in &r.results {
+        record(Some(k.clone()), o.state)
+    }
+    record(None, r.state);
+    save(path, r)
 }

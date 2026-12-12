@@ -242,7 +242,11 @@ pub fn totals(r: &crate::model::Run) -> Value {
         .iter()
         .filter(|s| s.agent.is_some())
         .filter_map(|s| r.results.get(&s.id))
-        .filter(|o| o.state != crate::model::State::Skipped)
+        .filter(|o| {
+            !o.reused
+                && o.state != crate::model::State::Skipped
+                && !(o.state == crate::model::State::Stopped && o.files.is_empty())
+        })
         .collect();
     let measured: Vec<_> = attempts.iter().filter_map(|o| o.usage.as_ref()).collect();
     let sum = (!measured.is_empty()).then(|| measured.iter().map(|u| u.total).sum::<u64>());

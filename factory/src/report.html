@@ -21,4 +21,16 @@ details[open] summary:before{transform:rotate(90deg)}summary:hover{color:var(--w
 time{text-align:right;font-variant-numeric:tabular-nums}.passed{color:var(--ok)}.stopped,.failed{color:var(--bad)}.skipped{color:var(--sub)}
 section{padding:0 0 18px 24px}section p{margin:.5em 0}pre,code{font:14px/1.5 ui-monospace,monospace}pre{background:var(--tint);padding:14px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:620px){summary{grid-template-columns:10px 1fr auto auto;gap:8px;font-size:14px}.track{grid-column:2/-1;grid-row:2}main{padding-top:18px}h1{margin-top:30px}}
+header span{text-align:right;font-size:13px}aside{margin:0 0 18px}h2{letter-spacing:-.03em;font-size:22px}
+.facts{display:flex;gap:24px 5%;flex-wrap:wrap;padding:18px 0 24px;font-size:14px;color:var(--sub)}
+.facts strong{display:block;font-size:clamp(18px,2.1vw,23px);font-weight:610;letter-spacing:-.03em}
+.facts strong:not([class]){color:var(--ink)}strong[class]{text-transform:capitalize}
+.outcome{background:var(--tint);display:flex;align-items:baseline;gap:22px;padding:14px 18px;border-left:3px solid var(--wave);border-radius:0 6px 6px 0}
+.outcome b{color:var(--wave)}.outcome span{font:15px/1.55 ui-monospace,monospace;white-space:pre-wrap}
+summary small,article div small{display:block;font-size:13px}small code{font-size:12px}
+article{display:grid;align-items:center;grid-template-columns:3fr 1.15fr 1fr .9fr 1.2fr;gap:12px;padding:18px 0;border-top:1px solid var(--rule);font-size:14px}
+article b{font-size:16px}article>small{text-align:right;font-size:14px}
+a{color:var(--wave);text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:var(--ink)}
+.interrupted{color:var(--bad)}.waiting{color:var(--wave)}
+@media(max-width:700px){article{grid-template-columns:1fr auto auto;gap:5px}article div{grid-column:1/3}article strong{text-align:right}article>small{font-size:13px}.facts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px 8px}.facts div{font-size:12px}header span{max-width:55%;font-size:12px}header b{font-size:17px}.outcome{flex-wrap:wrap;gap:6px;padding:12px}section{padding-left:0}}
 </style>

@@ -41,7 +41,7 @@ pub fn create(
     } else {
         snapshot(tmp.path(), repo, at)?
     };
-    let r = Run {
+    let mut r = Run {
         id,
         actor: std::env::var("USER").unwrap_or_else(|_| "local".into()),
         created_ms: now(),
@@ -52,8 +52,9 @@ pub fn create(
         plan,
         parent: parent.map(|p| p.id.clone()),
         results: Default::default(),
+        events: vec![],
     };
-    save(&tmp.path().join("run.json"), &r)?;
+    checkpoint(&tmp.path().join("run.json"), &mut r)?;
     fs::rename(tmp.path(), home.join("runs").join(&r.id))?;
     Ok(r)
 }
@@ -87,13 +88,14 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     }
     let record = dir.join("run.json");
     r.state = State::Running;
-    save(&record, &r)?;
+    checkpoint(&record, &mut r)?;
+    let plan = r.plan.clone();
     let mut workers = vec![];
     let (tx, rx) = std::sync::mpsc::channel::<(String, Outcome)>();
     loop {
         let stopped = cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
         let mut dirty = false;
-        for step in &r.plan.steps {
+        for step in &plan.steps {
             if r.results.contains_key(&step.id) {
                 continue;
             }
@@ -131,21 +133,31 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 pending.note = q.clone();
                 r.results.insert(step.id.clone(), pending);
                 r.state = State::Waiting;
-                save(&record, &r)?;
+                checkpoint(&record, &mut r)?;
                 report::render(&dir, &r)?;
+                if dir.join("stop").exists() {
+                    return stop_waiting(&dir, r);
+                }
                 return Ok(r);
             }
             let lease = if let Some(k) = &step.resource {
-                let Some(l) = lock(&home.join("locks").join(k))? else {
-                    continue;
-                };
-                Some(l)
+                match crate::maintenance::Lease::claim(home, k, key) {
+                    Ok(Some(l)) => Some(l),
+                    Ok(None) => continue,
+                    Err(e) => {
+                        let mut blocked = Outcome::new(State::Failed);
+                        blocked.note = e.to_string();
+                        r.results.insert(step.id.clone(), blocked);
+                        dirty = true;
+                        continue;
+                    }
+                }
             } else {
                 None
             };
             r.results
                 .insert(step.id.clone(), Outcome::new(State::Running));
-            save(&record, &r)?;
+            checkpoint(&record, &mut r)?;
             let (step, dir, run, cancel, tx) = (
                 step.clone(),
                 dir.clone(),
@@ -162,14 +174,14 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             }));
         }
         if dirty {
-            save(&record, &r)?;
+            checkpoint(&record, &mut r)?;
         }
         if r.results.len() == r.plan.steps.len() && !r.results.values().any(|o| o.state.active()) {
             break;
         }
         if let Ok((k, out)) = rx.recv_timeout(Duration::from_millis(75)) {
             r.results.insert(k, out);
-            save(&record, &r)?;
+            checkpoint(&record, &mut r)?;
         }
     }
     for w in workers {
@@ -179,13 +191,18 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     r.state = if dir.join("stop").exists() || r.results.values().any(|o| o.state == State::Stopped)
     {
         State::Stopped
+    } else if r.results.values().any(|o| o.state == State::Declined)
+        && !r.results.values().any(|o| o.state == State::Failed)
+    {
+        State::Declined
     } else if r.results.values().all(|o| o.state == State::Passed) {
         State::Passed
     } else {
         State::Failed
     };
-    report::render(&dir, &r)?;
-    save(&record, &r)?;
+    let rendered = report::render(&dir, &r);
+    checkpoint(&record, &mut r)?;
+    rendered?;
     Ok(r)
 }
 
@@ -205,13 +222,60 @@ pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) ->
     o.files
         .insert("stdout".into(), hash(&files.join("stdout"))?);
     o.elapsed_ms = now().saturating_sub(o.started_ms);
-    o.state = if reject { State::Failed } else { State::Passed };
+    o.state = if reject {
+        State::Declined
+    } else {
+        State::Passed
+    };
     o.note = format!(
         "{} by {}",
         if reject { "Rejected" } else { "Answered" },
         std::env::var("USER").unwrap_or_else(|_| "local".into())
     );
     r.state = State::Queued;
-    save(&dir.join("run.json"), &r)?;
+    checkpoint(&dir.join("run.json"), &mut r)?;
     Ok(r)
+}
+
+fn stop_waiting(dir: &Path, mut r: Run) -> Result<Run> {
+    for s in &r.plan.steps {
+        let outcome = r
+            .results
+            .entry(s.id.clone())
+            .or_insert_with(|| Outcome::new(State::Stopped));
+        if outcome.state == State::Waiting {
+            outcome.state = State::Stopped;
+            outcome.note = "Stopped before a decision".into();
+            outcome.elapsed_ms = now().saturating_sub(outcome.started_ms);
+        }
+    }
+    r.ended_ms = Some(now());
+    r.state = State::Stopped;
+    let rendered = report::render(dir, &r);
+    checkpoint(&dir.join("run.json"), &mut r)?;
+    rendered?;
+    Ok(r)
+}
+
+pub fn stop(home: &Path, id: &str, actor: &str) -> Result<serde_json::Value> {
+    let r = load(home, id)?;
+    ensure!(
+        r.state.active() || r.state == State::Waiting,
+        "already finished"
+    );
+    let dir = directory(home, &r);
+    atomic(&dir.join("stop"), actor.as_bytes())?;
+    // A decision has no live supervisor. Serialize with an answer or a just-finished pause.
+    if load(home, id)?.state == State::Waiting {
+        let guard = File::options()
+            .read(true)
+            .write(true)
+            .open(dir.join("owner"))?;
+        guard.lock()?;
+        let r = load(home, id)?;
+        if r.state == State::Waiting {
+            return Ok(crate::summary(home, &stop_waiting(&dir, r)?));
+        }
+    }
+    Ok(serde_json::json!({"stop_requested":id}))
 }
