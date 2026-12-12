@@ -10,9 +10,9 @@ Open the HTML report or ask your agent for the source revision, failed checks an
 For the [refund recipe](./tasks.mdx), replace `RUN_ID` with the ID printed by `apply`.
 
 ```sh
-flowfield-factory show RUN_ID
-flowfield-factory logs RUN_ID verify
-flowfield-factory logs RUN_ID calculate artifacts/cents.txt
+flowfield show RUN_ID
+flowfield logs RUN_ID verify
+flowfield logs RUN_ID calculate artifacts/cents.txt
 ```
 
 ## Answer a question
@@ -20,10 +20,10 @@ flowfield-factory logs RUN_ID calculate artifacts/cents.txt
 When the run is waiting, choose one response.
 
 ```sh
-flowfield-factory answer RUN_ID review "Keep this example"
+flowfield answer RUN_ID review "Keep this example"
 ```
 
-To decline instead, use `flowfield-factory answer RUN_ID review "Needs another pass" --reject`. A rejection stops dependent work. An answer can resume commands or workers already authorized in the recipe.
+To decline instead, use `flowfield answer RUN_ID review "Needs another pass" --reject`. A rejection stops dependent work. An answer can resume commands or workers already authorized in the recipe.
 
 Flowfield verifies the snapshot and retained files before recording your reply. If they changed, the question stays open. Investigate the discrepancy or stop the run and start a fresh review.
 
@@ -32,8 +32,8 @@ Flowfield verifies the snapshot and retained files before recording your reply. 
 Inspect the files of a passed run. Review the file list and contents, then use the full bundle hash from the first command.
 
 ```sh
-flowfield-factory bundle RUN_ID calculate
-flowfield-factory bundle RUN_ID calculate --to ./refund-review --hash HASH
+flowfield bundle RUN_ID calculate
+flowfield bundle RUN_ID calculate --to ./refund-review --hash HASH
 ```
 
 You get a new directory containing `cents.txt`. Flowfield checks every file again and refuses an existing destination. Bundles contain regular files and omit executable modes. No commit or merge happens here.
@@ -42,10 +42,10 @@ You get a new directory containing `cents.txt`. Flowfield checks every file agai
 
 | What you want | What to ask for |
 | --- | --- |
-| Run everything again | `repeat RUN_ID` uses the original snapshot. Reauthorize any host commands and workers. |
-| Retry a transient failure | `repeat RUN_ID --failed` reuses verified successes and retries failed and skipped steps. |
-| Same worker files, same tests | `recheck RUN_ID` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
-| Same files, different tests | `pin RUN_ID calculate --as candidate` prints a step to put in a new recipe. |
+| Run everything again | `flowfield repeat RUN_ID` uses the original snapshot. Reauthorize any host commands and workers. |
+| Retry a transient failure | `flowfield repeat RUN_ID --failed` reuses verified successes and retries failed and skipped steps. |
+| Same worker files, same tests | `flowfield recheck RUN_ID` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
+| Same files, different tests | `flowfield pin RUN_ID calculate --as candidate` prints a step to put in a new recipe. |
 
 Add `--dry-run` to either form of `repeat` or to `recheck` to see the steps, worker allowance and host permissions before starting. Check for partial side effects first. A failed upload, for instance, may already have created a file.
 

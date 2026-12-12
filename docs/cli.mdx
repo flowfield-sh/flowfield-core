@@ -1,39 +1,42 @@
 ---
 title: "Command reference"
-description: "Start each command with flowfield-factory. Use --help on a command for its full options."
+description: "Use flowfield --help to see all commands. Add --help after a command for its options."
 ---
 
 Add `--json` for machine-readable output. Replace uppercase placeholders with your values. Commands operate on the current store unless given `--home DIR`.
 
 | Goal | Command |
 | --- | --- |
-| Check available tools | `doctor` |
-| Print agent guidance | `skill` |
-| Run one command | `run --image IMAGE -- PROGRAM ARG` |
-| Call a native worker | `agent HARNESS "REQUEST" --repo .` |
-| Validate or run a recipe | `plan FILE` or `apply FILE` |
-| Find runs | `list` or `show ID` |
-| Read the history or output | `events ID` or `logs ID STEP stderr` |
-| Wait or request cancellation | `wait ID --seconds 30` or `stop ID` |
-| Respond to a question | `answer ID STEP "TEXT"` |
-| Rebuild local HTML | `report ID` or `board --refresh` |
-| Compare stdout | `compare FIRST SECOND --step STEP` |
-| Preview work and permissions | Add `--dry-run` to `repeat` or `recheck` |
-| Check again | `repeat ID` or `recheck ID` |
-| Retry failures and skipped steps | `repeat ID --failed` |
-| Reuse files and removals | `pin ID STEP --as candidate` |
-| Inspect a complete file set | `bundle ID STEP` |
-| Copy a single reviewed file | `export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
-| Group runs or export measurements | `stream NAME ID` or `usage NAME` |
-| Check a restored store | `verify-store` |
-| Restore provably missing receipts | `verify-store --repair-receipts` |
-| Remove working copies | `clean ID` |
+| Check for an update | `flowfield update --check` |
+| Install the latest release | `flowfield update` |
+| Check available tools | `flowfield doctor` |
+| Print agent guidance | `flowfield skill` |
+| Run one command | `flowfield run --image IMAGE -- PROGRAM ARG` |
+| Call a native worker | `flowfield agent HARNESS "REQUEST" --repo .` |
+| Inspect worker guidance and references | `flowfield context ID` or `flowfield context ID --repo .` |
+| Validate or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
+| Find runs | `flowfield list` or `flowfield show ID` |
+| Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
+| Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
+| Respond to a question | `flowfield answer ID STEP "TEXT"` |
+| Rebuild local HTML | `flowfield report ID` or `flowfield board --refresh` |
+| Compare stdout | `flowfield compare FIRST SECOND --step STEP` |
+| Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield recheck ID --dry-run` |
+| Check again | `flowfield repeat ID` or `flowfield recheck ID` |
+| Retry failures and skipped steps | `flowfield repeat ID --failed` |
+| Reuse files and removals | `flowfield pin ID STEP --as candidate` |
+| Inspect a complete file set | `flowfield bundle ID STEP` |
+| Copy a single reviewed file | `flowfield export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
+| Group runs or export measurements | `flowfield stream NAME ID` or `flowfield usage NAME` |
+| Check a restored store | `flowfield verify-store` |
+| Restore missing receipts from reservations | `flowfield verify-store --repair-receipts` |
+| Remove working copies | `flowfield clean ID` |
 
 ## Limits and exits
 
 A step defaults to 300 seconds of execution. Set `resource_timeout_s` to 1–86400 seconds for a separate wait limit on a named resource. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
 
-A command normally needs exit 0. For a [specific expected failure](./getting-started.mdx#check-a-full-refund), combine `--expect-exit 1` through `124` with nonempty `--expect TEXT`. In a recipe use `"expect_exit": 1, "expect": "0"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
+A command normally needs exit 0. For a [specific expected failure](#check-a-full-refund), set `--expect-exit` to a code from 1 to 124 and give `--expect` the exact message. In a recipe use `"expect_exit": 1, "expect": "0"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
 
 The table describes the CLI’s exit status. The run record also keeps each program’s own exit status.
 
@@ -43,5 +46,13 @@ The table describes the CLI’s exit status. The run record also keeps each prog
 | 1 | An unsuccessful outcome or expired wait. Inspect the current state. |
 | 2 | The request could not be processed. Read the error. |
 | 3 | The run paused for a question. |
+
+## Check a full refund
+
+For a zero result, `expr` prints `0` and exits with status 1. Match both parts of the result to distinguish an expected failure from an unrelated error.
+
+```sh
+flowfield run --allow-local --expect 0 --expect-exit 1 -- expr 1200 - 1200
+```
 
 See [team operations](./workspaces.mdx) for registration, dispatch and scheduling, and [recovery](./troubleshooting.mdx) before retrying work.

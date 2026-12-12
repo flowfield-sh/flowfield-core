@@ -7,10 +7,10 @@ Use the original run's report to decide whether a candidate deserves another che
 A workstream is a named set of references to existing runs. It never takes ownership of execution. A run can belong to more than one stream. Adding the same ID twice is harmless. Use simple alphanumeric names, dashes and underscores.
 
 ```sh
-flowfield-factory stream Editor BUILD_ID REVIEW_ID CHECK_ID
-flowfield-factory stream Editor
-flowfield-factory --json usage Editor > editor-usage.json
-flowfield-factory board --refresh
+flowfield stream Editor BUILD_ID REVIEW_ID CHECK_ID
+flowfield stream Editor
+flowfield --json usage Editor > editor-usage.json
+flowfield board --refresh
 ```
 
 The board links the streams and individual reports. Refresh rebuilds inactive reports from verified evidence, skipping live owners. The index is a local snapshot. The static output embeds the Core mark, theme colors and up to 4 MiB of retained PNGs per report. It never launches a window or serves a port.
@@ -19,7 +19,7 @@ The usage export has `kind: flowfield.usage`, `version: 1`, a stream name and an
 
 ## Independent verification
 
-Use `flowfield-factory --json pin RUN_ID build --as candidate` to generate a `saved` step for the declared files and removal records of a passed run. The command verifies each file, omits diagnostics and logs, and prints the complete step to insert into a new recipe. Check the names and hashes before using it. The original store remains necessary. A manually specified step can also use a `saved` input from a prior run. Pin only the files needed for the next operation. Use their complete BLAKE3 values from the original review. Set `workspace_from` to a direct predecessor. Its declared files are placed over the current private source copy, preserving the snapshot and earlier results. Files stay in the copy unless a selected removal explicitly identifies them. Put the trusted verification script in the frozen source. With `protect_snapshot` set to true, any collision with an existing file fails the step before the command starts. Use this mode for an independent check repository. Keep it off for an intentional replacement of application source. It does not prevent changes once the command runs.
+Use `flowfield --json pin RUN_ID build --as candidate` to generate a `saved` step for the declared files and removal records of a passed run. The command verifies each file, omits diagnostics and logs, and prints the complete step to insert into a new recipe. Check the names and hashes before using it. The original store remains necessary. A manually specified step can also use a `saved` input from a prior run. Pin only the files needed for the next operation. Use their complete BLAKE3 values from the original review. Set `workspace_from` to a direct predecessor. Its declared files are placed over the current private source copy, preserving the snapshot and earlier results. Files stay in the copy unless a selected removal explicitly identifies them. Put the trusted verification script in the frozen source. With `protect_snapshot` set to true, any collision with an existing file fails the step before the command starts. Use this mode for an independent check repository. Keep it off for an intentional replacement of application source. It does not prevent changes once the command runs.
 
 ```json
 {
@@ -85,8 +85,8 @@ Each removal names a regular file in the frozen source. It must be absent when t
 ## Handing off a complete directory
 
 ```sh
-flowfield-factory --json bundle CHECK_ID candidate
-flowfield-factory bundle CHECK_ID candidate --to ./review-copy --hash REVIEWED_HASH
+flowfield --json bundle CHECK_ID candidate
+flowfield bundle CHECK_ID candidate --to ./review-copy --hash REVIEWED_HASH
 ```
 
 Review all file names, content digests and the `removals` map first. A bundle binds removals into the review hash and copies only the declared output files. It never deletes files at the destination. A removal-only change can be reviewed and pinned but has no directory to deliver. The bundle digest binds them to the specific run and producing step. A passed run is required. Delivery verifies each file again during staging and publishes the complete directory with a single exclusive rename. Existing destinations, including empty directories, are refused. The parent directory must already exist on a filesystem supporting that operation. The bundle contains ordinary data files. It does not preserve executable modes, create a Git commit or update a live checkout.

@@ -59,7 +59,7 @@ fn respond(home: &Path, key: &str, q: Value, state: &mut u8) -> Option<Value> {
                 "2025-03-26" | "2025-06-18" => requested,
                 _ => "2025-11-25",
             };
-            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"flowfield-factory","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"flowfield","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         _ if *state != 2 => return Some(error(id, -32600, "Initialize first")),

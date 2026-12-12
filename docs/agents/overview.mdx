@@ -3,11 +3,11 @@ title: "Work from your agent"
 description: "The agent you talk to and the workers it may call are separate choices."
 ---
 
-Stay in your usual chat, editor or terminal. Your existing agent needs shell access to `flowfield-factory`. It can use the CLI with its current model and instructions. Flowfield doesn’t switch the model in your conversation.
+Stay in your usual chat, editor or terminal. Your existing agent needs shell access to `flowfield`. It can use the CLI with its current model and instructions. Flowfield doesn’t switch the model in your conversation.
 
 ## Give the agent context
 
-Ask it to read `flowfield-factory skill`. To keep this guidance, save that command’s output as `flowfield/SKILL.md` in your host’s skills directory. Check for an existing file before writing. A skill is optional.
+Ask it to read `flowfield skill`. To keep this guidance, save that command’s output as `flowfield/SKILL.md` in your host’s skills directory. Check for an existing file before writing. A skill is optional.
 
 Try a request with a clear boundary.
 
@@ -15,16 +15,38 @@ Try a request with a clear boundary.
 
 If your agent only needs to inspect an existing result, [connect a read-only MCP session](../mcp-integration.mdx).
 
+## Choose what a worker reads
+
+Keep project knowledge in the system your team maintains. For each assignment, choose the instructions the worker should follow and the material it should consult. A worker starts a separate session. It may have no access to your chat or to your team’s wiki.
+
+```sh
+flowfield agent codex "Review the changes to billing" --repo . \
+  --guidance skills/review/SKILL.md --reference docs/billing.md
+```
+
+Use paths from the selected revision. Repeat `--guidance` in reading order for trusted instructions. Use `--reference` for background material. In a recipe, set `guidance` and `references` as lists inside `agent`. Flowfield gives the worker the paths and their roles. It does not install skills, execute their scripts or grant access to another service.
+
+For an external source, have your existing agent select an approved extract. Include its source and revision. You can also pass a saved extract as a [step input](../tasks.mdx). Keep secrets out of the snapshot. A reading list does not limit access to other files in the checkout.
+
+## Check for changed instructions
+
+```sh
+flowfield context RUN_ID
+flowfield context RUN_ID --repo .
+```
+
+The first command lists selected files and their hashes. The second compares them with your current files and exits with status 1 if any changed or disappeared. A repeat uses the frozen snapshot. Start a new run to adopt updated instructions. The record shows what you supplied. It cannot tell you whether a model followed the instructions or whether a wiki changed since you exported it.
+
 ## When another worker helps
 
 A worker is a new session, separate from this conversation. Give it the request, files and acceptance criteria it needs. Choose an installed, signed-in CLI and check its quota. A direct invocation starts one session and can incur usage.
 
 ```sh
-flowfield-factory agent codex "Read total.py and explain how refunds are handled" --repo .
+flowfield agent codex "Read total.py and explain how refunds are handled" --repo .
 ```
 
 Run that from a trusted Git root containing `total.py`. The default snapshot uses the last commit. Substitute `claude` for Claude Code or `pi` for Pi. Use `--model NAME` for a model supported by that tool. Leave it out to use the worker CLI’s default. Native workers start with read-oriented tools. Request `--write` and declare each `--output FILE` if you need changed files.
 
-A recipe needs `--agents N` to allow native sessions. The default is zero. This limits declared worker steps, not tokens, dollars or programs launched inside a command.
+A recipe needs `--agents N` to allow native sessions. The default is zero. This caps worker sessions. It places no limit on token usage, cost or programs launched inside a command.
 
 Workers run on the controller with native permissions. Docker isolation on a test step doesn’t extend to a worker. Try a small task with your installed harness before relying on its output format or usage reporting.

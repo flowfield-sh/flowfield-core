@@ -137,7 +137,7 @@ pub fn remote(host: &str, config: Option<&Path>, request: Request) -> Result<Val
             "-oConnectTimeout=10",
             "--",
             host,
-            "flowfield-factory gateway",
+            "flowfield gateway",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

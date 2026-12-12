@@ -12,15 +12,15 @@
       {
         "group": "Start here",
         "pages": [
-          "introduction",
-          "installation",
           "getting-started",
+          "installation",
           "concepts"
         ]
       },
       {
         "group": "Using Flowfield",
         "pages": [
+          "introduction",
           "agents/overview",
           "tasks",
           "review",

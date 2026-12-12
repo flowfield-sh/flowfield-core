@@ -1,30 +1,20 @@
 ---
-title: "Why Flowfield"
-description: "Keep your coding agent. Give it a way to run a check, keep the evidence and bring you a decision."
+title: "When to use Flowfield"
+description: "Decide which work needs a separate environment, saved results or a review."
 ---
 
-**Flowfield is a modular software factory for the agent you already use.** It’s a Rust command-line tool. Your agent decides which parts help with this request. You decide what it may run and what to keep.
+If you ask your agent to explain a function, it can usually answer from the code. Even a quick test may be easier to run directly. Flowfield makes a copy of the source and writes a report for every run. That extra work pays off when you need to reproduce a result or share it.
 
-This guide covers the Rust preview on macOS and Linux. If you use the existing workspace app, see its [published guide](https://docs.flowfield.sh/getting-started).
+## Reproduce a bug
 
-## Start in your conversation
+A customer reports that a refund increased their balance. Ask your agent to check the reported revision before making changes. If the test already deducts the refund correctly, find out which input or setting differs.
 
-> The report says a $12 sale and a $3 refund add up to $15. Can you explain why?
+## Test a fix twice
 
-Your agent can read the code and answer directly. There’s no reason to start a run yet.
+Save the proposed file as an artifact. If you later think of a second refund, [run the new check on that file](./review.mdx) without asking another worker to recreate the fix. The original result remains available for comparison.
 
-> Show me a failing example. Try a fix on a copy, check it against two refunds and bring back the file. Keep windows off my desktop.
+## Hand work to another person
 
-Now a few things matter. Which revision did the agent test? Did a second check run against the exact fix? Can you return tomorrow and see what happened?
+A teammate can review the report and see which files passed each check. If a decision affects the next step, put a question in the workflow. Flowfield saves the run until someone answers.
 
-Start by checking the reported total on the original revision. If the result is already $9, ask for the missing conditions before attempting a repair.
-
-Flowfield gives the agent a snapshot, a place to run each check and a record you can open offline. If the check is wrong, change the check and use the saved candidate again. There’s no need to pay another worker to recreate it.
-
-## What stays yours
-
-- **Conversation and model.** An agent with shell access can use the CLI. You can also run it yourself. Delegating to another native coding tool is optional.
-- **Workflow.** Ask for a single command or let the agent connect steps for this job. Keep a recipe only when you want to repeat it.
-- **Decision.** You can inspect the output, ask for another pass or take a copy. Flowfield has no automatic merge or deploy step.
-
-[Install the preview](./installation.mdx) or [see the building blocks](./concepts.mdx).
+Read about [shared workflows](./workspaces.mdx) or [the files a worker receives](./agents/overview.mdx).

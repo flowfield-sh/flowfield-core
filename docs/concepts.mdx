@@ -1,32 +1,28 @@
 ---
-title: "The building blocks"
-description: "Each part answers a question that comes up when you ask an agent to show its work."
+title: "Building blocks"
+description: "How Flowfield connects work, source code and results."
 ---
 
-## What should run?
+## Steps and recipes
 
-A **step** does one thing. It runs a command, calls a native worker, asks a question or reads saved output. A **recipe** describes the steps, their dependencies and the limits for one job. Your agent can assemble it as needed. A single `run` command needs no recipe file.
+A **step** runs a command, calls a coding agent, asks a question or reuses a saved result. A **recipe** defines the steps, their dependencies and the limits on execution. For one command, use `flowfield run` without a recipe.
 
-## What did we test?
+## Runs and environments
 
-A **run** records one execution with an ID. A **snapshot** freezes the source for that run. Each step gets a fresh copy. A step sees another step’s output only through declared dependencies.
+A **run** records one execution. It has a unique ID, a report and a **snapshot** of the source. Each step starts with a fresh copy of that snapshot. You choose which outputs to pass between steps.
 
-An **environment** determines where the program runs. A fresh directory keeps edits separate. Docker also separates the check from your desktop. A native worker uses its own local permissions. Choose each boundary deliberately.
+The **environment** determines where a step runs and what it can access. A directory keeps file edits separate. A Docker container also isolates a command from the desktop. Native workers run with the permissions of their harness on the host.
 
-## What can we keep?
+## Files and verification
 
-An **artifact** is a declared output, such as a changed source file. A **diagnostic** is supporting evidence, such as a screenshot from a failed test. Keeping them separate lets you hand off the file without packaging test logs or screenshots with it.
+An **artifact** is an output you ask Flowfield to keep. A **diagnostic** is an optional file, such as a trace from a failed test. A **removal** records a deleted path and the original file’s hash.
 
-A **removal** records the path and original contents’ digest when a source file disappears. A rename combines a removal at the old path with an artifact at the new one.
+A **pin** identifies saved files by run, step and content hash. Use it to check the same files in a different run. A **bundle** lets you [review and export a set of files](./review.mdx).
 
-A **pin** names the producing run, step and content hashes. A later recipe can verify those bytes and try a different test. A **bundle** copies a reviewed set of artifacts to a new directory.
+## Decisions
 
-## What needs a person?
+A **question** pauses a run. The answer becomes input to later steps. Answering a question grants no additional permissions.
 
-A **question** pauses a recipe and saves its place. An answer becomes input to later steps. It can decide whether the next step runs. It doesn’t grant permission to publish a change.
+## Workstreams and workflows
 
-## What’s worth repeating?
-
-A **workstream** groups run IDs across iterations. A **registered workflow** gives a name to one passed recipe and its frozen inputs so a trusted operator can run it again. Grouping runs grants no authority to start them.
-
-[See a working recipe](./tasks.mdx) or [review an outcome](./review.mdx).
+A **workstream** groups runs for [comparison and reporting](./metrics.mdx). A **registered workflow** lets authorized operators run a previously successful recipe on its original snapshot. [Registration](./workspaces.mdx) grants permission to run that work again.

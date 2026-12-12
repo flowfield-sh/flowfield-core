@@ -57,12 +57,12 @@ fn selective_retry_reuses_verified_outputs_and_requires_fresh_permission() {
     let id = r["id"].as_str().unwrap();
     ff(d, &["clean", id], 0);
     fs::write(ready, "ready").unwrap();
-    let preview = ff(d, &["repeat", id, "--failed", "--dry-run"], 0);
+    let dry_run = ff(d, &["repeat", id, "--failed", "--dry-run"], 0);
     assert_eq!(
-        preview["steps"],
+        dry_run["steps"],
         json!([{"id":"build","action":"reuse"},{"id":"check","action":"local"},{"id":"report","action":"local"}])
     );
-    assert_eq!(preview["requires_allow_local"], true);
+    assert_eq!(dry_run["requires_allow_local"], true);
     ff(d, &["repeat", id, "--failed"], 2);
     let retry = ["repeat", id, "--failed", "--allow-local"];
     let diagnostic = d
@@ -189,9 +189,9 @@ fn retry_counts_only_the_workers_that_may_run_again() {
     let r = ff(d, &["apply", &p, "--allow-local", "--agents", "1"], 1);
     assert_eq!(r["usage"]["attempts"], 1);
     let id = r["id"].as_str().unwrap();
-    let preview = ff(d, &["repeat", id, "--failed", "--dry-run"], 0);
-    assert_eq!(preview["requires_allow_local"], false);
-    assert_eq!(preview["agents"], 1);
+    let dry_run = ff(d, &["repeat", id, "--failed", "--dry-run"], 0);
+    assert_eq!(dry_run["requires_allow_local"], false);
+    assert_eq!(dry_run["agents"], 1);
     ff(d, &["repeat", id, "--failed"], 2);
 }
 

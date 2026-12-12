@@ -1,5 +1,6 @@
 mod agent;
 mod catalog;
+mod context;
 mod engine;
 mod execute;
 mod gateway;
@@ -11,6 +12,7 @@ mod replay;
 mod report;
 mod store;
 mod stream;
+mod update;
 mod verify;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -81,10 +83,22 @@ enum Action {
         write: bool,
         #[arg(long)]
         model: Option<String>,
+        /// Trusted instructions in the source snapshot, in reading order.
+        #[arg(long)]
+        guidance: Vec<PathBuf>,
+        /// Background material in the source snapshot, treated as data.
+        #[arg(long = "reference")]
+        references: Vec<PathBuf>,
         #[arg(long = "output")]
         outputs: Vec<PathBuf>,
         #[arg(long, default_value_t = 300)]
         timeout: u64,
+    },
+    /// List selected worker files and optionally compare with a current directory.
+    Context {
+        id: String,
+        #[arg(long)]
+        repo: Option<PathBuf>,
     },
     /// Answer a paused recipe step and continue its remaining work.
     Answer {
@@ -180,6 +194,11 @@ enum Action {
     Skill,
     /// Check which executable names are discoverable without starting them.
     Doctor,
+    /// Update a standalone installation, or check the latest release without installing.
+    Update {
+        #[arg(long)]
+        check: bool,
+    },
     /// Check snapshots, evidence, references and dispatch receipts without running work.
     VerifyStore {
         /// Restore missing receipts only when a matching workflow reservation remains.
@@ -375,7 +394,7 @@ fn replay_run(
     let old = load(home, id)?;
     let plan = replay::plan(home, &old, mode)?;
     if dry_run {
-        return Ok((replay::preview(home, &old, &plan)?, true));
+        return Ok((replay::dry_run(home, &old, &plan)?, true));
     }
     launch(
         home,
@@ -423,8 +442,11 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 start.detach,
             );
         }
+        Action::Context { id, repo } => return context::inspect(home, &id, repo.as_deref()),
         Action::Agent {
             start,
+            guidance,
+            references,
             harness,
             prompt,
             write,
@@ -440,6 +462,8 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     id: "agent".into(),
                     agent: Some(agent::Agent {
                         harness,
+                        guidance,
+                        references,
                         prompt,
                         model,
                         write,
@@ -536,7 +560,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             ssh_config,
             request,
         } => gateway::remote(&host, ssh_config.as_deref(), request)?,
-        Action::Gateway { .. } | Action::Mcp { .. } => unreachable!(),
+        Action::Gateway { .. } | Action::Mcp { .. } | Action::Update { .. } => unreachable!(),
         Action::Skill => json!(include_str!("../skills/flowfield/SKILL.md")),
         Action::Doctor => {
             use std::os::unix::fs::PermissionsExt;
@@ -551,7 +575,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     }),
                 );
             }
-            json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1})
+            json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1,"update":update::cached()})
         }
         Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
         Action::List => Value::Array(
@@ -661,6 +685,24 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     Ok((value, true))
 }
 fn run(cli: Cli) -> Result<ExitCode> {
+    if let Action::Update { check } = cli.action {
+        update::run(check, cli.json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !cli.json
+        && matches!(
+            cli.action,
+            Action::Doctor
+                | Action::List
+                | Action::Board { .. }
+                | Action::Show { .. }
+                | Action::Run { .. }
+                | Action::Apply { .. }
+                | Action::Agent { .. }
+        )
+    {
+        update::notify();
+    }
     let home = match cli.home {
         Some(p) => p,
         None => PathBuf::from(std::env::var_os("HOME").context("set --home")?)

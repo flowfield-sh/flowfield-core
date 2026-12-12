@@ -3,13 +3,13 @@ title: "Share one run with an agent"
 description: "Use the CLI for action. Use the optional MCP server for a narrow, read-only view."
 ---
 
-If the agent already has shell access, it can run `flowfield-factory --json show RUN_ID`. No server is required.
+If the agent already has shell access, it can run `flowfield --json show RUN_ID`. No server is required.
 
 For a client that only needs to examine one run, configure a stdio MCP server. Replace the paths and ID with your own values. This example uses TOML.
 
 ```toml
 [mcp_servers.flowfield]
-command = "/absolute/path/to/flowfield-factory"
+command = "/absolute/path/to/flowfield"
 args = ["--home", "/absolute/path/to/store", "mcp", "RUN_ID"]
 ```
 

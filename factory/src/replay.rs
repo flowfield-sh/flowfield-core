@@ -67,7 +67,7 @@ pub fn plan(home: &Path, old: &Run, mode: Mode) -> Result<Plan> {
     Ok(plan)
 }
 
-pub fn preview(home: &Path, old: &Run, plan: &Plan) -> Result<Value> {
+pub fn dry_run(home: &Path, old: &Run, plan: &Plan) -> Result<Value> {
     plan.check(true)?;
     ensure!(
         tree(&directory(home, old).join("source"))? == old.snapshot,

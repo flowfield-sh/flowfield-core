@@ -1,20 +1,28 @@
 # Flowfield
 
-**A modular software factory for the coding agent you already use.**
+Flowfield is a modular software factory for coding agents. It runs commands and agents on copies of your code and saves the files and test results together.
 
-Your agent fixes a refund bug. The first test passes. Then you think of a customer who got two refunds. Can you check the exact file you just reviewed, even if the branch has moved?
+If a reviewer asks for another test tomorrow, your agent can run it against the exact files you reviewed today. The branch can move and the chat can end without losing that work.
 
-Flowfield keeps the source, the proposed files and the results of each check together. Your agent can test the saved file again without asking a model to recreate it. You can inspect the evidence offline and decide what to keep.
+Any agent with shell access can use Flowfield. It can run a single check, connect several steps or delegate work to Codex, Claude Code or Pi.
 
-Keep your chat, harness and model. The agent can call one command, connect several steps or skip Flowfield when a direct answer is enough.
+## Get started
+
+On macOS and Linux, [binary releases](https://github.com/flowfield-sh/flowfield-core/releases/latest) include an installer that works without Rust. If the release lists only Python packages, [build from source](docs/installation.mdx#build-from-source).
+
+```sh
+curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
+flowfield --version
+```
+
+The installer uses `~/.local/bin`. If you already have a `flowfield` command, see [installation and updates](docs/installation.mdx).
 
 ## Try one check
 
-This is the **Rust preview** for macOS and Linux. With Git and [Rust 1.90+](https://rustup.rs/) installed, run these commands in a terminal. The example uses the system’s `expr` program to subtract a refund in cents. It needs no repository, Docker or model account.
+Use the system’s `expr` program to subtract a refund in cents. This needs no project, Docker or model account.
 
 ```sh
-cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
-flowfield-factory run --allow-local --expect 900 -- expr 1200 - 300
+flowfield run --allow-local --expect 900 -- expr 1200 - 300
 ```
 
 Look for **passed**. Open the printed HTML report and expand **run** to see `900`. Change `-` to `+` and run the check again. The program still exits successfully, but Flowfield catches the wrong total.
@@ -23,15 +31,13 @@ Look for **passed**. Open the printed HTML report and expand **run** to see `900
 
 ## Try it with your agent
 
-Give your agent the [Flowfield skill](factory/skills/flowfield/SKILL.md) or run `flowfield-factory skill` to print it. Then try a request like this in a project of your own.
+Give your agent the [Flowfield skill](factory/skills/flowfield/SKILL.md) or run `flowfield skill` to print it. Then try a request like this in a project of your own.
 
 > Reproduce the bug on a copy of this revision. If you can confirm it, propose a fix and test the same files against a second case. Show me both results before changing my checkout.
 
-## Find your next step
+## Documentation
 
-- [Human guide](docs/) · [Install over SSH](docs/installation.mdx) · [Building blocks](docs/concepts.mdx)
-- [Connect steps](docs/tasks.mdx) · [Review and keep files](docs/review.mdx) · [Track time and usage](docs/metrics.mdx)
+- [Human guide](docs/) · [Getting started](docs/getting-started.mdx) · [Building blocks](docs/concepts.mdx)
+- [Worker context](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [Review and keep files](docs/review.mdx) · [Track time and usage](docs/metrics.mdx)
 - [CLI reference](docs/cli.mdx) · [Read one run over MCP](docs/mcp-integration.mdx) · [Troubleshooting](docs/troubleshooting.mdx)
 - [Examples](factory/examples/) · [Build from source](factory/README.md) · [Feedback](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
-
-Using the published workspace app? Its [0.13 guide](https://docs.flowfield.sh/getting-started) covers that version. The preview has a separate executable and store.

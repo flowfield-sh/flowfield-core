@@ -52,7 +52,7 @@ fn start(title: &str, badge: &str) -> String {
         escape(badge)
     )
 }
-fn preview(dir: &Path, r: &Run, step: &str, key: &str) -> Result<String> {
+fn excerpt(dir: &Path, r: &Run, step: &str, key: &str) -> Result<String> {
     let file = artifact_path(dir, r, step, key)?;
     let text = log_text(&file, 4000)?;
     if text.contains(['\0', '\u{fffd}']) {
@@ -191,7 +191,7 @@ fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> R
             )?;
         }
     }
-    html.push_str("<footer>Local snapshot. Run <code>flowfield-factory board</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
+    html.push_str("<footer>Local snapshot. Run <code>flowfield board</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
     let path = home.join(
         stream
             .map(|k| format!("stream-{k}.html"))
@@ -285,7 +285,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         && let Some(o) = r.results.get(&step.id)
     {
         let text = if o.state == State::Passed && o.files.contains_key("stdout") {
-            preview(dir, r, &step.id, "stdout")?
+            excerpt(dir, r, &step.id, "stdout")?
         } else {
             escape(&o.note)
         };
@@ -413,7 +413,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         if !out.note.is_empty() && !shown_above && out.state != State::Waiting {
             write!(html, "<p>{}</p>", escape(&out.note))?;
         }
-        // Put removals ahead of potentially long code and image previews.
+        // Put removals ahead of potentially long code and image excerpts.
         let (removed, evidence): (Vec<_>, Vec<_>) = out
             .files
             .iter()
@@ -442,7 +442,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
                     continue;
                 }
             }
-            let text = preview(dir, r, &step.id, key)?;
+            let text = excerpt(dir, r, &step.id, key)?;
             if let Some(path) = key.strip_prefix("removals/") {
                 write!(
                     html,

@@ -246,6 +246,7 @@ impl Plan {
                 );
             }
             if let Some(a) = &s.agent {
+                a.validate_context()?;
                 ensure!(
                     !a.prompt.trim().is_empty() && s.image.is_none(),
                     "agents use the local harness and require a prompt"

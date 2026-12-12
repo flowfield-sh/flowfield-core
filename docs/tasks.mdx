@@ -34,8 +34,8 @@ Save this as `refund.json`. It uses the Alpine image from the [first check](./ge
 ```
 
 ```sh
-flowfield-factory plan refund.json
-flowfield-factory apply refund.json
+flowfield plan refund.json
+flowfield apply refund.json
 ```
 
 `plan` validates the recipe without starting the job. `apply` runs it. The first step writes a file. The second reads a private copy. If the output matches, the job waits and exits with code 3. Use [review and handoff](./review.mdx) to continue.

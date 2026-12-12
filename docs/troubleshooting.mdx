@@ -5,15 +5,15 @@ description: "Find the last known state before starting another attempt."
 
 ## I closed the chat
 
-Use `flowfield-factory list`, then `show RUN_ID` and `events RUN_ID`. A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
+Use `flowfield list`, then `flowfield show RUN_ID` and `flowfield events RUN_ID`. A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
 
 ## The check failed
 
-Read `logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
+Read `flowfield logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
 
 ## A step is queued
 
-Run `show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within one store. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout_s": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within one store. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout_s": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
 
 After a controller interruption, a stale reservation needs [supervisor recovery](#the-supervisor-disappeared). Retrying a recorded dispatch key returns the original run, even if that run never started.
 
@@ -22,10 +22,10 @@ After a controller interruption, a stale reservation needs [supervisor recovery]
 Keep dispatchers and timers stopped. Save a copy of the store and run the read-only check.
 
 ```sh
-flowfield-factory --json verify-store
+flowfield --json verify-store
 ```
 
-A nonempty `issues` list means the check failed. Review missing snapshots, changed evidence, broken references and conflicting receipts. Recover those from a consistent backup. For missing dispatch receipts, run `flowfield-factory verify-store --repair-receipts` to recreate only entries that can be matched to a saved workflow reservation and run. Run the read-only check again before restarting.
+A nonempty `issues` list means the check failed. Review missing snapshots, changed evidence, broken references and conflicting receipts. Recover those from a consistent backup. For missing dispatch receipts, run `flowfield verify-store --repair-receipts` to recreate only entries that can be matched to a saved workflow reservation and run. Run the read-only check again before restarting.
 
 A clean result means the remaining records agree. It cannot detect every deletion. If both a receipt and its reservation were lost, or an older build kept no reservation for that key, confirm what already ran before submitting anything.
 
@@ -39,14 +39,14 @@ Check the local engine and pull the requested image separately if you trust it. 
 
 ## I need to stop a run
 
-Request `stop RUN_ID`. Wait for a terminal state with `wait RUN_ID --seconds 30`. A timeout here only ends your wait. Inspect any side effects before repeating.
+Request `flowfield stop RUN_ID`. Wait for a terminal state with `flowfield wait RUN_ID --seconds 30`. A timeout here only ends your wait. Inspect any side effects before repeating.
 
 ## The supervisor disappeared
 
 A running record alone doesn’t prove the process is alive. Inspect the host processes, worker logs and containers named `ff-RUN_ID-STEP`. If ownership is uncertain, leave the record alone.
 
-Only after confirming that the workers are gone and accounting for external effects, use `recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Start another attempt only if replay is safe.
+Only after confirming that the workers are gone and accounting for external effects, use `flowfield recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Start another attempt only if replay is safe.
 
 ## The store is growing
 
-After a run finishes, check for important undeclared files before using `clean RUN_ID`. It discards scratch and working directories. Snapshots, declared files, logs and reports remain. Pins and registered workflows can depend on those originals.
+After a run finishes, check for important undeclared files before using `flowfield clean RUN_ID`. It discards scratch and working directories. Snapshots, declared files, logs and reports remain. Pins and registered workflows can depend on those originals.

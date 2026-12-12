@@ -1,41 +1,65 @@
 ---
-title: "Install the preview"
-description: "Build one binary. Add Docker, a coding tool or an SSH controller only when you need it."
+title: "Installation and updates"
+description: "Install Flowfield on macOS or Linux, check for updates and manage the executable separately from your data."
 ---
 
-You need macOS or Linux, a Rust toolchain with Cargo (Rust 1.90 or later) and Git. Source snapshots also use `tar`. The preview builds from a separate branch and keeps its own data.
+## Standalone installation
 
-## Install from GitHub
+Look for `install.sh` in the [latest release](https://github.com/flowfield-sh/flowfield-core/releases/latest). If it’s absent, [build from source](#build-from-source).
 
-With GitHub SSH access already configured, run this in a terminal.
-
-```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
-```
-
-For HTTPS, use this command instead.
+The shell installer selects an Apple Silicon, Intel Mac, Linux ARM64 or Linux x86-64 binary. It checks the download against the release’s SHA-256 digest before installing into `$HOME/.local/bin`. You need a shell, curl and either `shasum` or `sha256sum`. Git and tar are needed for repository snapshots. Install Docker or sign in to a coding tool only when your workflow needs it.
 
 ```sh
-cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
+curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+flowfield --version
+flowfield doctor
 ```
 
-Both commands follow the branch. To reproduce a particular build, replace `--branch experiment/rust-factory` with `--rev COMMIT` and use its full commit hash.
+Add the export to your shell profile to keep it across sessions. Flowfield leaves shell profiles unchanged.
 
-## Check the installation
+## Already have a flowfield command?
+
+Check `command -v flowfield` first. The installer refuses to overwrite a different installation. To keep an existing command, install into a separate directory and use the absolute path.
 
 ```sh
-flowfield-factory --version
-flowfield-factory doctor
+curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | FLOWFIELD_INSTALL_DIR="$HOME/tools/flowfield/bin" sh
+"$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-The first command prints the version. The second lists available programs and the data directory. A detected executable still needs a working installation and any required sign-in. If the shell can’t find the binary, check that Cargo’s bin directory, usually `$HOME/.cargo/bin`, is on your PATH.
+The Rust executable keeps its own run store. It does not migrate workspaces from the Python app. See [storage and shared machines](./workspaces.mdx).
 
-[Run a first check](./getting-started.mdx) or [give your agent the skill](./agents/overview.mdx).
-
-## Remove the binary
+## Updates
 
 ```sh
-cargo uninstall flowfield-factory
+flowfield update --check
+flowfield update
 ```
 
-This leaves your run records in place. Keep any original source store needed by pinned checks.
+The first command checks the release channel. The second explicitly installs a newer version for a standalone installation. It leaves the run store alone. For a source build, rebuild with Cargo.
+
+Interactive standalone installations check in the background at most once a day. A later invocation can show a notice on stderr. Set `FLOWFIELD_UPDATE_CHECKS=0` to disable background checks. Use `flowfield --json doctor` for cached information or `flowfield --json update --check` for a fresh answer without installing anything.
+
+## Offline installation
+
+Copy `install.sh`, `flowfield-manifest-v1.txt` and the binary for your platform from the same trusted release into one directory. Run this from that directory. The same setting works for an offline update.
+
+```sh
+FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
+```
+
+## Build from source
+
+Use Rust 1.90 or later and Git. Choose HTTPS or SSH. Both commands follow the development branch. Use `--rev COMMIT` in place of the branch option for a specific build.
+
+```sh
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
+
+```sh
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
+
+## Uninstall
+
+For a standalone install, remove the `flowfield` executable and its adjacent `.flowfield-install` receipt from the installation directory. For Cargo, use `cargo uninstall flowfield`. Both leave run records intact.

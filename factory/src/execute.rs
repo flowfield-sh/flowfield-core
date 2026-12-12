@@ -287,6 +287,9 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         removals.push((path, hash(&original)?.hash));
     }
     let container = format!("ff-{}-{}", run.id, s.id);
+    if let Some(agent) = &s.agent {
+        agent.verify_context(&dir.join("source"), Some(&work))?;
+    }
     let mut cmd = command(s, &work, &container)?;
     let answer = files.join("stdout");
     let stdout = if s.agent.is_some() {

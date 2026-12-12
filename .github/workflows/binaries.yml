@@ -1,0 +1,98 @@
+name: Flowfield binaries
+
+on:
+  push:
+    tags: ['flowfield-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  binary:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            asset: darwin-arm64
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: darwin-x86_64
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            asset: linux-x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            asset: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      TARGET: ${{ matrix.target }}
+      ASSET: ${{ matrix.asset }}
+      FLOWFIELD_UPDATE_CHECKS: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare target
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y musl-tools
+          fi
+          rustup target add "$TARGET"
+      - name: Build, test and install in a temporary directory
+        working-directory: factory
+        run: |
+          cargo build --locked --release --target "$TARGET"
+          cargo test --locked --release --target "$TARGET"
+          bin="target/$TARGET/release/flowfield"
+          python3 tests/install.py "$bin"
+          mkdir dist
+          cp "$bin" "dist/flowfield-$ASSET"
+          "$bin" --version | cut -d' ' -f2 > "dist/$ASSET.version"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: flowfield-${{ matrix.asset }}
+          path: factory/dist/
+          if-no-files-found: error
+
+  package:
+    needs: binary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: flowfield-*
+          path: binaries
+          merge-multiple: true
+      - name: Assemble a single release
+        run: |
+          mkdir dist
+          cp factory/install.sh dist/
+          version=$(cat binaries/darwin-arm64.version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version $version" > dist/flowfield-manifest-v1.txt
+          for asset in darwin-arm64 darwin-x86_64 linux-arm64 linux-x86_64; do
+            test "$(cat "binaries/$asset.version")" = "$version"
+            cp "binaries/flowfield-$asset" dist/
+            (cd dist && sha256sum "flowfield-$asset") >> dist/flowfield-manifest-v1.txt
+          done
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "flowfield-v$version"; fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: standalone
+          path: dist/
+      - name: Stage a draft for manual review
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes dist/*

@@ -47,6 +47,9 @@ pub fn create(
     } else {
         snapshot(tmp.path(), repo, at)?
     };
+    for agent in plan.steps.iter().filter_map(|s| s.agent.as_ref()) {
+        agent.verify_context(&tmp.path().join("source"), None)?;
+    }
     let mut r = Run {
         id,
         actor: std::env::var("USER").unwrap_or_else(|_| "local".into()),

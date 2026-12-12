@@ -1,3 +1,5 @@
+#[path = "runtime/context.rs"]
+mod context;
 #[path = "runtime/continuity.rs"]
 mod continuity;
 #[path = "runtime/recovery.rs"]
@@ -7,7 +9,7 @@ mod workflows;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 fn ff(d: &Path, args: &[&str], code: i32) -> Value {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_flowfield"));
     // If a conditional guard regresses, fail the fixture instead of contacting a provider.
     if args.contains(&"--agents") {
         use std::os::unix::fs::PermissionsExt;
@@ -380,7 +382,7 @@ fn schedule_and_retry() {
 fn wire(d: &Path, args: &[&str], messages: &[Value]) -> Vec<Value> {
     use std::io::Write;
     use std::process::Stdio;
-    let mut c = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+    let mut c = Command::new(env!("CARGO_BIN_EXE_flowfield"))
         .arg("--home")
         .arg(d)
         .args(args)
@@ -661,7 +663,7 @@ fn supervisor_loss_never_restarts_work() {
             {"id":"later","needs":["bounded"],"command":["false"]}
         ]}),
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_flowfield"))
         .arg("--home")
         .arg(d)
         .args(["apply", &p, "--allow-local"])
@@ -704,7 +706,7 @@ fn supervisor_loss_never_restarts_work() {
 #[test]
 fn skill_install_matches_shipped_file() {
     let t = tempfile::tempdir().unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_flowfield-factory"))
+    let o = Command::new(env!("CARGO_BIN_EXE_flowfield"))
         .arg("--home")
         .arg(t.path())
         .arg("skill")

@@ -6,13 +6,13 @@ description: "Group attempts, including failures, and see where worker time and 
 A workstream is a named list of runs in one store. Start one with the IDs of two attempts. You can add a run again without counting it twice.
 
 ```sh
-flowfield-factory stream Refund FIRST_ID SECOND_ID
-flowfield-factory stream Refund
-flowfield-factory board --refresh
-flowfield-factory --json usage Refund > refund-usage.json
+flowfield stream Refund FIRST_ID SECOND_ID
+flowfield stream Refund
+flowfield board --refresh
+flowfield --json usage Refund > refund-usage.json
 ```
 
-The board links to each report. Refresh rebuilds inactive reports from retained files. For a running job use `show RUN_ID`. The HTML stays unchanged until regenerated.
+The board links to each report. Refresh rebuilds inactive reports from retained files. For a running job use `flowfield show RUN_ID`. The HTML stays unchanged until regenerated.
 
 ## Read the numbers
 

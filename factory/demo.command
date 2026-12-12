@@ -3,12 +3,12 @@
 set -eu
 umask 077
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-if [ -x "$here/flowfield-factory" ]; then
-    ff="$here/flowfield-factory"
-elif [ -x "$here/target/release/flowfield-factory" ]; then
-    ff="$here/target/release/flowfield-factory"
-elif command -v flowfield-factory >/dev/null; then
-    ff=$(command -v flowfield-factory)
+if [ -x "$here/flowfield" ]; then
+    ff="$here/flowfield"
+elif [ -x "$here/target/release/flowfield" ]; then
+    ff="$here/target/release/flowfield"
+elif command -v flowfield >/dev/null; then
+    ff=$(command -v flowfield)
 else
     printf '%s\n' 'Build the factory first with cargo build --release --locked.' >&2
     exit 2

@@ -1,52 +1,39 @@
 ---
-title: "Run your first check"
-description: "Verify a refund and find its report. This example needs no project, coding agent or model account."
+title: "Getting started"
+description: "Install Flowfield, run a check and give your coding agent access."
 ---
 
-After [installation](./installation.mdx), choose one path below. Your agent can run the same example from its shell.
+Flowfield runs commands and coding agents on copies of your code. Each run saves a report with the files, output and checks. You can come back to those results after the conversation ends.
 
-## In Docker
+## Check your installation
 
-Use a local Docker engine. The first command downloads the image. Flowfield uses the local copy and runs the check without network access.
+[Install Flowfield on macOS or Linux](./installation.mdx), then check that your shell can find it.
+
+```sh
+flowfield --version
+```
+
+## Run your first check
+
+A sale of 1,200 cents followed by a refund of 300 cents should leave 900. Ask Flowfield to check the result using `expr`, a program already on your machine.
+
+```sh
+flowfield run --allow-local --expect 900 -- expr 1200 - 300
+```
+
+Look for **passed**. Open the printed HTML report and expand **run** to see `900`. Change `-` to `+` and run again. The program succeeds, but Flowfield marks the check **failed** because the answer changed.
+
+Use `--allow-local` only for trusted commands. They run with your account’s permissions. To run the same check in a container, start Docker and run the following commands.
 
 ```sh
 docker pull alpine:3.22
-flowfield-factory run --image alpine:3.22 --expect 900 -- expr 1200 - 300
+flowfield run --image alpine:3.22 --expect 900 -- expr 1200 - 300
 ```
 
-## On the host
+## Give your agent access
 
-For this trusted calculation you can also use a program already on your machine.
+Ask your coding agent to read `flowfield skill` from its shell. It can use the CLI directly. Try asking it to inspect your existing results.
 
-```sh
-flowfield-factory run --allow-local --expect 900 -- expr 1200 - 300
-```
+> Use Flowfield to list my recent runs. Explain the last check and show me the output. Don’t start new work.
 
-`--allow-local` lets a command run with your account’s privileges. It can access other files, connect to the network and open windows. Use Docker for checks that should stay away from the desktop.
-
-## Read the answer
-
-Look for **passed** and a report path. Open the HTML file and expand **run** to see `900` in stdout. Nothing opens automatically. Replace `RUN_ID` below with the ID printed by your command.
-
-```sh
-flowfield-factory logs RUN_ID run
-flowfield-factory board
-```
-
-The board is an offline index. Run the command again to update it.
-
-## Make it fail on purpose
-
-Use the same command with `1200 + 300`. The program exits normally but produces `1500`, so Flowfield marks the run **failed**. That’s why an explicit expectation matters. A successful process alone wouldn’t catch this bug.
-
-## Check a full refund
-
-What if the customer gets all $12 back? `expr` prints `0` and exits with status 1 for a zero result. Test both parts of that contract.
-
-```sh
-flowfield-factory run --allow-local --expect 0 --expect-exit 1 -- expr 1200 - 1200
-```
-
-The check passes and the report keeps the original exit code. For a bug report, use this pattern to confirm a specific failure before asking a worker to fix it. If you see a different error, investigate the setup first.
-
-Next, [give the job to your agent](./agents/overview.mdx) or [connect two checks](./tasks.mdx).
+Learn [when to use Flowfield](./introduction.mdx), [set up your agent](./agents/overview.mdx) or [connect steps](./tasks.mdx).
