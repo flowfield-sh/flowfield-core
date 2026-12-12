@@ -1,55 +1,30 @@
 ---
-title: How Flowfield works
-description: Understand how the conversation, tasks, agents and results fit together.
+title: "The building blocks"
+description: "Each part answers a question that comes up when you ask an agent to show its work."
 ---
 
-Flowfield keeps planning and execution connected. You discuss the work in a Coordinator conversation, capture agreed outcomes as tasks, and use their results to decide what happens next.
+## What should run?
 
-## People and agents
+A **step** does one thing. It runs a command, calls a native worker, asks a question or reads saved output. A **recipe** describes the steps, their dependencies and the limits for one job. Your agent can assemble it as needed. A single `run` command needs no recipe file.
 
-You set the direction and decide which code to deliver. The **Coordinator** helps investigate ideas, maintain shared context and organize tasks. **Workers** carry out those tasks, and a **Reviewer** assesses their results against the requirements.
+## What did we test?
 
-The Coordinator can keep planning while Workers run. Flowfield's service manages the queue, retains the evidence and delivers approved results.
+A **run** records one execution with an ID. A **snapshot** freezes the source for that run. Each step gets a fresh copy. A step sees another step’s output only through declared dependencies.
 
-Choose Codex, Claude Code or Pi for each role. You can use the same harness throughout or combine them; [Agent setup](/agents/overview) explains the choices.
+An **environment** determines where the program runs. A fresh directory keeps edits separate. Docker also separates the check from your desktop. A native worker uses its own local permissions. Choose each boundary deliberately.
 
-<span id="working-with-an-existing-project" />
+## What can we keep?
 
-## Workspaces, projects and tasks
+An **artifact** is a declared output, such as a changed source file. A **diagnostic** is supporting evidence, such as a screenshot from a failed test. Keeping them separate lets you hand off the file without packaging test logs or screenshots with it.
 
-A **workspace** is the home for work you want to plan together. It has one Coordinator conversation, shared documents, a Task Board and an Inbox. Add your existing repositories as **projects** within it.
+A **pin** names the producing run, step and content hashes. A later recipe can verify those bytes and try a different test. A **bundle** copies a reviewed set of artifacts to a new directory.
 
-A **task** defines an outcome and the criteria for completing it. A code task belongs to a project. Reports and files can belong directly to the workspace. A task keeps its instructions, questions, activity and results together across attempts.
+## What needs a person?
 
-Use dependencies when a task needs another task's delivered result. Use local subtasks when several contributions belong to one outcome and will be reviewed together. [Planning effective tasks](/planning-tasks) helps choose a useful scope.
+A **question** pauses a recipe and saves its place. An answer becomes input to later steps. It can decide whether the next step runs. It doesn’t grant permission to publish a change.
 
-## Shared context
+## What’s worth repeating?
 
-Documents hold reusable goals, conventions and specifications. Select the documents a task needs as required sources or reference material.
+A **workstream** groups run IDs across iterations. A **registered workflow** gives a name to one passed recipe and its frozen inputs so a trusted operator can run it again. Grouping runs grants no authority to start them.
 
-When shared guidance changes, Flowfield checks its effect on unfinished work at execution and review handoffs. The task keeps the sources used for each attempt, so you can understand the requirements behind a result.
-
-<span id="the-task-feed" />
-<span id="notifications" />
-
-## The board and queue
-
-Capture ideas in **Backlog**, then move the work you want executed to **Up next**. The queue starts eligible tasks in priority order as capacity becomes available.
-
-Tasks move through **In progress**, **In review** and **Done**. Automatic work and agent review happen in In progress; In review means a human decision or approved delivery is pending. Open a task to see its current status and next action.
-
-Inbox brings together questions and decisions that need you. Its Delivered view collects completed outcomes. You can follow the work from the board without reading every agent turn.
-
-## Results and approval
-
-A **result** contains the proposed outcome, submitted files and verification evidence. The Reviewer checks it against the task and may request corrections.
-
-For code, you inspect the result and approve the exact candidate to deliver to your local repository. A changed candidate needs a new decision. Complete reports and files finish after review and remain available in Files.
-
-Delivery updates the local branch. Ask the Coordinator when you want to run, push or publish the result. [Results, review and delivery](/review) explains that workflow.
-
-## Agent settings and permissions
-
-Workspace defaults choose the agents and queue capacity. Project settings define setup, checks and the delivery branch. Task settings can override the Worker and Reviewer for subsequent attempts.
-
-Native access modes control agent actions on the host; code approval controls delivery of a result. [Configuration and permissions](/configuration) is the reference for these settings.
+[See a working recipe](./tasks.mdx) or [review an outcome](./review.mdx).

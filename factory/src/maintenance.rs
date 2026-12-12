@@ -144,6 +144,52 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     Ok(r)
 }
 
+/// Only a complete, passed run may supply an automatically generated handoff.
+pub fn pin(home: &Path, id: &str, step: &str, alias: Option<&str>) -> Result<Value> {
+    let alias = alias.unwrap_or(step);
+    name(alias)?;
+    let run = load(home, id)?;
+    let hashes = declared_files(home, &run, step)?
+        .into_iter()
+        .map(|(path, a)| (format!("artifacts/{path}"), a.hash.clone()))
+        .collect();
+    let saved = Saved {
+        run: id.to_string(),
+        step: step.to_string(),
+        hashes,
+    };
+    Ok(json!({"id":alias,"saved":saved}))
+}
+
+fn declared_files<'a>(
+    home: &Path,
+    run: &'a Run,
+    step: &str,
+) -> Result<std::collections::BTreeMap<&'a str, &'a Artifact>> {
+    ensure!(
+        run.state == State::Passed,
+        "only passed runs can supply a bundle or pin"
+    );
+    let outcome = run.results.get(step).context("unknown producer")?;
+    ensure!(outcome.state == State::Passed, "step did not pass");
+    let dir = directory(home, run);
+    let mut files = std::collections::BTreeMap::new();
+    for (key, a) in &outcome.files {
+        if let Some(rel) = key.strip_prefix("artifacts/") {
+            relative(Path::new(rel))?;
+            ensure!(
+                !rel.split('/')
+                    .any(|s| s.eq_ignore_ascii_case(".git") || s.eq_ignore_ascii_case(".inputs")),
+                "reserved path"
+            );
+            artifact_path(&dir, run, step, key)?;
+            files.insert(rel, a);
+        }
+    }
+    ensure!(!files.is_empty(), "step has no declared files");
+    Ok(files)
+}
+
 /// Bind review to the run, producer, file names and contents. Never partially publish a tree.
 pub fn bundle(
     home: &Path,
@@ -154,26 +200,8 @@ pub fn bundle(
 ) -> Result<Value> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     let run = load(home, id)?;
-    ensure!(
-        run.state == State::Passed,
-        "only passed runs can deliver bundles"
-    );
-    let outcome = run.results.get(step).context("unknown producer")?;
-    ensure!(outcome.state == State::Passed, "step did not pass");
-    let mut files = std::collections::BTreeMap::new();
+    let files = declared_files(home, &run, step)?;
     let dir = directory(home, &run);
-    for (key, a) in &outcome.files {
-        if let Some(rel) = key.strip_prefix("artifacts/") {
-            relative(Path::new(rel))?;
-            ensure!(
-                !rel.split('/').any(|s| s.eq_ignore_ascii_case(".git")),
-                "reserved Git path"
-            );
-            artifact_path(&dir, &run, step, key)?;
-            files.insert(rel, a);
-        }
-    }
-    ensure!(!files.is_empty(), "step has no declared files");
     let digest = blake3::hash(&serde_json::to_vec(&("bundle-v1", id, step, &files))?)
         .to_hex()
         .to_string();

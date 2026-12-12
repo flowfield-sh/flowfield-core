@@ -188,6 +188,33 @@ fn recorded_source_is_immutable() {
         "-qm",
         "baseline",
     ]);
+    let protected = recipe(
+        d,
+        json!({"version":1,"title":"Protect verifier","steps":[
+    {"id":"candidate","command":["sh","-ec","printf overwrite > x"],"outputs":["x"]},
+    {"id":"check","command":["true"],"needs":["candidate"],"workspace_from":"candidate","protect_snapshot":true}]}),
+    );
+    let blocked = ff(
+        d,
+        &["apply", &protected, "--repo", path, "--allow-local"],
+        1,
+    );
+    assert!(
+        blocked["steps"][1]["note"]
+            .as_str()
+            .unwrap()
+            .contains("protected workspace")
+    );
+    assert_eq!(
+        fs::read_to_string(
+            d.join("runs")
+                .join(blocked["id"].as_str().unwrap())
+                .join("steps/check/work/x")
+        )
+        .unwrap(),
+        "base"
+    );
+    ff(d, &["pin", blocked["id"].as_str().unwrap(), "candidate"], 2);
     fs::write(d.join("x"), "dirty").unwrap();
     fs::write(d.join("other"), "private").unwrap();
     let run = |at| {
@@ -667,6 +694,23 @@ fn exact_bundle_and_private_workspace() {
     );
     let r = ff(root, &["apply", &p, "--allow-local"], 0);
     let id = r["id"].as_str().unwrap();
+    let pin = ff(root, &["pin", id, "make", "--as", "candidate"], 0);
+    assert_eq!(pin["id"], "candidate");
+    assert_eq!(pin["saved"]["hashes"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        pin["saved"]["hashes"]["artifacts/css"],
+        r["steps"][0]["evidence"]["artifacts/css"]["hash"]
+    );
+    ff(root, &["pin", id, "make", "--as", "../bad"], 2);
+    ff(root, &["pin", id, "check"], 2);
+    let check = recipe(
+        root,
+        json!({"version":1,"title":"Separate checks","steps":[pin,
+    {"id":"verify","command":["sh","-ec","test ! -e .inputs/candidate/stdout; cat src/app css"],"expect":"originaltheme","needs":["candidate"],"workspace_from":"candidate","protect_snapshot":true}]}),
+    );
+    let checked = ff(root, &["apply", &check, "--allow-local"], 0);
+    assert_eq!(checked["steps"][0]["reused"], true);
+    assert_eq!(checked["usage"]["attempts"], 0);
     let manifest = ff(root, &["bundle", id, "make"], 0);
     let digest = manifest["hash"].as_str().unwrap();
     let dest = root.join("checked");
@@ -707,6 +751,11 @@ fn exact_bundle_and_private_workspace() {
     )
     .unwrap();
     ff(root, &["bundle", id, "make"], 2);
+    ff(root, &["pin", id, "make"], 2);
+    assert_eq!(
+        ff(root, &["apply", &check, "--allow-local"], 1)["steps"][1]["state"],
+        "skipped"
+    );
     ff(root, &["board", "--refresh"], 2);
     let p = recipe(
         root,

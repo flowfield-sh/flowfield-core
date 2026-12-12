@@ -139,7 +139,16 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             let from = artifact_path(dir, run, parent, key)?;
             let target = work.join(rel);
             fs::create_dir_all(target.parent().context("overlay parent")?)?;
-            fs::copy(from, &target)?;
+            if s.protect_snapshot {
+                let mut target_file = File::options()
+                    .write(true)
+                    .create_new(true)
+                    .open(&target)
+                    .with_context(|| format!("protected workspace requires a new file: {rel}"))?;
+                std::io::copy(&mut File::open(from)?, &mut target_file)?;
+            } else {
+                fs::copy(from, &target)?;
+            }
             ensure!(
                 hash(&target)?.hash == receipt.hash,
                 "workspace input changed"

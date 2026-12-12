@@ -14,6 +14,15 @@ The 0.3.1 preview was exercised on two disposable Git projects. A desktop agent 
 
 The 18 runs include three failed editor checks. The first exposed the lost frame. A later script read a text label after it became a numeric input. Another hit the original 5.5-second download deadline. Reading the actual numeric value and allowing 13.5 seconds for headless downloads resolved those test problems. The checks remain separate from the implementation receipts. A rate-limited native request recovered inside the existing supervisor timeout.
 
+## More rounds with independent checks
+
+Three further rounds on each project added seven Codex sessions, including a correction after a failed browser check. Of 16 additional runs, 13 passed. Two failed because an assertion assumed the exact viewport width or wording of an empty state. The third caught a real race.
+
+- The editor needed wide and square PNGs, a choice of margins or full bleed, and a portable record of that choice. The same paused square image survived a window resize, a broken draft and a workspace export and import with local storage cleared. The test compared the bytes of downloaded PNGs.
+- The usage console needed individual step details, filters and downloadable exceptions. A probe with more cached tokens than total input exposed silent clamping. New invalid batches now roll back. Existing anomalies retain their original counts and a warning. Another import between review and download made an export include an unseen row. Downloading the displayed rows fixed the mismatch. Repeating the concurrent import verified the original two rows.
+
+The hard part for the coordinating agent was moving the exact candidate between different checks. A command now produces the recipe step directly. A separate setup guard keeps an incoming candidate from overwriting a verification script. Neither operation establishes that the candidate itself is safe to run.
+
 ## Working with revisions
 
 A workstream is a named set of references to existing runs. It never takes ownership of execution. A run can belong to more than one stream. Adding the same ID twice is harmless. Use simple alphanumeric names, dashes and underscores.
@@ -31,7 +40,7 @@ The usage export has `kind: flowfield.usage`, `version: 1`, a stream name and an
 
 ## Independent verification
 
-A new step can use a `saved` input from a prior run. Pin only the files needed for the next operation. Use their complete BLAKE3 values from the original review. Set `workspace_from` to a direct predecessor. Its declared files are placed over the current private source copy, preserving the snapshot and earlier results. Files absent from the overlay stay in the copy. This does not represent deletions. Put the trusted verification script in the frozen source and ensure the incoming file set cannot replace it.
+Use `flowfield-factory --json pin RUN_ID build --as candidate` to generate a `saved` step for the declared files of a passed run. The command verifies each file, omits diagnostics and logs, and prints the complete step to insert into a new recipe. Check the names and hashes before using it. The original store remains necessary. A manually specified step can also use a `saved` input from a prior run. Pin only the files needed for the next operation. Use their complete BLAKE3 values from the original review. Set `workspace_from` to a direct predecessor. Its declared files are placed over the current private source copy, preserving the snapshot and earlier results. Files absent from the overlay stay in the copy. This does not represent deletions. Put the trusted verification script in the frozen source. With `protect_snapshot` set to true, any collision with an existing file fails the step before the command starts. Use this mode for an independent check repository. Keep it off for an intentional replacement of application source. It does not prevent changes once the command runs.
 
 ```json
 {
@@ -50,6 +59,7 @@ A new step can use a `saved` input from a prior run. Pin only the files needed f
       "id": "verify",
       "needs": ["candidate"],
       "workspace_from": "candidate",
+      "protect_snapshot": true,
       "image": "python:3.13-alpine",
       "command": ["python", "check.py"],
       "diagnostics": ["failure.txt"]

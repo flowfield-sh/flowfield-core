@@ -1,38 +1,29 @@
 ---
-title: Metrics
-description: Track tokens, cost and running time across your workspace and tasks.
+title: "Track iterations and usage"
+description: "Group attempts, including failures, and see where worker time and tokens went."
 ---
 
-Open **Metrics** in the sidebar to compare activity across tasks, agent types, harnesses or models. Metrics supports Codex, Claude Code and Pi.
+A workstream is a named list of runs in one store. Start one with the IDs of two attempts. You can add a run again without counting it twice.
 
-![Workspace Metrics with shared filters and totals](/images/metrics.png)
+```sh
+flowfield-factory stream Refund FIRST_ID SECOND_ID
+flowfield-factory stream Refund
+flowfield-factory board --refresh
+flowfield-factory --json usage Refund > refund-usage.json
+```
 
-## Explore workspace activity
+The board links to each report. Refresh rebuilds inactive reports from retained files. For a running job use `show RUN_ID`. The HTML stays unchanged until regenerated.
 
-Choose a **Period**, or enter **From** and **To** in your local time and select **Apply**. Use **Activity** to select all work, the Coordinator or a task, and **Group by** to compare agent types, harnesses or models.
+## Read the numbers
 
-The charts and task table share these filters. Click a day or hour to narrow the range; use arrow keys and Enter when navigating by keyboard. Sort the Tasks table by Tokens, Cost or Duration, then open a task for its details. Bookmarks retain your selection.
+- **Time.** Run duration includes waits. Worker durations can overlap. Adding them won’t give wall time.
+- **Tokens.** Count input plus output. Cached tokens are already included in input. A reused result adds no new worker attempt.
+- **Cost.** A missing price means unknown. A reported price may be an estimate. Check how many attempts have measurements before comparing totals.
 
-Tokens and Cost use stacked bars. Duration uses separate lines because parallel work overlaps and should not be added together.
+These figures cover native workers started by Flowfield. They exclude your ongoing chat and models called from inside arbitrary commands.
 
-![Token and cost bars for the selected period](/images/metrics-cost.png)
+## Combine streams
 
-## Inspect a task
+The JSON file contains finalized attempts. The same run can appear in several streams. Deduplicate events by `id` before adding totals. It’s the run ID and step name separated by a slash. Check `kind` is `flowfield.usage` and `version` is `1`. Preserve null measurements when importing.
 
-Tasks show lifetime **Tokens**, **Cost**, **Duration** and **Corrections**. Hover, focus or tap a callout for details and the Worker/Reviewer breakdown. On narrow screens, scroll the row to see all four.
-
-![Task metrics and recorded work](/images/task-metrics.png)
-
-Corrections counts work started to address feedback, excluding retries and answer continuations.
-
-## Understand the numbers
-
-- **Tokens** are reported by the harness, including cached input without double-counting.
-- **Cost** estimates reported input, output and cache usage at each model’s USD API rates, including helper models. Missing Codex cache detail uses the input rate. Tooltips show pricing dates; saved costs keep their rates. Values below one cent show `<$0.01`.
-- **Duration** counts overlapping running time once and excludes idle gaps.
-
-Cost totals include the usage that can be priced; their tooltip identifies incomplete coverage. Unavailable measurements show `—`.
-
-## Investigate agent context
-
-Ask the Coordinator to inspect an execution's context measurements when you want to understand large responses or repeated document reads. These measurements show the sizes of prompts, tools and outputs; [MCP reference](/mcp-reference#read-execution-measurements) explains how to retrieve and interpret them.
+The export omits prompts and file contents. It still reveals names, timing and model activity. Share it only with the intended audience.

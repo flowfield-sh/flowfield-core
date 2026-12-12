@@ -10,7 +10,7 @@
   "navigation": {
     "groups": [
       {
-        "group": "Get started",
+        "group": "Start here",
         "pages": [
           "introduction",
           "installation",
@@ -19,47 +19,20 @@
         ]
       },
       {
-        "group": "Set up Flowfield",
-        "pages": [
-          "workspaces",
-          {
-            "group": "Agents",
-            "pages": [
-              "agents/overview",
-              "agents/codex",
-              "agents/claude-code",
-              "agents/pi"
-            ]
-          },
-          "worker-setup",
-          "mcp-integration"
-        ]
-      },
-      {
         "group": "Using Flowfield",
         "pages": [
-          "coordinator",
-          "planning-tasks",
-          "documents",
+          "agents/overview",
           "tasks",
-          "inbox",
           "review",
-          "files",
           "metrics"
         ]
       },
       {
-        "group": "Reference",
+        "group": "Access and reference",
         "pages": [
-          "configuration",
+          "workspaces",
+          "mcp-integration",
           "cli",
-          "mcp-reference",
-          "storage"
-        ]
-      },
-      {
-        "group": "Help",
-        "pages": [
           "troubleshooting"
         ]
       }
@@ -68,7 +41,7 @@
   "navbar": {
     "primary": {
       "type": "github",
-      "href": "https://github.com/flowfield-sh/flowfield-core"
+      "href": "https://github.com/flowfield-sh/flowfield-core/tree/experiment/rust-factory/factory"
     }
   },
   "redirects": [
@@ -81,16 +54,64 @@
       "destination": "/agents/overview"
     },
     {
-      "source": "/integrations/codex",
-      "destination": "/agents/codex"
+      "source": "/coordinator",
+      "destination": "/agents/overview"
     },
     {
-      "source": "/integrations/claude-code",
-      "destination": "/agents/claude-code"
+      "source": "/worker-setup",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/agents/pi",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/agents/claude-code",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/agents/codex",
+      "destination": "/agents/overview"
     },
     {
       "source": "/integrations/pi",
-      "destination": "/agents/pi"
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/integrations/claude-code",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/integrations/codex",
+      "destination": "/agents/overview"
+    },
+    {
+      "source": "/configuration",
+      "destination": "/workspaces"
+    },
+    {
+      "source": "/storage",
+      "destination": "/workspaces"
+    },
+    {
+      "source": "/inbox",
+      "destination": "/review"
+    },
+    {
+      "source": "/files",
+      "destination": "/review"
+    },
+    {
+      "source": "/planning-tasks",
+      "destination": "/tasks"
+    },
+    {
+      "source": "/documents",
+      "destination": "/tasks"
+    },
+    {
+      "source": "/mcp-reference",
+      "destination": "/mcp-integration"
     }
   ],
   "background": {

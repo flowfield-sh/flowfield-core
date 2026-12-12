@@ -1,38 +1,30 @@
 ---
-title: Agent setup
-description: Use your native coding harness for the Coordinator, Workers, Reviewer or a standalone conversation.
+title: "Work from your agent"
+description: "The agent you talk to and the workers it may call are separate choices."
 ---
 
-Use [Codex](/agents/codex), [Claude Code](/agents/claude-code), [Pi](/agents/pi), or a mix. Flowfield includes their integrations; native accounts, providers and advanced settings stay with each harness.
+Stay in your usual chat, editor or terminal. Your existing agent needs shell access to `flowfield-factory`. It can use the CLI with its current model and instructions. Flowfield doesn’t switch the model in your conversation.
 
-## Setup
+## Give the agent context
 
-1. Install and sign in to a supported harness on the machine running Flowfield.
-2. Choose an agent harness/model when creating a workspace, or use **Customize roles** for separate Coordinator, Worker and Reviewer choices. Update them in workspace settings; the Coordinator input edits the same saved choice. Tasks can override Worker and Reviewer defaults.
-3. Configure and validate [project integration](/worker-setup) before running workers.
+Ask it to read `flowfield-factory skill`. To keep this guidance, save that command’s output as `flowfield/SKILL.md` in your host’s skills directory. Check for an existing file before writing. A skill is optional.
 
-**Settings → Harnesses** detects installations. Override paths only if needed, then choose **Verify installation** to check version and sign-in (Pi checks version only).
+Try a request with a clear boundary.
 
-Verify again after upgrading a harness or changing accounts or paths.
+> Use Flowfield to reproduce the failing total at HEAD. Run the check in our local test image. If the image is missing, stop and tell me. Don’t launch another agent or open a window. Return the report and the actual output.
 
-Models load from the harness when you open a selector. See each agent’s page for supported controls.
+If your agent only needs to inspect an existing result, [connect a read-only MCP session](../mcp-integration.mdx).
 
-## Flowfield tools
+## When another worker helps
 
-Built-in agents receive scoped MCP connections automatically. They use the same workspace and task records as the browser and external MCP clients.
+A worker is a new session, separate from this conversation. Give it the request, files and acceptance criteria it needs. Choose an installed, signed-in CLI and check its quota. A direct invocation starts one session and can incur usage.
 
-There is no separate account connection to remove: Flowfield uses the harness installed and authenticated on its host. To stop using a harness, change the workspace and task choices that select it. Clearing a path override restores automatic detection. Signing out is a native harness action and affects other clients using that account.
+```sh
+flowfield-factory agent codex "Read total.py and explain how refunds are handled" --repo .
+```
 
-Native instructions and extensions can still apply. Agree with the Coordinator which native conventions belong in workspace documents.
+Run that from a trusted Git root containing `total.py`. The default snapshot uses the last commit. Substitute `claude` for Claude Code or `pi` for Pi. Use `--model NAME` for a model supported by that tool. Leave it out to use the worker CLI’s default. Native workers start with read-oriented tools. Request `--write` and declare each `--output FILE` if you need changed files.
 
-## Standalone conversations
+A recipe needs `--agents N` to allow native sessions. The default is zero. This limits declared worker steps, not tokens, dollars or programs launched inside a command.
 
-To use an agent in your own terminal or editor, follow [Connect an external agent](/mcp-integration).
-
-## Recover setup and discovery
-
-Follow a failed turn's recovery message, check native sign-in/provider access on the service host and resend deliberately. Flowfield never automatically replays an interrupted prompt. See the harness pages above for account and provider-specific recovery.
-
-If model discovery is interrupted, stop remaining native discovery processes before confirming the hold in Harnesses settings or the [CLI](/cli#host-diagnostics-and-recovery), then refresh models.
-
-For an interrupted Coordinator session, see [Stop and continue later](/coordinator#stop-and-continue-later). For stopped Workers or Reviewers, follow [task recovery](/troubleshooting#a-worker-or-reviewer-stops).
+Workers run on the controller with native permissions. Docker isolation on a test step doesn’t extend to a worker. The preview has live Codex trial coverage. Claude Code and Pi have recorded-format tests only.

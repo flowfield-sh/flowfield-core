@@ -1,52 +1,49 @@
 ---
-title: Results, review and delivery
-description: Understand the assessment, try the selected result and decide which code to deliver.
+title: "Review and keep a result"
+description: "Check the inputs, evidence and files before you decide what happens next."
 ---
 
-Open results from **Inbox**, **View result** in a task, or its feed. Each result contains the report, evidence and submitted files.
+## Read the run
 
-![A prepared code result with Run result, its report and approval controls](/images/result-overview.png)
+Open the HTML report or ask your agent for the source revision, failed checks and changed files. Look for skipped steps and missing measurements. A passing run only proves the checks it actually performed. Read the output before trusting a generated test.
 
-## Independent task review
+For the [refund recipe](./tasks.mdx), replace `RUN_ID` with the ID printed by `apply`.
 
-Configure the **Task reviewer** in **Workspace settings → Reviewers**, or override it in **Task settings**. Review is enabled by default; subtasks share their parent’s review.
+```sh
+flowfield-factory show RUN_ID
+flowfield-factory logs RUN_ID verify
+flowfield-factory logs RUN_ID calculate artifacts/cents.txt
+```
 
-The Reviewer checks the result against its assignment and sources. Reports tied to a repository include its exact saved source snapshot for read-only inspection. Reviews share worker capacity and respect the queue.
+## Answer a question
 
-The Reviewer can request clarification, corrections or focused verification, such as running the prepared candidate and collecting screenshots. Visual changes need visual evidence alongside functional checks. Questions needing you appear in Inbox; saved answers continue review.
+When the run is waiting, choose one response.
 
-Use **Stop task** to stop active review. Failed or stopped reviews need **Retry review**. If cleanup is uncertain, follow **Review rounds and diagnostics** before retrying.
+```sh
+flowfield-factory answer RUN_ID review "Keep this example"
+```
 
-After review, code needs your approval; complete files and reports finish automatically.
+To decline instead, use `flowfield-factory answer RUN_ID review "Needs another pass" --reject`. A rejection stops dependent work. An answer can resume commands or workers already authorized in the recipe.
 
-## Review an exact result
+## Take a copy
 
-Read the report, checks and reviewer findings against the success criteria. Try representative inputs before deciding what ships.
+Inspect the files of a passed run. Review the file list and contents, then use the full bundle hash from the first command.
 
-During checks, the result shows the command, elapsed time and output. **Stop checks** stops execution and keeps the captured output.
+```sh
+flowfield-factory bundle RUN_ID calculate
+flowfield-factory bundle RUN_ID calculate --to ./refund-review --hash HASH
+```
 
-Expand a command to read or download its log. Long logs retain their beginning and end. Successful checks can be reused for an unchanged candidate and configuration; reused checks are labeled.
+You get a new directory containing `cents.txt`. Flowfield checks every file again and refuses an existing destination. Bundles contain regular files and omit executable modes. No commit or merge happens here.
 
-Choose **Run result** in the result notice to try the prepared candidate, or **Prepare** if needed. Use **Open result** for its application link and **Result output** for command output. Under **Details**, inspect supporting files, review evidence, guidance and code changes. See [Try a result](/worker-setup#try-a-result) for runtime configuration and shutdown behavior.
+## Ask for another check
 
-![Code changes and exact-result review beside the Coordinator](/images/code-review.png)
+| What you want | What to ask for |
+| --- | --- |
+| Run everything again | `repeat RUN_ID` uses the original snapshot. Reauthorize any host commands and workers. |
+| Same worker files, same tests | `recheck RUN_ID` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
+| Same files, different tests | `pin RUN_ID calculate --as candidate` prints a step to put in a new recipe. |
 
-Choose **Request changes** for another pass, or **Approve and integrate** and confirm. Either can include testing feedback. Explicit approval of the exact result in the Coordinator conversation records the same decision.
+For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/cents.txt`. A pin checks file hashes and needs the original store. It excludes logs and diagnostics.
 
-Flowfield checks and delivers approved code to your local checkout. If local changes block delivery, resolve the reported problem and retry.
-
-## Find delivered outcomes
-
-**Inbox → Delivered** lists completed outcomes by delivery time. Open a result to access code or retained files, or browse outputs across tasks in [Files](/files).
-
-Ask the Coordinator when you want to run, push or publish a delivered result.
-
-## Earlier results and follow-ups
-
-Earlier results show **Outdated result** with a link to the latest result, or to the task while newer work is still running. Check the current result before deciding what to deliver.
-
-If the destination advances, Flowfield prepares and checks the candidate against it. Conflicts can trigger a focused correction while the queue runs; the updated candidate needs fresh review and approval.
-
-Completed results stay unchanged. If dependent work needs current validation of an earlier result, follow its **Check destination** link. Failed checks block the dependent work without undoing delivery.
-
-Ask the Coordinator to create a new task for follow-up to completed work, referencing the original result.
+For tools that need files at the project root, set `"workspace_from": "candidate"` on the test. This overlays files onto its snapshot. Add `"protect_snapshot": true` to fail if a candidate file would overwrite an existing file, such as the test script. That protects preparation only. You still need to isolate code when it runs.

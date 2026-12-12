@@ -68,6 +68,9 @@ pub struct Step {
     /// Apply a predecessor's declared files to the private snapshot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_from: Option<String>,
+    /// Refuse any overlay which would replace an existing file in this step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub protect_snapshot: bool,
     #[serde(default = "timeout")]
     pub timeout_s: u64,
     #[serde(default)]
@@ -172,6 +175,10 @@ impl Plan {
             if let Some(r) = &s.resource {
                 name(r)?;
             }
+            ensure!(
+                !s.protect_snapshot || s.workspace_from.is_some(),
+                "protect_snapshot requires workspace_from"
+            );
             if let Some(parent) = &s.workspace_from {
                 ensure!(
                     s.needs.contains(parent) && s.saved.is_none() && s.question.is_none(),

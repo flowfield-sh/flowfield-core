@@ -1,69 +1,41 @@
 ---
-title: Installation
-description: Install Flowfield with uv or pip and manage its local service.
+title: "Install the preview"
+description: "Build one binary. Add Docker, a coding tool or an SSH controller only when you need it."
 ---
 
-## Recommended: uv
+You need macOS or Linux, a Rust toolchain with Cargo (Rust 1.90 or later) and Git. Source snapshots also use `tar`. The preview builds from a separate branch and keeps its own data.
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed:
+## Install from GitHub
 
-```sh
-uv tool install flowfield-core
-```
-
-Requires Python 3.12+, macOS 13+ on Apple Silicon or glibc 2.28+ Linux on arm64/x64. If `flowfield` is missing from PATH, run `uv tool update-shell` and open a new terminal.
-
-## Alternative: pip
-
-Use Python 3.12 or newer in a dedicated virtual environment:
+With GitHub SSH access already configured, run this in a terminal.
 
 ```sh
-python3 -m venv ~/.local/share/flowfield-venv
-~/.local/share/flowfield-venv/bin/python -m pip install flowfield-core
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
 ```
 
-Activate that environment to use the shorter command:
+For HTTPS, use this command instead.
 
 ```sh
-. ~/.local/share/flowfield-venv/bin/activate
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield-factory
 ```
 
-## Set up your harnesses
+Both commands follow the branch. To reproduce a particular build, replace `--branch experiment/rust-factory` with `--rev COMMIT` and use its full commit hash.
 
-Install and sign in to [Codex](/agents/codex), [Claude Code](/agents/claude-code) or [Pi](/agents/pi) on the same machine. Flowfield includes the integrations; code tasks also need Git.
-
-Choose **Verify installation** in **Settings → Harnesses**. See [agent setup](/agents/overview#setup) if detection, sign-in or model access fails.
-
-## Start and stop
+## Check the installation
 
 ```sh
-flowfield serve
+flowfield-factory --version
+flowfield-factory doctor
 ```
 
-The service opens [localhost:8765](http://127.0.0.1:8765). Use `--no-open` to keep the browser closed; Ctrl-C stops it. For another port, use `flowfield serve --port 8770` and connect clients with `flowfield --port 8770 …`.
+The first command prints the version. The second lists available programs and the data directory. A detected executable still needs a working installation and any required sign-in. If the shell can’t find the binary, check that Cargo’s bin directory, usually `$HOME/.cargo/bin`, is on your PATH.
 
-Continue with [Your first task](/getting-started#create-a-workspace).
+[Run a first check](./getting-started.mdx) or [give your agent the skill](./agents/overview.mdx).
 
-## Update
-
-**Settings → Updates** shows available releases and update commands. Flowfield checks automatically while running; choose **Check for updates** for a manual check.
-
-Disable automatic checks in **Settings → Updates** or with `FLOWFIELD_UPDATE_CHECKS=0`.
-
-Stop the service before upgrading:
+## Remove the binary
 
 ```sh
-uv tool upgrade flowfield-core
-flowfield serve
+cargo uninstall flowfield-factory
 ```
 
-For the pip environment:
-
-```sh
-~/.local/share/flowfield-venv/bin/python -m pip install --upgrade flowfield-core
-~/.local/share/flowfield-venv/bin/flowfield serve
-```
-
-Your workspaces and settings are preserved. See the [release notes](https://github.com/flowfield-sh/flowfield-core/releases) for changes.
-
-To review work before the queue starts again, turn off **Auto-start worker queue** in workspace Workers settings before stopping the service.
+This leaves your run records in place. Keep any original source store needed by pinned checks.

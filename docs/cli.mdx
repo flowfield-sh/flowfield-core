@@ -1,50 +1,39 @@
 ---
-title: CLI
-description: Run the service, connect external agents and diagnose the local installation.
+title: "Command reference"
+description: "Start each command with flowfield-factory. Use --help on a command for its full options."
 ---
 
-Use the CLI to run Flowfield and connect agents in your terminal or editor. Manage work and settings in the browser or through [MCP](/mcp-integration). `--help` lists the options at each command level; `--json` produces structured data, with errors on stderr and a nonzero exit status.
+Add `--json` for machine-readable output. Replace uppercase placeholders with your values. Commands operate on the current store unless given `--home DIR`.
 
-## Service and storage
+| Goal | Command |
+| --- | --- |
+| Check available tools | `doctor` |
+| Print agent guidance | `skill` |
+| Run one command | `run --image IMAGE -- PROGRAM ARG` |
+| Call a native worker | `agent HARNESS "REQUEST" --repo .` |
+| Validate or run a recipe | `plan FILE` or `apply FILE` |
+| Find runs | `list` or `show ID` |
+| Read the history or output | `events ID` or `logs ID STEP stderr` |
+| Wait or request cancellation | `wait ID --seconds 30` or `stop ID` |
+| Respond to a question | `answer ID STEP "TEXT"` |
+| Rebuild local HTML | `report ID` or `board --refresh` |
+| Compare stdout | `compare FIRST SECOND --step STEP` |
+| Check again | `repeat ID` or `recheck ID` |
+| Reuse declared files | `pin ID STEP --as candidate` |
+| Inspect a complete file set | `bundle ID STEP` |
+| Copy a single reviewed file | `export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
+| Group runs or export measurements | `stream NAME ID` or `usage NAME` |
+| Remove working copies | `clean ID` |
 
-```sh
-flowfield serve
-flowfield --version
-flowfield version --json
-flowfield update status
-flowfield update check
-flowfield storage status
-```
+## Limits and exits
 
-`serve` opens the browser in an interactive terminal. Use `serve --no-open` to print the URL without opening it, and Ctrl-C to stop the service. Global `--port` or `FLOWFIELD_PORT` selects the service; `--data-dir` or `FLOWFIELD_DATA_DIR` selects its data directory.
+A step defaults to 300 seconds. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
 
-Update commands report availability; they do not install releases. Storage inspection works offline. See [installation](/installation#update) and [storage](/storage#inspect-storage).
+| Exit | Meaning |
+| --- | --- |
+| 0 | The operation succeeded. For a detached start this confirms submission. |
+| 1 | An unsuccessful outcome or expired wait. Inspect the current state. |
+| 2 | The request could not be processed. Read the error. |
+| 3 | The run paused for a question. |
 
-## External agents
-
-```sh
-flowfield integration connect codex
-flowfield integration status codex
-flowfield integration disconnect codex
-```
-
-Use `codex`, `claude-code` or `pi`. [Connect an external agent](/mcp-integration) explains connection scope, disconnection and optional project guidance.
-
-For guidance in an adopted repository, use `integration guidance preview`, `install`, `show` or `remove`. Outside the repository, pass `--project ID`. `export --part coordinator` prints the packaged skill without changing files.
-
-## Host diagnostics and recovery
-
-```sh
-flowfield harness status codex
-flowfield harness settings codex
-```
-
-`status` inspects detected native paths offline without launching an agent. `settings` reads readiness and discovery ownership from the running service. Change paths in **Settings → Harnesses**, or ask a connected agent to configure them through MCP.
-
-If discovery is held after an interruption, inspect and stop the remaining native processes on the service host, then confirm the exact discovery ID:
-
-```sh
-flowfield --port 8770 harness confirm-stopped codex --discovery DISCOVERY_ID
-```
-
-Use the same port as the service being recovered. See [agent recovery](/agents/overview#recover-setup-and-discovery).
+See [team operations](./workspaces.mdx) for registration, dispatch and scheduling, and [recovery](./troubleshooting.mdx) before retrying work.

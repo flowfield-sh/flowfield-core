@@ -197,6 +197,14 @@ enum Action {
         #[arg(long, default_value = "stdout")]
         file: String,
     },
+    /// Print a reusable JSON recipe step with verified declared artifacts, excluding logs.
+    Pin {
+        id: String,
+        step: String,
+        /// Step ID in the new recipe. Defaults to the original step ID.
+        #[arg(long = "as")]
+        alias: Option<String>,
+    },
     /// Inspect a step's complete artifact set or deliver that exact set to a new directory.
     Bundle {
         id: String,
@@ -530,6 +538,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         Action::Recover { id, confirm_clean } => {
             summary(home, &maintenance::recover(home, &id, confirm_clean)?)
         }
+        Action::Pin { id, step, alias } => maintenance::pin(home, &id, &step, alias.as_deref())?,
         Action::Bundle { id, step, to, hash } => {
             maintenance::bundle(home, &id, &step, to.as_deref(), hash.as_deref())?
         }

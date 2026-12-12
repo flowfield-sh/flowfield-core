@@ -2,7 +2,11 @@
 
 Experimental Rust runtime for coding agents on macOS and Linux. The existing Flowfield app and its data stay separate. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
 
-## What changed in 0.3.1
+## What changed in 0.3.2
+
+Start with the [guide for people](../docs/). Your existing agent can call one command or assemble a recipe. It keeps its conversation and model. Native workers are optional.
+
+`pin RUN_ID STEP --as candidate` prints a recipe step for the exact declared files from a passed run. Use `protect_snapshot: true` with `workspace_from` to prevent incoming files from replacing an independent check during preparation.
 
 [Two end-to-end trials](docs/studio.md) led to workstreams, multi-file delivery, reusable checked files, failure screenshots, and an export for worker usage. The offline viewer now embeds the Core logo and theme at compile time. Build from the repository checkout so `web/src/theme.css` and `web/public/assets/flowfield.svg` are available. The resulting binary still works by itself.
 

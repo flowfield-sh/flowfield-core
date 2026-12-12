@@ -1,52 +1,35 @@
 ---
-title: Workspaces and projects
-description: Bring related repositories and file tasks together around one conversation.
+title: "Work alone or with a team"
+description: "Choose where the store lives and who can start work."
 ---
 
-Create a workspace for work you want to plan together: an API, its application and research files, for example. It owns the Coordinator, shared documents, tasks, Inbox and worker queue. Each project identifies an existing repository and its code-delivery destination; file and report tasks need no project.
+## One person
 
-## Create and adopt
+By default the binary keeps runs under `$HOME/.flowfield-factory`. Use `--home DIR` or `FLOWFIELD_FACTORY_HOME` to separate projects. Use the same store when returning to a job.
 
-Choose **New workspace** from Home, name it and choose a harness/model for its agents. Enable **Customize roles** for separate Coordinator, Worker and Reviewer choices. You can change each role later in workspace settings.
+Keep the store private on local disk. Snapshots, logs, prompts and HTML reports can include sensitive information. Don’t put credentials in command arguments or copy secrets into snapshots.
 
-Open **Projects → Add project → Choose directory**, select an existing repository and review its name and ID. Registration preserves repository instructions. Before code work, establish a committed baseline and validate integration settings.
+## One controller for a trusted team
 
-You should now see the project in the workspace's Projects view. Repeat adoption for related repositories you want to coordinate together. You can also ask a [connected agent](/mcp-integration#set-up-through-an-external-agent) to create a workspace and adopt existing repositories.
+Run the same binary under a dedicated account on a machine you control. That controller owns its tools, sign-ins, Docker images and private store. Teammates connect over SSH. Keep the directory off shared network drives.
 
-Adoption writes `.flowfield/config.toml`; commit or ignore this metadata under your repository's rules.
-
-## Find the work
-
-| View | Purpose |
+| Role | Scope |
 | --- | --- |
-| Task Board | Follow task state, priorities and dependencies; filter by project or label. |
-| Inbox | Answer requests, review results and revisit deliveries. |
-| Projects | Add repositories and reach project settings. |
-| Documents | Maintain shared guidance and references. |
-| Files | Browse retained outputs and their exact source results. |
-| Metrics | Compare tokens, cost and running time across your work. |
-| Archive | Revisit work you set aside, using Archive at the right of the Task Board filters. |
+| Viewer | Read runs, logs and files across the store. |
+| Operator | Also dispatch any registered workflow and stop runs. |
+| Controller owner | Choose recipes, register workflows, answer questions and recover interrupted jobs locally. |
 
-**Recent Work** shows recent requests, deliveries and active tasks. Inbox and Task Board contain the full lists.
+This is a shared trust boundary. Use separate accounts and stores for groups that shouldn’t see each other’s work.
 
-Sidebar, Coordinator and Inbox links open work tabs. Inbox stays pinned; drag other tabs to reorder them. Use Back/Forward for history or Cmd/Ctrl-click to open a browser tab.
+## Make a job repeatable
 
-Tabs, filters and reading positions are saved in your browser. Unsaved answers and edits survive tab/workspace switching; leaving or reloading warns before discarding them.
+Register only a passed run whose future execution you authorize. Its snapshot stays fixed when the upstream branch moves. Registration includes any worker permissions and potential charges. To adopt new code, run and register a new version.
 
-Resize Work and Coordinator by dragging their shared edge. On phones, switch between **Work** and **Coordinator**.
+```sh
+flowfield-factory register refund-v1 RUN_ID
+flowfield-factory dispatch refund-v1 --key request-42
+```
 
-## Plan work together
+If the connection drops, retry with the same actor, workflow and key. A new key requests new work. The controller permits one unfinished dispatch per workflow. A timer can invoke `tick` for bounded schedules.
 
-Use the Coordinator to plan across the workspace’s projects. Open a task beside the conversation to discuss its scope or priorities. See [Tasks and execution](/tasks) for board controls, dependencies and subtasks.
-
-Edit label names, colors and usage guidance in **Settings → General → Labels**, or ask the Coordinator. It assigns useful existing labels to tasks; a task can have several. Deleting a label removes current assignments while preserving history.
-
-## Configure at the right level
-
-Choose agent defaults and queue capacity for the workspace. Configure setup, checks, delivery and document defaults for each project. Use task settings when a particular outcome needs different Worker or Reviewer choices.
-
-[Configuration and permissions](/configuration) lists the settings and their scope. [Project setup and checks](/worker-setup) walks through preparing a repository for work.
-
-## Connection recovery
-
-If the browser loses its connection, follow [connection recovery](/troubleshooting#the-browser-loses-its-connection). Your views and drafts remain available while the service reconnects.
+Follow the [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) for SSH key roles, schedules and remote file retrieval.
