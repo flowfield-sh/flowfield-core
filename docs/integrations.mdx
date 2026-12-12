@@ -1,0 +1,62 @@
+---
+title: "GitHub and other inputs"
+description: "Let the calling agent or an existing service bring work into Flowfield."
+---
+
+## Pick up an issue
+
+An agent with GitHub access can read an issue, save a version of it and use it in a run. The caller handles GitHub authentication. Flowfield keeps the selected data and verifies it when another step reads it.
+
+Save the [GitHub adapter](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/github-issue.py) as `github-issue.py` in your tools directory. Run it there with Python 3.9+, a signed-in GitHub CLI and Flowfield on your path. Replace `OWNER/REPO` and `42` with your issue.
+
+```sh
+python3 github-issue.py OWNER/REPO 42 --triage-with codex > triage.json
+flowfield plan triage.json
+```
+
+The script saves the issue and writes a recipe to `triage.json`. The plan includes a saved input and a read-oriented worker that proposes a regression test. It starts no worker until you apply it. Choose `codex`, `claude` or `pi`. The saved input includes the issue URL, number, title, body, labels, state and update time. It rejects pull request URLs. Add `--require-label investigate` to require an open issue with that label.
+
+Review the recipe. To start one native session against a trusted checkout of the affected project, use the same store and run
+
+```sh
+flowfield apply triage.json --repo /path/to/project --agents 1
+```
+
+Native sessions can incur charges and use the [controller’s permissions](./architecture.mdx).
+
+## Use your own check
+
+Omit `--triage-with` to print just the saved step. Insert it as the first element of your recipe’s `steps` array. A second step can use `"needs":["issue"]` and read `.inputs/issue/artifacts/issue.json`. For example, a project that already has a trusted regression checker can call it in a container.
+
+```json
+{
+  "id": "reproduce",
+  "needs": ["issue"],
+  "image": "project-tests:local",
+  "command": ["python3", "tests/reproduce.py", ".inputs/issue/artifacts/issue.json"]
+}
+```
+
+Have the agent review the report against the stated behavior. Treat issue text as untrusted data. Keep commands, permissions and worker instructions in trusted code. A pin identifies the input used, even if someone edits the issue later.
+
+## Choose how work starts
+
+| Trigger | Caller’s responsibility |
+| --- | --- |
+| Chat request | Resolve the issue with the user’s GitHub connection and agree on the scope. |
+| Label or assignment | A trusted event handler verifies the source and actor, filters the repository and rechecks the issue before starting work. |
+| Scheduled sweep | A job lists eligible issues and records the last processed revision for each. |
+| Draft pull request | A separately authorized integration checks the current branch and issue revision, reviews the result and publishes with its own credentials. |
+
+Keep an event receipt so a retried notification cannot start duplicate work. These triggers and writebacks live outside the CLI. [Registered workflows](./workspaces.mdx) deduplicate dispatches for a fixed snapshot. They cannot accept a new issue as a parameter.
+
+## Write a local adapter
+
+Use the same approach for a CI failure, a ticket or an excerpt from a team handbook. Retrieve only the fields the task needs, keep the source and revision, and remove secrets. After a successful fetch, capture a local file and pin it in the same store.
+
+```sh
+flowfield --json capture event.json --check-json < event.json
+flowfield --json pin RUN_ID capture --as event
+```
+
+`capture` accepts 1 byte to 16 MiB on stdin. Use a simple filename. `--check-json` verifies syntax. Your adapter validates the fields and their meaning. A repeat uses the saved bytes. Fetch again to start from a newer revision.

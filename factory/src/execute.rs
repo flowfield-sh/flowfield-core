@@ -222,6 +222,15 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     fs::create_dir_all(&d)?;
     let files = d.join("files");
     fs::create_dir(&files)?;
+    if s.capture {
+        collect(&files, &dir.join("source"), s, out)?;
+        out.note = match s.outputs.as_slice() {
+            [path] => format!("Captured {}", path.display()),
+            files => format!("Captured {} files", files.len()),
+        };
+        out.state = State::Passed;
+        return Ok(());
+    }
     if let Some(saved) = &s.saved {
         let home = dir.parent().and_then(Path::parent).context("run store")?;
         let source = load(home, &saved.run)?;

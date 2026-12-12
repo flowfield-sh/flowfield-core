@@ -329,7 +329,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         };
         let env = if step.saved.is_some() {
             "Prior run".into()
-        } else if out.reused {
+        } else if step.capture || out.reused {
             "Snapshot".into()
         } else if let Some(a) = &step.agent {
             format!("{:?}", a.harness)
@@ -372,7 +372,9 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         if let Some(exit) = out.exit {
             write!(html, "<p>Exit {exit}</p>")?;
         }
-        let command = if let Some(saved) = &step.saved {
+        let command = if step.capture {
+            format!("Capture {:?}", step.outputs)
+        } else if let Some(saved) = &step.saved {
             format!(
                 "From run {} · step {}",
                 escape(&saved.run),

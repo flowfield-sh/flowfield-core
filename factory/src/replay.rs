@@ -79,7 +79,9 @@ pub fn dry_run(home: &Path, old: &Run, plan: &Plan) -> Result<Value> {
         .steps
         .iter()
         .map(|s| {
-            let action = if s.saved.is_some() {
+            let action = if s.capture {
+                "capture"
+            } else if s.saved.is_some() {
                 "reuse"
             } else if s.agent.is_some() {
                 agents += 1;

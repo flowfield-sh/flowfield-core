@@ -1,52 +1,45 @@
 ---
-title: "Work from your agent"
-description: "The agent you talk to and the workers it may call are separate choices."
+title: "Configure your agent"
+description: "Decide what your agent can run and what a separate worker should read."
 ---
 
-Stay in your usual chat, editor or terminal. Your existing agent needs shell access to `flowfield`. It can use the CLI with its current model and instructions. Flowfield doesn’t switch the model in your conversation.
+Ask your coding agent to read `flowfield skill`. For recurring use, save the output as `flowfield/SKILL.md` in your agent’s skill directory after checking for an existing file. The agent can use the CLI with its usual model and project instructions.
 
-## Give the agent context
+## Where settings live
 
-Ask it to read `flowfield skill`. To keep this guidance, save that command’s output as `flowfield/SKILL.md` in your host’s skills directory. Check for an existing file before writing. A skill is optional.
+| Scope | Set it here |
+| --- | --- |
+| Project conventions and when to use Flowfield | Your agent’s instructions and skills |
+| Storage | `--home DIR` or `FLOWFIELD_FACTORY_HOME` |
+| Source, host access and worker allowance | `--repo`, `--at`, `--allow-local` and `--agents N` when starting a run |
+| Concurrency | `parallel` on the recipe |
+| Command environment, timeout and files | `image`, `timeout_s`, `inputs`, `outputs` and `diagnostics` on a step |
+| Worker | `harness`, `model`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
 
-Try a request with a clear boundary.
+Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run.
 
-> Use Flowfield to reproduce the failing total at HEAD. Run the check in our local test image. If the image is missing, stop and tell me. Don’t launch another agent or open a window. Return the report and the actual output.
+## Delegate a review
 
-If your agent only needs to inspect an existing result, [connect a read-only MCP session](../mcp-integration.mdx).
-
-## Choose what a worker reads
-
-Keep project knowledge in the system your team maintains. For each assignment, choose the instructions the worker should follow and the material it should consult. A worker starts a separate session. It may have no access to your chat or to your team’s wiki.
+A native worker starts a separate session. Give it the task, relevant files and a stopping point. This example assumes the two listed files are committed.
 
 ```sh
-flowfield agent codex "Review the changes to billing" --repo . \
-  --guidance skills/review/SKILL.md --reference docs/billing.md
+flowfield agent codex "Review the release checklist against the packaging scripts. Report any missing files." --repo . \
+  --guidance skills/review/SKILL.md --reference docs/release.md
 ```
 
-Use paths from the selected revision. Repeat `--guidance` in reading order for trusted instructions. Use `--reference` for background material. In a recipe, set `guidance` and `references` as lists inside `agent`. Flowfield gives the worker the paths and their roles. It does not install skills, execute their scripts or grant access to another service.
+Use `claude` for Claude Code or `pi` for Pi. The direct command starts one signed-in session on the controller and may incur charges. With a recipe, `--agents N` limits declared sessions and defaults to zero. Track token usage and cost separately. Commands can also call external tools.
 
-For an external source, have your existing agent select an approved extract. Include its source and revision. You can also pass a saved extract as a [step input](../tasks.mdx). Keep secrets out of the snapshot. A reading list does not limit access to other files in the checkout.
+Workers start with read-oriented tools. For edits, request `--write` and declare each `--output FILE`. Check results in a separate step. A test container only isolates that test.
 
-## Check for changed instructions
+## Select context and check for drift
+
+Pass trusted instructions with repeated `--guidance` in reading order. Use `--reference` for background. Both select paths from the source snapshot. Workers can still read other files. For external material, [capture an extract](../integrations.mdx) with its revision.
 
 ```sh
 flowfield context RUN_ID
 flowfield context RUN_ID --repo .
 ```
 
-The first command lists selected files and their hashes. The second compares them with your current files and exits with status 1 if any changed or disappeared. A repeat uses the frozen snapshot. Start a new run to adopt updated instructions. The record shows what you supplied. It cannot tell you whether a model followed the instructions or whether a wiki changed since you exported it.
+The first command lists selected paths and hashes. The second compares them with current files and exits 1 for changes or missing files. It cannot detect an edit to a remote wiki unless you refresh the extract.
 
-## When another worker helps
-
-A worker is a new session, separate from this conversation. Give it the request, files and acceptance criteria it needs. Choose an installed, signed-in CLI and check its quota. A direct invocation starts one session and can incur usage.
-
-```sh
-flowfield agent codex "Read total.py and explain how refunds are handled" --repo .
-```
-
-Run that from a trusted Git root containing `total.py`. The default snapshot uses the last commit. Substitute `claude` for Claude Code or `pi` for Pi. Use `--model NAME` for a model supported by that tool. Leave it out to use the worker CLI’s default. Native workers start with read-oriented tools. Request `--write` and declare each `--output FILE` if you need changed files.
-
-A recipe needs `--agents N` to allow native sessions. The default is zero. This caps worker sessions. It places no limit on token usage, cost or programs launched inside a command.
-
-Workers run on the controller with native permissions. Docker isolation on a test step doesn’t extend to a worker. Try a small task with your installed harness before relying on its output format or usage reporting.
+A paused run resumes with its original snapshot. To require a fresh review, have the caller run the comparison before `answer` and stop on differences. Start a new run to adopt changed guidance. The caller enforces this check.

@@ -14,7 +14,8 @@
         "pages": [
           "getting-started",
           "installation",
-          "concepts"
+          "concepts",
+          "architecture"
         ]
       },
       {
@@ -23,6 +24,7 @@
           "introduction",
           "agents/overview",
           "tasks",
+          "integrations",
           "review",
           "metrics"
         ]

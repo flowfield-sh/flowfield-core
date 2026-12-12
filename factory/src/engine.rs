@@ -19,12 +19,54 @@ use std::{
 };
 pub fn create(
     home: &Path,
-    mut plan: Plan,
+    plan: Plan,
     repo: Option<&Path>,
     at: &str,
     local: bool,
     agents: usize,
     parent: Option<&Run>,
+) -> Result<Run> {
+    stage(home, plan, local, agents, parent, |dir| {
+        snapshot(dir, repo, at)
+    })
+}
+
+pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
+    ensure!(
+        name.len() <= 128
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
+        "expected a simple file name, e.g. issue.json"
+    );
+    let plan = Plan {
+        version: 1,
+        title: format!("Capture {name}"),
+        parallel: 1,
+        steps: vec![Step {
+            id: "capture".into(),
+            capture: true,
+            outputs: vec![name.clone().into()],
+            timeout_s: 300,
+            ..Step::default()
+        }],
+    };
+    stage(home, plan, false, 0, None, |dir| {
+        let source = dir.join("source");
+        fs::create_dir(&source)?;
+        fs::write(source.join(&name), data)?;
+        Ok((format!("stdin/{name}"), tree(&source)?))
+    })
+}
+
+fn stage(
+    home: &Path,
+    mut plan: Plan,
+    local: bool,
+    agents: usize,
+    parent: Option<&Run>,
+    prepare: impl FnOnce(&Path) -> Result<(String, String)>,
 ) -> Result<Run> {
     plan.check(local)?;
     ensure!(
@@ -45,7 +87,7 @@ pub fn create(
         );
         (prev.source.clone(), prev.snapshot.clone())
     } else {
-        snapshot(tmp.path(), repo, at)?
+        prepare(tmp.path())?
     };
     for agent in plan.steps.iter().filter_map(|s| s.agent.as_ref()) {
         agent.verify_context(&tmp.path().join("source"), None)?;

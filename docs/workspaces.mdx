@@ -26,10 +26,12 @@ This is a shared trust boundary. Use separate accounts and stores for groups tha
 Register only a passed run whose future execution you authorize. Its snapshot stays fixed when the upstream branch moves. Registration includes any worker permissions and potential charges. To adopt new code, run and register a new version.
 
 ```sh
-flowfield register refund-v1 RUN_ID
-flowfield dispatch refund-v1 --key request-42
+flowfield register site-v1 RUN_ID
+flowfield dispatch site-v1 --key request-42
 ```
 
 If the connection drops, retry with the same actor, workflow and key. A new key requests new work. The controller permits one unfinished dispatch per workflow. A timer can invoke `tick` for bounded schedules.
+
+The remote operator can request this exact version with `flowfield remote team dispatch site-v1 --key request-42`, where `team` is a configured SSH alias. New recipes and [fresh issue inputs](./integrations.mdx) require a trusted caller on the controller. Remote roles apply to the whole store.
 
 Follow the [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) for SSH key roles, schedules and remote file retrieval.

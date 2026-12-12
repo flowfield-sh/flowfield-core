@@ -58,7 +58,7 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
                 .collect::<Vec<_>>();
             if let Some(pin) = &definition.saved {
                 expected.extend(pin.hashes.keys().cloned());
-            } else if !outcome.reused {
+            } else if !outcome.reused && !definition.capture {
                 expected.push("stdout".to_owned());
             }
             for key in expected {

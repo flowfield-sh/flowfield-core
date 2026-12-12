@@ -1,18 +1,20 @@
 # Flowfield guide
 
-Keep the conversation and tools you use. Your agent can call one step, connect several or skip Flowfield entirely. Flowfield runs on macOS and Linux.
+Your coding agent can use Flowfield to work on a separate copy of your project and keep results for later review. Start with a test suite you already use.
 
 ## Start here
 
 - [Getting started](getting-started.mdx)
 - [Installation and updates](installation.mdx)
-- [The building blocks](concepts.mdx)
+- [Primitives](concepts.mdx)
+- [Architecture](architecture.mdx)
 
 ## Using Flowfield
 
 - [When to use Flowfield](introduction.mdx)
-- [Work from your agent](agents/overview.mdx)
+- [Configure your agent](agents/overview.mdx)
 - [Connect steps](tasks.mdx)
+- [GitHub and other inputs](integrations.mdx)
 - [Review and keep a result](review.mdx)
 - [Track iterations and usage](metrics.mdx)
 

@@ -2,7 +2,7 @@ name: Flowfield binaries
 
 on:
   push:
-    tags: ['flowfield-v*']
+    tags: ['v*', '!v0.13.*']
   workflow_dispatch:
 
 permissions:
@@ -50,6 +50,7 @@ jobs:
           cargo test --locked --release --target "$TARGET"
           bin="target/$TARGET/release/flowfield"
           python3 tests/install.py "$bin"
+          python3 tests/github_issue.py "$bin"
           mkdir dist
           cp "$bin" "dist/flowfield-$ASSET"
           "$bin" --version | cut -d' ' -f2 > "dist/$ASSET.version"
@@ -86,7 +87,7 @@ jobs:
             cp "binaries/flowfield-$asset" dist/
             (cd dist && sha256sum "flowfield-$asset") >> dist/flowfield-manifest-v1.txt
           done
-          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "flowfield-v$version"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: standalone

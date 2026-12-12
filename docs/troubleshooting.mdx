@@ -7,6 +7,10 @@ description: "Find the last known state before starting another attempt."
 
 Use `flowfield list`, then `flowfield show RUN_ID` and `flowfield events RUN_ID`. A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
 
+## It passes in my checkout but fails in Flowfield
+
+Look at the source revision and check which files Git tracks. A commit snapshot omits local edits and ignored dependencies. A working snapshot includes tracked edits, including staged new files. Neither includes the Git directory. A local command also gets a temporary home and a reduced environment. Put required tools in the test image or add a reproducible preparation step.
+
 ## The check failed
 
 Read `flowfield logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
@@ -31,7 +35,7 @@ A clean result means the remaining records agree. It cannot detect every deletio
 
 ## An input is missing
 
-Inspect `--json show RUN_ID`. Compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved a needed diagnostic, retrying the consumer alone cannot restore it. Request the file as an output and rerun the producer.
+Inspect `flowfield --json show RUN_ID`. Compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved a needed diagnostic, retrying the consumer alone cannot restore it. Request the file as an output and rerun the producer.
 
 ## Docker can’t find the image
 

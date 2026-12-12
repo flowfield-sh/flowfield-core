@@ -1,60 +1,31 @@
-# Flowfield
+# Build and test Flowfield
 
-Flowfield is a Rust runtime for coding agents on macOS and Linux. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
+The Rust crate builds the `flowfield` CLI for macOS and Linux. See the [human guide](../docs/) for [installation and updates](../docs/installation.mdx), primitives and architecture.
 
-## Using Flowfield
+## Build from the checkout
 
-Start with the [guide for people](../docs/). Your existing agent can call one command or assemble a recipe. It keeps its conversation and model. Native workers are optional.
-
-Use `inputs` to send a check only the files it needs. If a later step fails, inspect `repeat ID --failed --dry-run` before deciding what to run again. Use `removals` alongside `outputs` when a change moves or deletes a source file.
-
-Try [two refund checks](examples/refunds.json) with `flowfield apply examples/refunds.json --allow-local` from this directory. For a full refund, `expr` reports zero with status 1. A command can declare `expect_exit` from 1 to 124 alongside nonempty `expect` to verify both the status and stdout. The default expected status is zero.
-
-Build from the repository checkout so the offline viewer can embed the theme and logo from `web/src/theme.css` and `web/public/assets/flowfield.svg`. The resulting binary works by itself.
-
-## Run the demo
-
-On the `experiment/rust-factory` branch, run these commands inside `factory/`. Have Docker running with the Alpine image available. The comparison makes no model calls.
+Use Rust 1.90 or later. Run these commands in `factory/`. The report embeds the theme and logo from `../web/` at compile time.
 
 ```sh
 cargo build --release --locked
-docker pull alpine:3.22
-./demo.command
+target/release/flowfield --version
+target/release/flowfield plan examples/site.json
 ```
 
-The launcher uses its own store beside the script. Use `./demo.command list` and `./demo.command board` to revisit those runs. Open the local HTML file printed at the end. The panel works offline. The optional `./demo.command repair` creates a disposable Git fixture, calls a signed-in Codex CLI once and pauses for review. It also needs a local `python:3.13-alpine` image. Use the same launcher to answer the review. No personal checkout is involved.
+## Examples
 
-For a source install over SSH with a configured GitHub key and a Rust toolchain, use this single command. It tracks the experiment branch. For a reproducible build use `--rev COMMIT` in place of the branch option.
+- [Package a static site](examples/site.json) and check the archive in a separate container.
+- [Capture a GitHub issue](examples/github-issue.py) with the caller’s GitHub CLI and reuse the saved step.
+- [Check a conditional repair](examples/repair.json) with an installed Codex worker. See the fixture setup below before running it.
 
-```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
-```
-
-See [repeatable checks](docs/trials.md) and [sharing one controller](docs/controller.md). See [installation and updates](../docs/installation.mdx) for standalone binaries.
-
-## Use the installed CLI
-
-Build from this directory with stable Rust 1.90 or later. A normal installation only needs the single executable, Git and tar for source snapshots, and any engines you select.
-
-```sh
-cargo install --path . --locked
-docker pull alpine:3.22
-flowfield plan examples/compare.json
-flowfield apply examples/compare.json
-```
-
-The example computes a refund incorrectly and correctly in parallel, then checks both totals. Open the printed local HTML report and expand **verify**. Nothing is served or opened automatically. To try the CLI without Docker, explicitly authorize a trusted host command.
-
-```sh
-flowfield run --allow-local -- printf 'first result\n'
-flowfield run --allow-local -- printf 'second result\n'
-flowfield list
-flowfield compare FIRST_ID SECOND_ID
-```
+See [repeatable checks](docs/trials.md) and [sharing one controller](docs/controller.md).
 
 Use `--json` for structured output. Run IDs point into `~/.flowfield-factory`. Set `--home DIR` or `FLOWFIELD_FACTORY_HOME` for a separate store. Keep the store private and on a local filesystem. Only use trusted recipes. Artifacts, commands and local logs can contain sensitive material. Never pass secrets as command arguments or include sensitive files in snapshots.
 
 ## Operations
+
+* `capture NAME` stores up to 16 MiB of stdin. Use `--check-json` for a JSON syntax check. `pin ID capture` produces a reusable step. In a recipe, `"capture":true` with `outputs` takes files directly from the source snapshot.
+* Compare `bundle` results by `content_hash` across runs. For delivery use the `hash` bound to the selected run and step.
 
 * `run --repo PATH --at HEAD --image IMAGE --output FILE -- PROGRAM ARG...` exports the specified Git commit and runs the argv in a fresh copy. With no repository, the working directory starts empty. `--at working` copies tracked files present on disk. Resolve unmerged index entries and review dirty inputs first. Pause edits while capturing. Git archive honors export attributes. Symlinks and submodules are unsupported.
 * `plan FILE` validates the JSON schema, IDs, paths and dependency graph. `apply FILE` executes that graph. Each step has its own source copy. Declare dependencies with `needs`. Read private copies of predecessor files from `.inputs/STEP/artifacts/FILE`, or `.inputs/STEP/stdout` and `stderr`. Failure skips dependent work. Independent checks continue. Set `parallel` from 1 to 16 and a step's `resource` string for exclusive use among cooperating processes on this store.
@@ -79,7 +50,7 @@ Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` an
 Run `flowfield doctor` to find executables. Check sign-in and any quota before calling a native harness. Use `flowfield skill` to print the included instructions. Place them in the selected host's skill directory as `flowfield/SKILL.md`. Keep existing skills intact.
 
 ```sh
-flowfield agent codex "Review total.py and explain how it treats refunds" --repo /path/to/fixture
+flowfield agent codex "Review the packaging scripts and report missing inputs" --repo /path/to/fixture
 ```
 
 Direct `agent` explicitly requests one native session. In a recipe declare `agent` with `harness` (codex, claude or pi), `prompt`, an optional `model` and optional `write`. Native agents run locally with their own authentication and permissions. They default to read-oriented tools. They can access more than the current directory. Use them only in trusted environments. For isolation, run the entire factory on a dedicated machine. A command's `image` applies only to that step.

@@ -1,28 +1,26 @@
 ---
-title: "Building blocks"
-description: "How Flowfield connects work, source code and results."
+title: "Primitives"
+description: "The pieces your agent can combine, from a single command to a repeatable workflow."
 ---
 
-## Steps and recipes
+## What runs?
 
-A **step** runs a command, calls a coding agent, asks a question or reuses a saved result. A **recipe** defines the steps, their dependencies and the limits on execution. For one command, use `flowfield run` without a recipe.
+A **step** is one action. A command runs a program. A worker starts a new coding session. A capture keeps selected files. A saved step reuses verified results. A question pauses for an answer.
 
-## Runs and environments
+A **recipe** is a JSON document describing steps, their dependencies and limits. The CLI builds a one-step recipe for `run` or `agent`. Write a [recipe](./tasks.mdx) when separate steps need to exchange files or wait for one another.
 
-A **run** records one execution. It has a unique ID, a report and a **snapshot** of the source. Each step starts with a fresh copy of that snapshot. You choose which outputs to pass between steps.
+A **run** is one execution of a recipe. Its ID identifies the source, plan, events, results and report. Repeating it creates a new ID and retains the original.
 
-The **environment** determines where a step runs and what it can access. A directory keeps file edits separate. A Docker container also isolates a command from the desktop. Native workers run with the permissions of their harness on the host.
+## What does a step see?
 
-## Files and verification
+A **snapshot** fixes the source for a run. Each executable step starts with its own copy. **Inputs** are selected files from direct dependencies, copied under `.inputs/`. A worker’s [guidance and references](./agents/overview.mdx) identify instructions and reading material in the snapshot.
 
-An **artifact** is an output you ask Flowfield to keep. A **diagnostic** is an optional file, such as a trace from a failed test. A **removal** records a deleted path and the original file’s hash.
+An **environment** determines where execution happens. A host command, Docker container and native agent have different access to tools and credentials. A named **resource** limits concurrent use of something scarce, such as a test device, within one store.
 
-A **pin** identifies saved files by run, step and content hash. Use it to check the same files in a different run. A **bundle** lets you [review and export a set of files](./review.mdx).
+## What survives?
 
-## Decisions
+An **artifact** is a required output file. A **diagnostic** is optional evidence such as a screenshot after a failure. A **removal** records a deleted path and the original file’s hash. Flowfield also keeps command output and exit status.
 
-A **question** pauses a run. The answer becomes input to later steps. Answering a question grants no additional permissions.
+A **pin** identifies files by run, step and hash. Use it to test a candidate again after the branch moves. A **bundle** lists the files and removals for [review and export](./review.mdx).
 
-## Workstreams and workflows
-
-A **workstream** groups runs for [comparison and reporting](./metrics.mdx). A **registered workflow** lets authorized operators run a previously successful recipe on its original snapshot. [Registration](./workspaces.mdx) grants permission to run that work again.
+A **workstream** groups existing runs for [comparison and usage](./metrics.mdx). A **registered workflow** authorizes future executions of a passed recipe on its original snapshot. See [shared execution](./workspaces.mdx) before registering one.

@@ -1,6 +1,6 @@
 [package]
 name = "flowfield"
-version = "0.3.6"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"

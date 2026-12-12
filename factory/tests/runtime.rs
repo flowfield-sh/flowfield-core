@@ -1,3 +1,5 @@
+#[path = "runtime/capture.rs"]
+mod capture;
 #[path = "runtime/context.rs"]
 mod context;
 #[path = "runtime/continuity.rs"]

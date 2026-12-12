@@ -99,6 +99,9 @@ pub struct Step {
     pub unless: Option<Match>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved: Option<Saved>,
+    /// Retain declared files directly from the source snapshot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capture: bool,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -129,7 +132,7 @@ impl Step {
             Some(("removals", rel)) => self.removals.iter().any(|p| p.to_str() == Some(rel)),
             Some(("artifacts", rel)) => self.outputs.iter().any(|p| p.to_str() == Some(rel)),
             Some(("diagnostics", rel)) => self.diagnostics.iter().any(|p| p.to_str() == Some(rel)),
-            _ => key == "stdout" || (key == "stderr" && self.question.is_none()),
+            _ => !self.capture && (key == "stdout" || (key == "stderr" && self.question.is_none())),
         }
     }
     fn check_inputs(&self, plan: &Plan) -> Result<()> {
@@ -215,13 +218,25 @@ impl Plan {
             );
             ensure!(
                 s.agent.is_some() as u8
+                    + s.capture as u8
                     + s.saved.is_some() as u8
                     + s.question.is_some() as u8
                     + (!s.command.is_empty()) as u8
                     == 1,
-                "{} needs exactly one of command, agent, saved or question",
+                "{} needs exactly one of command, agent, capture, saved or question",
                 s.id
             );
+            if s.capture {
+                ensure!(
+                    !s.outputs.is_empty()
+                        && s.needs.is_empty()
+                        && s.inputs.is_none()
+                        && s.image.is_none()
+                        && s.expect.is_none()
+                        && s.resource.is_none(),
+                    "capture needs source outputs only"
+                );
+            }
             if let Some(saved) = &s.saved {
                 name(&saved.step)?;
                 name(&saved.run)?;
@@ -343,7 +358,7 @@ impl Plan {
                         && !image.contains(char::is_whitespace),
                     "invalid image"
                 );
-            } else if s.agent.is_none() && s.question.is_none() && s.saved.is_none() {
+            } else if !s.command.is_empty() {
                 ensure!(
                     local,
                     "{} would execute on the host. Select a Docker image or explicitly pass --allow-local for trusted work",

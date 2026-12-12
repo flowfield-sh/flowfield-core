@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.13.*']
   # Exercise promotion only: manual runs never tag or publish.
   workflow_dispatch:
     inputs:

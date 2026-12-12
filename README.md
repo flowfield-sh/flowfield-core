@@ -1,43 +1,33 @@
 # Flowfield
 
-Flowfield is a modular software factory for coding agents. It runs commands and agents on copies of your code and saves the files and test results together.
+Flowfield is a modular software factory your coding agent assembles as it works. The agent can run tests on a separate copy of your project, split work across other agents and bring back the files it tested. You choose where the work runs.
 
-If a reviewer asks for another test tomorrow, your agent can run it against the exact files you reviewed today. The branch can move and the chat can end without losing that work.
-
-Any agent with shell access can use Flowfield. It can run a single check, connect several steps or delegate work to Codex, Claude Code or Pi.
+When a reviewer asks for one more test, the agent can run it against the exact files you reviewed, even after the branch moves. A new session can pick up the result by ID.
 
 ## Get started
 
-On macOS and Linux, [binary releases](https://github.com/flowfield-sh/flowfield-core/releases/latest) include an installer that works without Rust. If the release lists only Python packages, [build from source](docs/installation.mdx#build-from-source).
+[Install Flowfield](docs/installation.mdx) on macOS or Linux. For 0.14.0 from source, run
 
 ```sh
-curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
-flowfield --version
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
 ```
 
-The installer uses `~/.local/bin`. If you already have a `flowfield` command, see [installation and updates](docs/installation.mdx).
+Open one of your own projects in your usual coding agent and ask it to run your tests.
 
-## Try one check
+> Use Flowfield to run this project’s tests on a clean copy. Leave my edits alone. Tell me which tests ran, what failed and where I can see the report.
 
-Use the system’s `expr` program to subtract a refund in cents. This needs no project, Docker or model account.
+For a trusted project with a `make test` target, the agent can run
 
 ```sh
-flowfield run --allow-local --expect 900 -- expr 1200 - 300
+flowfield run --repo . --allow-local -- make test
 ```
 
-Look for **passed**. Open the printed HTML report and expand **run** to see `900`. Change `-` to `+` and run the check again. The program still exits successfully, but Flowfield catches the wrong total.
+The command runs with your host account’s permissions. For a container, use `--image IMAGE` instead of `--allow-local` with an installed test image. [Getting started](docs/getting-started.mdx) walks through the result.
 
-`--allow-local` runs trusted commands with your account’s permissions. For checks that should stay off your desktop, see [running in Docker](docs/getting-started.mdx) or [using a shared machine](docs/workspaces.mdx).
+## Explore
 
-## Try it with your agent
-
-Give your agent the [Flowfield skill](factory/skills/flowfield/SKILL.md) or run `flowfield skill` to print it. Then try a request like this in a project of your own.
-
-> Reproduce the bug on a copy of this revision. If you can confirm it, propose a fix and test the same files against a second case. Show me both results before changing my checkout.
-
-## Documentation
-
-- [Human guide](docs/) · [Getting started](docs/getting-started.mdx) · [Building blocks](docs/concepts.mdx)
-- [Worker context](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [Review and keep files](docs/review.mdx) · [Track time and usage](docs/metrics.mdx)
-- [CLI reference](docs/cli.mdx) · [Read one run over MCP](docs/mcp-integration.mdx) · [Troubleshooting](docs/troubleshooting.mdx)
-- [Examples](factory/examples/) · [Build from source](factory/README.md) · [Feedback](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+- [Primitives](docs/concepts.mdx) · [Architecture](docs/architecture.mdx) · [When to use Flowfield](docs/introduction.mdx)
+- [Configure an agent](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [GitHub and other inputs](docs/integrations.mdx)
+- [Review files](docs/review.mdx) · [Track usage](docs/metrics.mdx) · [Share a controller](docs/workspaces.mdx)
+- [Guide](docs/) · [CLI](docs/cli.mdx) · [MCP](docs/mcp-integration.mdx) · [Agent skill](factory/skills/flowfield/SKILL.md)
+- [Build and test](factory/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)

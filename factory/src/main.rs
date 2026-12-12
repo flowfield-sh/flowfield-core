@@ -55,6 +55,13 @@ struct Start {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Save stdin as a named, reusable artifact (up to 16 MiB).
+    Capture {
+        name: String,
+        /// Reject malformed JSON before creating a run.
+        #[arg(long)]
+        check_json: bool,
+    },
     /// Run one command in a new directory. No automatic local fallback.
     Run {
         #[command(flatten)]
@@ -404,6 +411,24 @@ fn replay_run(
 }
 fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     let value = match action {
+        Action::Capture { name, check_json } => {
+            use std::io::{IsTerminal, Read};
+            const LIMIT: u64 = 16 * 1024 * 1024;
+            anyhow::ensure!(
+                !std::io::stdin().is_terminal(),
+                "pipe or redirect data into capture"
+            );
+            let mut data = Vec::new();
+            std::io::stdin().take(LIMIT + 1).read_to_end(&mut data)?;
+            anyhow::ensure!(
+                !data.is_empty() && data.len() as u64 <= LIMIT,
+                "expected 1 byte to 16 MiB on stdin"
+            );
+            if check_json {
+                serde_json::from_slice::<Value>(&data).context("invalid JSON input")?;
+            }
+            return launch(home, engine::capture(home, name, &data)?, false);
+        }
         Action::Run {
             start,
             image,

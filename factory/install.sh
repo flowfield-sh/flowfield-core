@@ -82,7 +82,7 @@ install_flowfield() {
         fi
         awk -v a="$version" -v b="$previous" 'BEGIN {split(a,x,"[.]");split(b,y,"[.]");for(i=1;i<=3;i++) if(x[i]+0!=y[i]+0) exit !(x[i]+0>y[i]+0);exit 1}' || fail "refusing to downgrade $previous to $version"
     fi
-    fetch "download/flowfield-v$version/$asset" "$work/binary" 180 134217728
+    fetch "download/v$version/$asset" "$work/binary" 180 134217728
     [ "$(checksum "$work/binary")" = "$digest" ] || fail "download checksum mismatch"
     chmod 755 "$work/binary"
     [ "$("$work/binary" --version)" = "flowfield $version" ] || fail "binary version does not match the release"

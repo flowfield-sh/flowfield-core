@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "title": "Package the site",
+  "steps": [
+    {
+      "id": "build",
+      "image": "alpine:3.22",
+      "command": ["tar", "-cf", "site.tar", "index.html", "style.css", "app.js"],
+      "outputs": ["site.tar"]
+    },
+    {
+      "id": "verify",
+      "needs": ["build"],
+      "inputs": {
+        "build": ["artifacts/site.tar"]
+      },
+      "image": "alpine:3.22",
+      "command": ["tar", "-tf", ".inputs/build/artifacts/site.tar"],
+      "expect": "index.html\nstyle.css\napp.js"
+    },
+    {
+      "id": "review",
+      "needs": ["verify"],
+      "question": "Keep this archive for handoff?"
+    }
+  ]
+}

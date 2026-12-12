@@ -3,7 +3,7 @@ title: "Share one run with an agent"
 description: "Use the CLI for action. Use the optional MCP server for a narrow, read-only view."
 ---
 
-If the agent already has shell access, it can run `flowfield --json show RUN_ID`. No server is required.
+If the agent already has shell access, it can run `flowfield --json show RUN_ID`. Use the CLI for starting or changing work.
 
 For a client that only needs to examine one run, configure a stdio MCP server. Replace the paths and ID with your own values. This example uses TOML.
 
@@ -13,7 +13,7 @@ command = "/absolute/path/to/flowfield"
 args = ["--home", "/absolute/path/to/store", "mcp", "RUN_ID"]
 ```
 
-Ask the agent to call `run_status` with no arguments. Then ask it to call `read_output` with `step` set to `verify` and `file` set to `stdout` for the refund recipe.
+Ask the agent to call `run_status` with no arguments. Then ask it to call `read_output` with `step` set to `verify` and `file` set to `stdout` for the [site archive recipe](./tasks.mdx).
 
 The server returns up to 8,192 bytes of verified text per read. It can’t start, stop or answer runs. Changing the selected run requires a new server configuration. Other permissions the client already has remain in effect.
 

@@ -1,20 +1,17 @@
 ---
 title: "When to use Flowfield"
-description: "Decide which work needs a separate environment, saved results or a review."
+description: "Choose the smallest operation that will help with the next decision."
 ---
 
-If you ask your agent to explain a function, it can usually answer from the code. Even a quick test may be easier to run directly. Flowfield makes a copy of the source and writes a report for every run. That extra work pays off when you need to reproduce a result or share it.
+For a question about the code or a small edit, the agent can usually work directly. Use Flowfield when the source revision, the execution environment or the evidence matters later.
 
-## Reproduce a bug
+| Request | What the agent can do |
+| --- | --- |
+| Does this bug still happen? | [Capture the issue](./integrations.mdx), reproduce it at the reported revision and check the current branch separately. |
+| Can I see the change before we apply it? | Save the changed files and run an [independent check](./tasks.mdx) on a fresh copy. |
+| Can we test those same files on another target? | [Pin the candidate](./review.mdx) and run a different recipe in the same store. |
+| Can I close my laptop? | Put the work on an [available controller](./workspaces.mdx), then reconnect by run ID. A detached job on a sleeping laptop still has to wait. |
+| Is this failure worth another attempt? | Read the logs and inspect a [selective retry](./review.mdx) before spending another worker session. |
+| What did the last three iterations cost? | [Group the runs](./metrics.mdx) and check which workers reported usage. |
 
-A customer reports that a refund increased their balance. Ask your agent to check the reported revision before making changes. If the test already deducts the refund correctly, find out which input or setting differs.
-
-## Test a fix twice
-
-Save the proposed file as an artifact. If you later think of a second refund, [run the new check on that file](./review.mdx) without asking another worker to recreate the fix. The original result remains available for comparison.
-
-## Hand work to another person
-
-A teammate can review the report and see which files passed each check. If a decision affects the next step, put a question in the workflow. Flowfield saves the run until someone answers.
-
-Read about [shared workflows](./workspaces.mdx) or [the files a worker receives](./agents/overview.mdx).
+For a backport, check each target revision for prerequisites and existing fixes before applying a change. Run both the focused regression test and the target’s suite. A patch can apply cleanly to code that behaves differently.

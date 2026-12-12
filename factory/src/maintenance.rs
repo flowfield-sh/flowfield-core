@@ -226,6 +226,10 @@ pub fn bundle(
     } else {
         serde_json::to_vec(&("bundle-v2", id, step, &files, &removals))?
     };
+    // Equal content across runs is useful for comparison. Delivery still requires
+    // the run-specific review digest, including the producer's identity.
+    let content = serde_json::to_vec(&("bundle-content-v1", &files, &removals))?;
+    let content_hash = blake3::hash(&content).to_hex().to_string();
     let digest = blake3::hash(&reviewed).to_hex().to_string();
     if let Some(dest) = to {
         ensure!(
@@ -253,5 +257,7 @@ pub fn bundle(
             .context("bundle needs a new directory on a filesystem supporting exclusive rename")?;
         let _ = stage.keep();
     }
-    Ok(json!({"run":id,"step":step,"files":files,"removals":removals,"hash":digest,"directory":to}))
+    Ok(
+        json!({"run":id,"step":step,"files":files,"removals":removals,"hash":digest,"content_hash":content_hash,"directory":to}),
+    )
 }

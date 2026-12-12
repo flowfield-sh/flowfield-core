@@ -1,58 +1,60 @@
 ---
 title: "Connect steps"
-description: "Make one file, check it in a second environment and pause before deciding what to keep."
+description: "Build an archive, check the files inside it and pause for review."
 ---
 
-Save this as `refund.json`. It uses the Alpine image from the [first check](./getting-started.mdx).
+Suppose your agent is preparing a small static site for a teammate. The site works locally, but the last handoff was missing the stylesheet. Have the agent check the archive the teammate will actually receive.
+
+## Prepare the run
+
+Use a Git repository with `index.html`, `style.css` and `app.js` committed at the root. Start Docker with `alpine:3.22` available locally. Save this [recipe](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/site.json) as `site.json`.
 
 ```json
 {
   "version": 1,
-  "title": "Refund check",
+  "title": "Package the site",
   "steps": [
     {
-      "id": "calculate",
+      "id": "build",
       "image": "alpine:3.22",
-      "command": ["sh", "-ec", "expr 1200 - 300 > cents.txt"],
-      "outputs": ["cents.txt"]
+      "command": ["tar", "-cf", "site.tar", "index.html", "style.css", "app.js"],
+      "outputs": ["site.tar"]
     },
     {
       "id": "verify",
-      "needs": ["calculate"],
-      "inputs": {"calculate": ["artifacts/cents.txt"]},
+      "needs": ["build"],
+      "inputs": {
+        "build": ["artifacts/site.tar"]
+      },
       "image": "alpine:3.22",
-      "command": ["cat", ".inputs/calculate/artifacts/cents.txt"],
-      "expect": "900"
+      "command": ["tar", "-tf", ".inputs/build/artifacts/site.tar"],
+      "expect": "index.html\nstyle.css\napp.js"
     },
     {
       "id": "review",
       "needs": ["verify"],
-      "question": "Keep this result for the refund review?"
+      "question": "Keep this archive for handoff?"
     }
   ]
 }
 ```
 
 ```sh
-flowfield plan refund.json
-flowfield apply refund.json
+flowfield plan site.json
+flowfield apply site.json --repo .
 ```
 
-`plan` validates the recipe without starting the job. `apply` runs it. The first step writes a file. The second reads a private copy. If the output matches, the job waits and exits with code 3. Use [review and handoff](./review.mdx) to continue.
+`plan` checks the recipe and dependencies. `apply` takes a snapshot of the last commit. The build step creates the archive. The second step lists its contents and checks the exact names and order. If they match, the run pauses with exit code 3. [Review the file list and answer](./review.mdx).
 
-## Which files should a step see?
+## Pass only the files a step needs
 
-`needs` sets the order. The `inputs` map above gives the verifier just the amount. Leave out the map to copy all evidence from direct dependencies, including logs and diagnostics. Use `"inputs": {}` to wait for a step without copying anything from it. Each step still receives its own source tree.
+`needs` determines the order. `inputs` selects files from those steps. Here the verifier reads a copy of the archive under `.inputs/build/artifacts/`. Each step also gets its own source copy.
 
-The same selection applies to a [workspace overlay](./review.mdx). A missing selected file stops the consumer before launch. Selecting files doesn’t isolate a host process.
+Use `"inputs": {}` for ordering alone. Omit `inputs` to copy all direct predecessor evidence including logs and diagnostics. A missing selected file stops the consumer before launch.
 
-## Change only what you need
+## Adapt the recipe
 
-- **Add a repository.** Pass `--repo .` from a trusted Git root. The default is HEAD. Use `--at working` for tracked edits. Untracked files stay out. Resolve merge conflicts first. Pause edits while capturing. Git archives honor export attributes. Symlinks and submodules are unsupported.
-- **Run independent checks.** Steps without dependencies can overlap. Set `parallel` from 1 to 16 on the recipe. Give steps the same `resource` name to serialize access within a store. Set `resource_timeout_s` to limit how long a step can wait for it.
-- **Check a backport.** Use a separate run per revision. Check whether the feature is already present and whether its prerequisites exist. Reuse a saved patch only on applicable revisions. Test the specific behavior alongside the existing suite. [Group related runs](./metrics.mdx) for review.
-- **Test a rename.** Declare the new file in `outputs` and the old path in `removals`. A [workspace overlay](./review.mdx) can then test the change on a fresh copy.
-- **Retain failures.** Add `"diagnostics": ["failure.png"]` to a command or worker. Missing diagnostics are optional. Missing declared outputs fail the step.
-- **Skip unnecessary inference.** The [conditional repair example](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/repair.json) uses `unless` to skip a worker when the original answer is correct. Read the recipe before applying it. It can start a paid Codex session.
-
-A failed step blocks its dependents. Independent checks can still finish.
+- To keep existing source files unchanged, use `{"id":"site","capture":true,"outputs":["index.html","style.css","app.js"]}` as a step. A later run can [pin](./review.mdx) those files.
+- To test tracked edits, add `--at working`. Stage new paths in Git first. Commit snapshots honor export attributes. Symlinks, submodules and unresolved conflicts need attention before a run.
+- To retain a screenshot on failure, add `"diagnostics":["failure.png"]` to an executable step. Missing diagnostics are optional. Missing required outputs fail the step.
+- To run independent checks together, set `parallel` on the recipe from 1 to 16. A failed step blocks its dependents. Independent steps can still finish.

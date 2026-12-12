@@ -3,11 +3,23 @@ title: "Installation and updates"
 description: "Install Flowfield on macOS or Linux, check for updates and manage the executable separately from your data."
 ---
 
+## Build from source
+
+For 0.14.0, use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
+
+```sh
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
+
+```sh
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
+
 ## Standalone installation
 
-Look for `install.sh` in the [latest release](https://github.com/flowfield-sh/flowfield-core/releases/latest). If it’s absent, [build from source](#build-from-source).
+For [releases](https://github.com/flowfield-sh/flowfield-core/releases/latest) that include `install.sh`, use the shell installer.
 
-The shell installer selects an Apple Silicon, Intel Mac, Linux ARM64 or Linux x86-64 binary. It checks the download against the release’s SHA-256 digest before installing into `$HOME/.local/bin`. You need a shell, curl and either `shasum` or `sha256sum`. Git and tar are needed for repository snapshots. Install Docker or sign in to a coding tool only when your workflow needs it.
+The shell installer selects an Apple Silicon, Intel Mac, Linux ARM64 or Linux x86-64 binary. It checks the download against the release’s SHA-256 digest before installing into `$HOME/.local/bin`. Use Git and tar for repository snapshots.
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
@@ -27,7 +39,7 @@ curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/downlo
 "$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-The Rust executable keeps its own run store. It does not migrate workspaces from the Python app. See [storage and shared machines](./workspaces.mdx).
+Flowfield 0.14.0 uses a separate run store. Existing 0.13.0 workspaces stay in place. See [storage and shared machines](./workspaces.mdx).
 
 ## Updates
 
@@ -46,18 +58,6 @@ Copy `install.sh`, `flowfield-manifest-v1.txt` and the binary for your platform 
 
 ```sh
 FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
-```
-
-## Build from source
-
-Use Rust 1.90 or later and Git. Choose HTTPS or SSH. Both commands follow the development branch. Use `--rev COMMIT` in place of the branch option for a specific build.
-
-```sh
-cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
-```
-
-```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
 ```
 
 ## Uninstall
