@@ -1,6 +1,8 @@
 # Flowfield
 
-Flowfield is a modular software factory your coding agent assembles as it works. The agent can run tests on a separate copy of your project, split work across other agents and bring back the files it tested. You choose where the work runs.
+Flowfield is a modular software factory for coding agents. It helps the agent you already use turn a request into a tested change you can review.
+
+Your agent assembles the workflow. It can run a single check on a copy of your code or split implementation, testing and review across several agents. You choose where the work runs and when it needs your approval.
 
 When a reviewer asks for one more test, the agent can run it against the exact files you reviewed, even after the branch moves. A new session can pick up the result by ID.
 
