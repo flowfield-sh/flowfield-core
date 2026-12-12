@@ -18,6 +18,8 @@ pub enum Role {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Catalog,
+    Capabilities,
+    Queue,
     List,
     Events {
         id: String,
@@ -45,6 +47,12 @@ pub enum Request {
         workflow: String,
         #[arg(long)]
         key: String,
+        #[arg(long)]
+        #[serde(skip)]
+        event: Option<std::path::PathBuf>,
+        #[arg(skip)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<Value>,
     },
     Stop {
         id: String,
@@ -53,6 +61,8 @@ pub enum Request {
 fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
     name(actor)?;
     let action = match q {
+        Request::Capabilities => Action::Capabilities,
+        Request::Queue => Action::Queue,
         Request::Catalog => return catalog::list(home),
         Request::List => Action::List,
         Request::Events { id } => Action::Events { id },
@@ -71,6 +81,7 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
             ..
         } => {
             let r = crate::store::load(home, &id)?;
+            crate::project::current(home, &r)?;
             ensure!(
                 r.state == crate::model::State::Passed && file.starts_with("artifacts/"),
                 "choose a passed run and declared file"
@@ -84,9 +95,14 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
             );
             return Ok(json!(std::fs::read(p)?));
         }
-        Request::Dispatch { workflow, key } => {
+        Request::Dispatch {
+            workflow,
+            key,
+            payload,
+            ..
+        } => {
             ensure!(role == Role::Operator, "operator permission required");
-            return catalog::dispatch(home, &workflow, actor, &key);
+            return catalog::dispatch(home, &workflow, actor, &key, payload);
         }
         Request::Stop { id } => {
             ensure!(role == Role::Operator, "operator permission required");
@@ -114,7 +130,7 @@ pub fn serve(home: &Path, role: Role, actor: &str) -> Result<()> {
     println!("{response}");
     Ok(())
 }
-pub fn remote(host: &str, config: Option<&Path>, request: Request) -> Result<Value> {
+pub fn remote(host: &str, config: Option<&Path>, mut request: Request) -> Result<Value> {
     ensure!(
         !host.is_empty()
             && !host.starts_with('-')
@@ -123,6 +139,16 @@ pub fn remote(host: &str, config: Option<&Path>, request: Request) -> Result<Val
                 .all(|c| c.is_ascii_alphanumeric() || b".-_@:".contains(&c)),
         "use a host name or SSH config alias"
     );
+    if let Request::Dispatch {
+        event: Some(path),
+        payload,
+        ..
+    } = &mut request
+    {
+        *payload = crate::intake::read(Some(path))?;
+    }
+    let message = serde_json::to_vec(&request)?;
+    ensure!(message.len() <= 65_536, "oversized request");
     let mut client = Command::new("ssh");
     if let Some(config) = config {
         client.arg("-F").arg(config);
@@ -135,6 +161,8 @@ pub fn remote(host: &str, config: Option<&Path>, request: Request) -> Result<Val
             "-oForwardX11=no",
             "-oClearAllForwardings=yes",
             "-oConnectTimeout=10",
+            "-oServerAliveInterval=15",
+            "-oServerAliveCountMax=2",
             "--",
             host,
             "flowfield gateway",
@@ -142,10 +170,7 @@ pub fn remote(host: &str, config: Option<&Path>, request: Request) -> Result<Val
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    ssh.stdin
-        .take()
-        .unwrap()
-        .write_all(&serde_json::to_vec(&request)?)?;
+    ssh.stdin.take().unwrap().write_all(&message)?;
     let mut out = vec![];
     ssh.stdout
         .take()

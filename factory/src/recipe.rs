@@ -1,0 +1,95 @@
+//! Resolve shared settings once, before validation. Replays use the expanded plan.
+use crate::{model::*, store::*};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Settings {
+    environments: BTreeMap<String, Environment>,
+    guidance: Vec<PathBuf>,
+    references: Vec<PathBuf>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Environment {
+    image: String,
+    timeout_s: Option<u64>,
+    resource: Option<String>,
+    requires: Option<crate::runner::Requirements>,
+}
+
+pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
+    let mut doc: Value = read(path)?;
+    let shared: Settings = match settings {
+        Some(path) => read(path)?,
+        None => Settings::default(),
+    };
+    for (key, env) in &shared.environments {
+        name(key)?;
+        ensure!(
+            !env.image.is_empty()
+                && !env.image.starts_with('-')
+                && !env.image.contains(char::is_whitespace),
+            "invalid image in environment {key}"
+        );
+        if let Some(t) = env.timeout_s {
+            ensure!((1..=86400).contains(&t), "invalid environment timeout");
+        }
+        if let Some(r) = &env.resource {
+            name(r)?
+        }
+    }
+    let steps = doc
+        .get_mut("steps")
+        .and_then(Value::as_array_mut)
+        .context("expected recipe steps")?;
+    for step in steps {
+        let obj = step.as_object_mut().context("expected a step object")?;
+        if let Some(k) = obj.remove("environment") {
+            let key = k.as_str().context("expected environment name")?;
+            let env = shared
+                .environments
+                .get(key)
+                .with_context(|| format!("unknown environment {key}. Check --settings"))?;
+            ensure!(
+                obj.contains_key("command") && !obj.contains_key("image"),
+                "environment needs a command without a separate image"
+            );
+            obj.insert("image".into(), json!(env.image));
+            if let Some(requirements) = &env.requires {
+                ensure!(
+                    !obj.contains_key("requires"),
+                    "environment already defines runner requirements"
+                );
+                obj.insert("requires".into(), json!(requirements));
+            }
+            if let Some(t) = env.timeout_s {
+                obj.entry("timeout_s").or_insert(json!(t));
+            }
+            if let Some(r) = &env.resource {
+                ensure!(
+                    !obj.contains_key("resource"),
+                    "environment already defines a resource"
+                );
+                obj.insert("resource".into(), json!(r));
+            }
+        }
+    }
+    let mut plan: Plan = serde_json::from_value(doc)?;
+    for worker in plan.steps.iter_mut().filter_map(|s| s.agent.as_mut()) {
+        worker
+            .guidance
+            .splice(0..0, shared.guidance.iter().cloned());
+        worker
+            .references
+            .splice(0..0, shared.references.iter().cloned());
+    }
+    plan.check(true)?;
+    Ok(plan)
+}

@@ -12,6 +12,8 @@ struct Workflow {
     name: String,
     origin: String,
     definition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    event: Option<crate::intake::Schema>,
     paused: bool,
     interval_s: Option<u64>,
     next_ms: u64,
@@ -69,7 +71,14 @@ pub fn register(
         r.state == State::Passed,
         "only passed runs can become workflows"
     );
+    crate::project::current(home, &r)?;
+    let event = crate::intake::schema(&r.plan).cloned();
+    ensure!(
+        event.is_none() || interval.is_none(),
+        "event workflows need an explicit dispatch"
+    );
     let w = Workflow {
+        event,
         name: k.into(),
         origin: id.into(),
         definition: digest(&r)?,
@@ -117,14 +126,24 @@ fn retain_receipt(path: &Path, id: &str) -> Result<()> {
     }
     Ok(())
 }
-fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<(Run, bool)>> {
+fn claim(
+    home: &Path,
+    k: &str,
+    actor: &str,
+    key: Option<&str>,
+    event: Option<Value>,
+) -> Result<Option<(Run, bool)>> {
     let _l = locked(home, k)?;
     let path = record(home, k)?;
     let mut w: Workflow = read(&path)?;
     ensure!(w.name == k, "workflow name must match case");
     let request = if let Some(key) = key {
         name(key)?;
-        format!("manual/{actor}/{key}")
+        if w.event.is_some() {
+            format!("event/{key}")
+        } else {
+            format!("manual/{actor}/{key}")
+        }
     } else {
         if w.paused || w.remaining == 0 || w.next_ms > now() {
             return Ok(None);
@@ -144,9 +163,10 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
         let run = load(home, prior)?;
         ensure!(
             run.parent.as_ref() == Some(&w.origin)
-                && run.actor == actor
+                && (w.event.is_some() || run.actor == actor)
+                && run.input.as_ref().map(|v| &v.data) == event.as_ref()
                 && digest(&run)? == w.definition,
-            "dispatch belongs to a different workflow or actor"
+            "dispatch belongs to a different workflow, actor or event"
         );
         retain_receipt(&receipt, prior)?;
         return Ok(Some((run, false)));
@@ -156,9 +176,10 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
         let run = load(home, &prior)?;
         ensure!(
             run.parent.as_ref() == Some(&w.origin)
-                && run.actor == actor
+                && (w.event.is_some() || run.actor == actor)
+                && run.input.as_ref().map(|v| &v.data) == event.as_ref()
                 && digest(&run)? == w.definition,
-            "receipt belongs to a different workflow or actor"
+            "receipt belongs to a different workflow, actor or event"
         );
         return Ok(Some((run, false)));
     }
@@ -191,11 +212,11 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
     let mut r = engine::create(
         home,
         src.plan.clone(),
-        None,
-        "HEAD",
+        engine::Source::Frozen(&src),
         true,
         src.plan.steps.len(),
-        Some(&src),
+        event,
+        src.budget.as_deref(),
     )?;
     r.actor = actor.to_owned();
     if let Some(event) = r.events.first_mut() {
@@ -224,6 +245,11 @@ pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Aud
         source.state == State::Passed && digest(&source)? == w.definition,
         "workflow definition mismatch"
     );
+    ensure!(
+        serde_json::to_value(&w.event)?
+            == serde_json::to_value(crate::intake::schema(&source.plan))?,
+        "event schema mismatch"
+    );
     let mut all = w.previous;
     if let Some(request) = w.last_request {
         let prior = w.last.context("missing last run")?;
@@ -242,7 +268,10 @@ pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Aud
             );
             let r = load(home, &id)?;
             ensure!(
-                r.parent.as_ref() == Some(&w.origin) && digest(&r)? == w.definition,
+                r.parent.as_ref() == Some(&w.origin)
+                    && digest(&r)? == w.definition
+                    && r.budget == source.budget
+                    && r.policy == source.policy,
                 "wrong dispatch target"
             );
             let p = home.join("requests").join(&request);
@@ -275,8 +304,14 @@ pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Aud
     Ok(())
 }
 
-pub fn dispatch(home: &Path, k: &str, actor: &str, key: &str) -> Result<Value> {
-    let (r, start) = claim(home, k, actor, Some(key))?.context("nothing to run")?;
+pub fn dispatch(
+    home: &Path,
+    k: &str,
+    actor: &str,
+    key: &str,
+    event: Option<Value>,
+) -> Result<Value> {
+    let (r, start) = claim(home, k, actor, Some(key), event)?.context("nothing to run")?;
     if start {
         engine::spawn(home, &r)?;
     }
@@ -286,7 +321,7 @@ pub fn tick(home: &Path) -> Result<Value> {
     let mut submitted = vec![];
     for w in list(home)?.as_array().context("catalog")? {
         let k = w["name"].as_str().context("workflow")?;
-        match claim(home, k, "timer", None) {
+        match claim(home, k, "timer", None, None) {
             Ok(Some((r, true))) => {
                 engine::spawn(home, &r)?;
                 submitted.push(json!({"name":k,"id":r.id}));

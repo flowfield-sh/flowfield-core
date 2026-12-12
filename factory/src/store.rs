@@ -280,6 +280,7 @@ pub fn load(home: &Path, key: &str) -> Result<Run> {
         "invalid source hash"
     );
     ensure!(r.id == key, "run ID mismatch");
+    crate::intake::verify(&r.plan, r.input.as_ref())?;
     Ok(r)
 }
 pub fn runs(home: &Path) -> Result<Vec<Run>> {

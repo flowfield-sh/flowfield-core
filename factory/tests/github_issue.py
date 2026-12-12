@@ -34,6 +34,8 @@ with TemporaryDirectory() as tmp:
     intake(ok=False, url="https://github.com/example/project/pull/42")
     intake("--require-label", "ready", state="CLOSED", ok=False)
     intake("--require-label", "other", ok=False)
+    event_data = intake("--event", "--require-label", "ready")
+    assert event_data["number"] == 42 and "privateField" not in event_data
     assert not (root / "store").exists()
     pin = intake("--require-label", "ready")
     snapshot = subprocess.check_output([binary, "logs", pin["saved"]["run"], "capture",

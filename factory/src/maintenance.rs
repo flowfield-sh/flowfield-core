@@ -20,6 +20,7 @@ pub fn export(
         r.state == State::Passed,
         "only passed runs can deliver files"
     );
+    crate::project::current(home, &r)?;
     ensure!(key.starts_with("artifacts/"), "choose a declared artifact");
     let src = artifact_path(&directory(home, &r), &r, step, key)?;
     ensure!(
@@ -121,6 +122,12 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
         confirmed,
         "first verify all workers and ff-{id}-* containers have exited, then pass --confirm-clean"
     );
+    for step in &r.plan.steps {
+        ensure!(
+            !crate::runner::worker_live(&dir, &step.id)?,
+            "worker process still active. Wait before recovery"
+        );
+    }
     for step in &r.plan.steps {
         if let Some(resource) = &step.resource {
             name(resource)?;
@@ -232,6 +239,7 @@ pub fn bundle(
     let content_hash = blake3::hash(&content).to_hex().to_string();
     let digest = blake3::hash(&reviewed).to_hex().to_string();
     if let Some(dest) = to {
+        crate::project::current(home, &run)?;
         ensure!(
             !files.is_empty(),
             "a removal-only change has no files to copy"

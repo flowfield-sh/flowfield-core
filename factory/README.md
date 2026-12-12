@@ -15,6 +15,7 @@ target/release/flowfield plan examples/site.json
 ## Examples
 
 - [Package a static site](examples/site.json) and check the archive in a separate container.
+- [Prepare an issue review](examples/issue-review.json) from a typed event. See the [trigger guide](../docs/automation.mdx).
 - [Capture a GitHub issue](examples/github-issue.py) with the caller’s GitHub CLI and reuse the saved step.
 - [Check a conditional repair](examples/repair.json) with an installed Codex worker. See the fixture setup below before running it.
 

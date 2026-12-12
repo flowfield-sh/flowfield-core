@@ -21,6 +21,7 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
     let dir = home.join("runs").join(id);
     audit.runs += 1;
     run.plan.check(true)?;
+    crate::project::verify_budget(home, &run)?;
     if run.state == State::Passed
         && run.plan.steps.iter().any(|step| {
             run.results
@@ -58,6 +59,15 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
                 .collect::<Vec<_>>();
             if let Some(pin) = &definition.saved {
                 expected.extend(pin.hashes.keys().cloned());
+            } else if definition.event.is_some() {
+                let key = crate::intake::KEY;
+                ensure!(
+                    outcome
+                        .files
+                        .get(key)
+                        .is_some_and(|a| Some(&a.hash) == run.input.as_ref().map(|e| &e.hash)),
+                    "event output mismatch"
+                );
             } else if !outcome.reused && !definition.capture {
                 expected.push("stdout".to_owned());
             }
@@ -183,6 +193,21 @@ pub fn store(home: &Path, repair: bool) -> Result<(Value, bool)> {
                 audit
                     .issues
                     .push(format!("{}: {e}", path.strip_prefix(home)?.display()));
+            }
+        }
+    }
+    let deliveries = home.join("deliveries");
+    if deliveries.try_exists()? {
+        ensure!(
+            deliveries.symlink_metadata()?.is_dir(),
+            "invalid deliveries directory"
+        );
+        for entry in fs::read_dir(deliveries)? {
+            let path = entry?.path();
+            if let Err(e) = crate::transfer::verify_receipt(home, &path) {
+                audit
+                    .issues
+                    .push(format!("delivery {:?}: {e}", path.file_name()));
             }
         }
     }

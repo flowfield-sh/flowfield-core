@@ -102,6 +102,10 @@ pub struct Step {
     /// Retain declared files directly from the source snapshot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub capture: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<crate::intake::Schema>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires: Option<crate::runner::Requirements>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +129,9 @@ fn input_selection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Inpu
 
 impl Step {
     fn provides(&self, key: &str) -> bool {
+        if self.event.is_some() {
+            return key == crate::intake::KEY;
+        }
         if let Some(saved) = &self.saved {
             return saved.hashes.contains_key(key);
         }
@@ -202,6 +209,10 @@ impl Plan {
             (1..=128).contains(&self.steps.len()) && (1..=16).contains(&self.parallel),
             "expected 1–128 steps and 1–16 parallel slots"
         );
+        ensure!(
+            self.steps.iter().filter(|s| s.event.is_some()).count() <= 1,
+            "expected at most one event step"
+        );
         let mut keys = std::collections::HashSet::new();
         for s in &self.steps {
             name(&s.id)?;
@@ -219,16 +230,32 @@ impl Plan {
             ensure!(
                 s.agent.is_some() as u8
                     + s.capture as u8
+                    + s.event.is_some() as u8
                     + s.saved.is_some() as u8
                     + s.question.is_some() as u8
                     + (!s.command.is_empty()) as u8
                     == 1,
-                "{} needs exactly one of command, agent, capture, saved or question",
+                "{} needs exactly one of command, agent, event, capture, saved or question",
                 s.id
             );
+            if let Some(req) = &s.requires {
+                req.check(s)?;
+            }
+            if let Some(fields) = &s.event {
+                crate::intake::check(fields)?;
+                ensure!(
+                    s.outputs.is_empty()
+                        && s.needs.is_empty()
+                        && s.inputs.is_none()
+                        && s.image.is_none()
+                        && s.expect.is_none()
+                        && s.resource.is_none(),
+                    "event step only accepts a field schema"
+                );
+            }
             if s.capture {
                 ensure!(
-                    !s.outputs.is_empty()
+                    (!s.outputs.is_empty() || !s.removals.is_empty())
                         && s.needs.is_empty()
                         && s.inputs.is_none()
                         && s.image.is_none()
@@ -316,6 +343,7 @@ impl Plan {
             );
             ensure!(
                 s.removals.is_empty()
+                    || s.capture
                     || (s.unless.is_none() && (!s.command.is_empty() || s.agent.is_some())),
                 "removals require an unconditional command or worker"
             );
@@ -470,6 +498,12 @@ pub struct Run {
     pub snapshot: String,
     pub plan: Plan,
     pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<crate::intake::Input>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<String>,
     pub results: BTreeMap<String, Outcome>,
     #[serde(default)]
     pub events: Vec<Event>,

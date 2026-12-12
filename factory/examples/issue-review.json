@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "Prepare issue review",
+  "steps": [
+    {
+      "id": "ticket",
+      "event": {
+        "url": "string",
+        "number": "integer",
+        "title": "string",
+        "body": "string",
+        "labels": "strings",
+        "state": "string",
+        "updatedAt": "string"
+      }
+    },
+    {
+      "id": "review",
+      "needs": [
+        "ticket"
+      ],
+      "image": "python:3.13-alpine",
+      "command": [
+        "python3",
+        "-c",
+        "import json, pathlib\nticket = json.loads(pathlib.Path('.inputs/ticket/artifacts/event.json').read_text())\nassert ticket['number'] > 0 and ticket['updatedAt']\nsummary = {key: ticket[key] for key in ('url', 'title', 'updatedAt', 'labels')}\npathlib.Path('review.json').write_text(json.dumps(summary, indent=2))\nprint('Review prepared')"
+      ],
+      "outputs": [
+        "review.json"
+      ],
+      "expect": "Review prepared"
+    }
+  ]
+}

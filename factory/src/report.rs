@@ -327,7 +327,9 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         } else {
             ""
         };
-        let env = if step.saved.is_some() {
+        let env = if step.event.is_some() {
+            "Event".into()
+        } else if step.saved.is_some() {
             "Prior run".into()
         } else if step.capture || out.reused {
             "Snapshot".into()
@@ -372,7 +374,9 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         if let Some(exit) = out.exit {
             write!(html, "<p>Exit {exit}</p>")?;
         }
-        let command = if step.capture {
+        let command = if step.event.is_some() {
+            "event.json".to_owned()
+        } else if step.capture {
             format!("Capture {:?}", step.outputs)
         } else if let Some(saved) = &step.saved {
             format!(

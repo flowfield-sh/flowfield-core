@@ -17,18 +17,41 @@ use std::{
     },
     time::Duration,
 };
+pub enum Source<'a> {
+    Git(Option<&'a Path>, &'a str),
+    Frozen(&'a Run),
+}
 pub fn create(
     home: &Path,
     plan: Plan,
-    repo: Option<&Path>,
-    at: &str,
+    source: Source<'_>,
     local: bool,
     agents: usize,
-    parent: Option<&Run>,
+    event: Option<serde_json::Value>,
+    budget: Option<&str>,
 ) -> Result<Run> {
-    stage(home, plan, local, agents, parent, |dir| {
-        snapshot(dir, repo, at)
-    })
+    let parent = match source {
+        Source::Frozen(r) => Some(r),
+        _ => None,
+    };
+    let input = crate::intake::bind(&plan, event)?;
+    stage(
+        home,
+        plan,
+        local,
+        agents,
+        Setup {
+            parent,
+            input,
+            budget,
+        },
+        |dir| {
+            let Source::Git(repo, at) = source else {
+                unreachable!()
+            };
+            snapshot(dir, repo, at)
+        },
+    )
 }
 
 pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
@@ -52,7 +75,7 @@ pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
             ..Step::default()
         }],
     };
-    stage(home, plan, false, 0, None, |dir| {
+    stage(home, plan, false, 0, Setup::default(), |dir| {
         let source = dir.join("source");
         fs::create_dir(&source)?;
         fs::write(source.join(&name), data)?;
@@ -60,15 +83,76 @@ pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
     })
 }
 
+pub fn import(
+    home: &Path,
+    origin: String,
+    files: std::collections::BTreeMap<String, Vec<u8>>,
+    removals: std::collections::BTreeMap<String, String>,
+) -> Result<Run> {
+    let plan = Plan {
+        version: 1,
+        title: "Import reviewed files".into(),
+        parallel: 1,
+        steps: vec![Step {
+            id: "import".into(),
+            capture: true,
+            timeout_s: 300,
+            outputs: files.keys().map(PathBuf::from).collect(),
+            removals: removals.keys().map(PathBuf::from).collect(),
+            ..Step::default()
+        }],
+    };
+    // Validate all names and detect collisions before writing any package files.
+    plan.check(false)?;
+    stage(home, plan, false, 0, Setup::default(), |dir| {
+        let source = dir.join("source");
+        fs::create_dir(&source)?;
+        let write = |group: &str, key: &str, bytes: &[u8]| -> Result<()> {
+            let dest = source.join(group).join(key);
+            fs::create_dir_all(dest.parent().context("missing package directory")?)?;
+            crate::maintenance::write_new(&dest, blake3::hash(bytes).to_hex().as_str(), bytes)?;
+            Ok(())
+        };
+        for (key, data) in files {
+            write("artifacts", &key, &data)?;
+        }
+        for (key, hash) in removals {
+            write("removals", &key, hash.as_bytes())?;
+        }
+        Ok((origin, tree(&source)?))
+    })
+}
+
+#[derive(Default)]
+struct Setup<'a> {
+    parent: Option<&'a Run>,
+    input: Option<crate::intake::Input>,
+    budget: Option<&'a str>,
+}
+
 fn stage(
     home: &Path,
     mut plan: Plan,
     local: bool,
     agents: usize,
-    parent: Option<&Run>,
+    setup: Setup<'_>,
     prepare: impl FnOnce(&Path) -> Result<(String, String)>,
 ) -> Result<Run> {
+    let Setup {
+        parent,
+        input,
+        budget,
+    } = setup;
+    // Keep the original binding even if the policy changes while we copy a snapshot.
+    let policy = if let Some(prev) = parent {
+        crate::project::current(home, prev)?;
+        crate::project::verify_budget(home, prev)?;
+        prev.policy.clone()
+    } else {
+        crate::project::fingerprint(home)?
+    };
     plan.check(local)?;
+    crate::runner::preflight(&plan)?;
     ensure!(
         plan.steps.iter().filter(|s| s.agent.is_some()).count() <= agents,
         "agent allowance exceeded. Set --agents N for authorized native sessions"
@@ -89,6 +173,14 @@ fn stage(
     } else {
         prepare(tmp.path())?
     };
+    ensure!(
+        source.starts_with("package ")
+            || plan
+                .steps
+                .iter()
+                .all(|s| !s.capture || s.removals.is_empty()),
+        "only package captures can carry removals"
+    );
     for agent in plan.steps.iter().filter_map(|s| s.agent.as_ref()) {
         agent.verify_context(&tmp.path().join("source"), None)?;
     }
@@ -102,10 +194,16 @@ fn stage(
         snapshot: digest,
         plan,
         parent: parent.map(|p| p.id.clone()),
+        input,
+        policy,
+        budget: budget.map(str::to_owned),
         results: Default::default(),
         events: vec![],
     };
     checkpoint(&tmp.path().join("run.json"), &mut r)?;
+    if let Some(key) = budget {
+        crate::project::reserve(home, key, &r.id, "run")?;
+    }
     fs::rename(tmp.path(), home.join("runs").join(&r.id))?;
     Ok(r)
 }
@@ -189,8 +287,44 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     let _guard = lock(&dir.join("owner"))?.context("another supervisor owns the run")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Queued, "run is not queued");
+    ensure!(
+        !r.results.values().any(|o| o.state == State::Running),
+        "queued run has unresolved work"
+    );
     r.plan.check(true)?;
+    for step in &r.plan.steps {
+        ensure!(
+            !crate::runner::worker_live(&dir, &step.id)?,
+            "worker process still active. Inspect the queue"
+        );
+    }
+    crate::project::verify_budget(home, &r)?;
+    crate::runner::preflight(&r.plan)?;
     verify_checkpoint(&dir, &r)?;
+    if let Err(error) = crate::project::current(home, &r) {
+        // A rejection must remain possible after policy drift, but must never
+        // resume independent work under the stale policy.
+        if !r.results.values().any(|o| o.state == State::Declined) {
+            return Err(error);
+        }
+        for s in &r.plan.steps {
+            let o = r
+                .results
+                .entry(s.id.clone())
+                .or_insert_with(|| Outcome::new(State::Skipped));
+            if o.state == State::Queued {
+                o.state = State::Skipped;
+            }
+            if o.state == State::Skipped {
+                o.note = "Project policy changed".into();
+            }
+        }
+        r.ended_ms = Some(now());
+        r.state = State::Declined;
+        checkpoint(&dir.join("run.json"), &mut r)?;
+        report::render(&dir, &r)?;
+        return Ok(r);
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     for sig in [libc::SIGINT, libc::SIGTERM] {
         signal_hook::flag::register(sig, cancel.clone())?;
@@ -369,6 +503,9 @@ pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) ->
     let _guard = lock(&dir.join("owner"))?.context("run still being updated")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Waiting, "no pending question");
+    if !reject {
+        crate::project::current(home, &r)?;
+    }
     ensure!(!dir.join("stop").exists(), "stop requested");
     verify_checkpoint(&dir, &r)?;
     let o = r.results.get_mut(step).context("unknown question")?;

@@ -7,26 +7,28 @@ A single account owns a private store on local disk. The same executable runs on
 Run this on the controller. Use a dedicated account and an absolute path for the home. Only register work that you authorize future operators to execute on this account. Registration includes any native sessions, charges and permissions in the originating recipe.
 
 ```sh
-export FLOWFIELD_FACTORY_HOME=/srv/factory/data
+export FLOWFIELD_FACTORY_HOME=/srv/factory/data/projects/web
 flowfield apply examples/compare.json
 flowfield register comparison RUN_ID
 flowfield dispatch comparison --key check-001
 flowfield catalog
 ```
 
-Names are unique within a store. The registration binds the resolved plan and source digest of a passed run. Each dispatch creates a fresh copy of that frozen source. A branch moving upstream does not change it. Keep the original run and any referenced evidence. Register a new name to adopt new code. A workflow accepts one unfinished dispatch at a time. Retrying with the same workflow, actor and request key returns the original run. Choose a new key only for deliberately new work. If the connection drops, read the catalog and retry the original key. Since 0.3.5 the controller retains the request digest and run ID for earlier reservations as it advances. Repeating a retained key can restore a missing receipt. An upgrade cannot infer keys already forgotten by an older controller. Back up the entire store. If a dispatch remains queued after an outage, inspect the owner and side effects before recovery. Repeating a key never relaunches that reservation.
+Names are unique within a store. The registration binds the resolved plan and source digest of a passed run. Each dispatch creates a fresh copy of that frozen source. A branch moving upstream does not change it. Keep the original run and any referenced evidence. Register a new name to adopt new code. A workflow accepts one unfinished dispatch at a time. Retrying with the same workflow, actor and request key returns the original run. Choose a new key only for deliberately new work. If the connection drops, read the catalog and retry the original key. The controller retains the request digest and run ID for earlier reservations as it advances. Repeating a retained key can restore a missing receipt. An upgrade cannot infer keys already forgotten by an older controller. Back up the entire store. If a dispatch remains queued after an outage, inspect the owner and side effects before recovery. Repeating a key never relaunches that reservation.
 
 Use `register daily RUN_ID --every 86400 --count 7` for seven scheduled dispatches, with the first due immediately. Invoke `flowfield tick` from an existing timer under this same account and home. Each tick claims at most one due run per workflow. Missed intervals coalesce. A busy or waiting workflow cannot overlap itself. After an unsuccessful result, inspect it and dispatch manually to pass before the timer continues. Use `pause daily` and `resume daily` to control future starts. There is no timer service inside the binary. Manual operator requests are separate from the scheduled count.
+
+For fresh typed events, register a passed recipe with an event step. Use `dispatch NAME --key KEY --event FILE`. Event keys are shared across actors. A changed payload needs a new key. The [automation guide](../../docs/automation.mdx) covers limits and receipts.
 
 ## SSH
 
 Install the same build on both machines. Configure host key verification and an existing SSH config alias. The server administrator binds a unique principal and role to each key. For a dedicated Unix account, an example line in its authorized keys file is
 
 ```text
-restrict,command="/opt/flowfield --home /srv/factory/data gateway --actor sam --role viewer" ssh-ed25519 PUBLIC_KEY
+restrict,command="/opt/flowfield --home /srv/factory/data --project web gateway --actor sam --role operator" ssh-ed25519 PUBLIC_KEY
 ```
 
-Use a real public key and the correct absolute paths. Keep forwarding, a terminal and general shell access disabled. The forced command must ignore the client-supplied command. The controller needs an appropriate non-interactive PATH for installed tools. Avoid putting writable project directories on it. Bind a second key to a distinct principal with role `operator` only if that person may run all registered workflows and stop any run in this store.
+Use a real public key and the correct absolute paths. Keep forwarding, a terminal and general shell access disabled. The forced command must ignore the client-supplied command. The controller needs an appropriate non-interactive PATH for installed tools. Avoid putting writable project directories on it. Give each trusted teammate a distinct actor name. An operator can run all registered workflows and stop any run in this store. Use `--role viewer` for inspection only.
 
 ```sh
 flowfield remote team catalog

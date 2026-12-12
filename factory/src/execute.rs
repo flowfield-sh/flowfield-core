@@ -54,8 +54,11 @@ fn command(step: &Step, work: &Path, container: &str) -> Result<Command> {
         let mut c = Command::new("docker");
         let path = work.to_str().context("non-UTF8 Docker path")?;
         ensure!(!path.contains(','), "unsupported comma in Docker mount");
+        c.arg("run");
+        if step.requires.as_ref().is_some_and(|r| r.gpu) {
+            c.args(["--gpus", "all"]);
+        }
         c.args([
-            "run",
             "--rm",
             "--init",
             "--pull=never",
@@ -222,6 +225,39 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     fs::create_dir_all(&d)?;
     let files = d.join("files");
     fs::create_dir(&files)?;
+    if s.event.is_some() {
+        let event = run.input.as_ref().context("missing event")?;
+        let dest = files.join(crate::intake::KEY);
+        fs::create_dir(files.join("artifacts"))?;
+        fs::write(&dest, serde_json::to_vec(&event.data)?)?;
+        let receipt = hash(&dest)?;
+        ensure!(receipt.hash == event.hash, "event content changed");
+        out.files.insert(crate::intake::KEY.into(), receipt);
+        out.note = "Received event.json".into();
+        out.state = State::Passed;
+        return Ok(());
+    }
+    if s.capture && run.source.starts_with("package ") {
+        let source = dir.join("source");
+        for group in ["artifacts", "removals"] {
+            let paths = if group == "artifacts" {
+                &s.outputs
+            } else {
+                &s.removals
+            };
+            for rel in paths {
+                let key = format!("{group}/{}", rel.display());
+                let from = file(&source, Path::new(&key))?;
+                let to = files.join(&key);
+                fs::create_dir_all(to.parent().context("package output")?)?;
+                fs::copy(from, &to)?;
+                out.files.insert(key, hash(&to)?);
+            }
+        }
+        out.state = State::Passed;
+        out.note = "Imported verified file set".into();
+        return Ok(());
+    }
     if s.capture {
         collect(&files, &dir.join("source"), s, out)?;
         out.note = match s.outputs.as_slice() {
@@ -316,6 +352,7 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         return Ok(());
     }
     let mut child = ChildGuard(cmd.spawn().with_context(|| format!("launch {}", s.id))?);
+    let _lease = crate::runner::WorkerLease::start(&d, child.0.id())?;
     out.worker_started = s.agent.as_ref().map(|_| true);
     let start = Instant::now();
     let status = loop {

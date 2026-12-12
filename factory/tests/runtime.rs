@@ -6,6 +6,8 @@ mod context;
 mod continuity;
 #[path = "runtime/recovery.rs"]
 mod recovery;
+#[path = "runtime/shared.rs"]
+mod shared;
 #[path = "runtime/workflows.rs"]
 mod workflows;
 use serde_json::{Value, json};
@@ -691,6 +693,19 @@ fn supervisor_loss_never_restarts_work() {
     child.kill().unwrap();
     child.wait().unwrap();
     let dir = d.join("runs").join(&id);
+    // Writing the last line can precede process exit. The orphaned group
+    // still owns the resource while the queue reports a live worker.
+    loop {
+        let q = ff(d, &["queue"], 0);
+        assert_eq!(q[0]["action"], "reconcile");
+        if q[0]["live_workers"] == json!([]) {
+            break;
+        }
+        assert_eq!(q[0]["live_workers"], json!(["bounded"]));
+        assert!(marker.exists());
+        assert!(Instant::now() < deadline);
+        sleep(Duration::from_millis(20));
+    }
     while !fs::read_to_string(dir.join("steps/bounded/files/stdout"))
         .unwrap()
         .contains("done")

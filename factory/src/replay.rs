@@ -30,7 +30,7 @@ pub fn plan(home: &Path, old: &Run, mode: Mode) -> Result<Plan> {
     }
     let dir = directory(home, old);
     for s in &mut plan.steps {
-        if mode == Mode::Recheck && s.agent.is_none() {
+        if s.event.is_some() || (mode == Mode::Recheck && s.agent.is_none()) {
             continue;
         }
         let outcome = old.results.get(&s.id).context("missing step outcome")?;
@@ -79,7 +79,9 @@ pub fn dry_run(home: &Path, old: &Run, plan: &Plan) -> Result<Value> {
         .steps
         .iter()
         .map(|s| {
-            let action = if s.capture {
+            let action = if s.event.is_some() {
+                "event"
+            } else if s.capture {
                 "capture"
             } else if s.saved.is_some() {
                 "reuse"

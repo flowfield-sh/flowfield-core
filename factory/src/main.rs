@@ -4,14 +4,20 @@ mod context;
 mod engine;
 mod execute;
 mod gateway;
+mod intake;
 mod maintenance;
+mod matrix;
 mod mcp;
 mod model;
+mod project;
 mod queue;
+mod recipe;
 mod replay;
 mod report;
+mod runner;
 mod store;
 mod stream;
+mod transfer;
 mod update;
 mod verify;
 use anyhow::{Context, Result, bail};
@@ -33,11 +39,16 @@ struct Cli {
     home: Option<PathBuf>,
     #[arg(long, global = true)]
     json: bool,
+    #[arg(long, global = true)]
+    project: Option<String>,
     #[command(subcommand)]
     action: Action,
 }
 #[derive(Args)]
 struct Start {
+    /// Charge one attempt to this shared budget.
+    #[arg(long)]
+    budget: Option<String>,
     /// Git root. With no source the step starts in an empty directory.
     #[arg(long)]
     repo: Option<PathBuf>,
@@ -55,6 +66,64 @@ struct Start {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Inspect or configure the current project store.
+    Project {
+        #[arg(long)]
+        owner: Option<String>,
+        #[arg(long)]
+        keep_days: Option<u64>,
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+    /// List expired working copies, or discard their scratch space.
+    Retention {
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Create a shared attempt budget, inspect it, or reserve an external attempt.
+    Budget {
+        name: String,
+        #[arg(long)]
+        limit: Option<u32>,
+        #[arg(long, requires = "kind")]
+        key: Option<String>,
+        #[arg(long, requires = "key")]
+        kind: Option<String>,
+    },
+    /// Show controller OS, architecture and Docker GPU support.
+    Capabilities,
+    /// Choose a compatible SSH controller and remember it for retries.
+    Route(runner::Route),
+    /// Find supervised, queued and interrupted work.
+    Queue,
+    /// Resume a queued run under the exclusive supervisor lock.
+    ResumeQueued {
+        id: String,
+    },
+    /// Record observed external effects before repeating interrupted work.
+    Reconcile {
+        id: String,
+        note: String,
+    },
+    /// Test a recipe across Git revisions and group the results.
+    Matrix(matrix::Matrix),
+    /// Export a reviewed file set for another store.
+    Pack {
+        id: String,
+        step: String,
+        #[arg(long)]
+        hash: String,
+        #[arg(long)]
+        to: PathBuf,
+    },
+    /// Import a verified package into this store without executing its contents.
+    Import {
+        path: PathBuf,
+        #[arg(long)]
+        hash: String,
+    },
+    /// Check an event revision and reserve or finalize a writeback receipt.
+    Delivery(transfer::Delivery),
     /// Save stdin as a named, reusable artifact (up to 16 MiB).
     Capture {
         name: String,
@@ -120,12 +189,18 @@ enum Action {
     /// Run a versioned recipe.
     Apply {
         recipe: PathBuf,
+        #[arg(long)]
+        settings: Option<PathBuf>,
+        #[arg(long)]
+        event: Option<PathBuf>,
         #[command(flatten)]
         start: Start,
     },
     /// Inspect a recipe without running it.
     Plan {
         recipe: PathBuf,
+        #[arg(long)]
+        settings: Option<PathBuf>,
     },
     /// Rerun checks on the same snapshot with verified prior outputs for all native agents.
     Recheck {
@@ -192,6 +267,8 @@ enum Action {
     /// Claim a named job once per request key.
     Dispatch {
         workflow: String,
+        #[arg(long)]
+        event: Option<PathBuf>,
         #[arg(long)]
         key: String,
     },
@@ -346,6 +423,7 @@ fn summary(home: &Path, r: &Run) -> Value {
         "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
         "elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),
         "source":r.source, "snapshot":r.snapshot, "steps":steps,
+        "event_hash":r.input.as_ref().map(|v|&v.hash),"budget":r.budget,"policy":r.policy,
         "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
     })
 }
@@ -399,18 +477,57 @@ fn replay_run(
     dry_run: bool,
 ) -> Result<(Value, bool)> {
     let old = load(home, id)?;
+    if old.state == State::Interrupted && !dry_run {
+        let receipt: Value = read(&engine::directory(home, &old).join("reconciled.json"))
+            .context("reconcile the interrupted run before repeating")?;
+        anyhow::ensure!(receipt["run"] == old.id, "invalid reconciliation");
+    }
     let plan = replay::plan(home, &old, mode)?;
     if dry_run {
         return Ok((replay::dry_run(home, &old, &plan)?, true));
     }
     launch(
         home,
-        engine::create(home, plan, None, "HEAD", allow_local, agents, Some(&old))?,
+        engine::create(
+            home,
+            plan,
+            engine::Source::Frozen(&old),
+            allow_local,
+            agents,
+            old.input.as_ref().map(|i| i.data.clone()),
+            old.budget.as_deref(),
+        )?,
         detach,
     )
 }
 fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     let value = match action {
+        Action::Project {
+            owner,
+            keep_days,
+            policy,
+        } => project::configure(home, owner, keep_days, policy)?,
+        Action::Retention { apply } => project::retention(home, apply)?,
+        Action::Budget {
+            name,
+            limit,
+            key,
+            kind,
+        } => project::budget(home, &name, limit, key.as_deref().zip(kind.as_deref()))?,
+        Action::Capabilities => runner::capabilities(),
+        Action::Route(args) => return runner::route(home, args),
+        Action::Queue => runner::queue(home)?,
+        Action::Reconcile { id, note } => runner::reconcile(home, &id, &note)?,
+        Action::ResumeQueued { id } => {
+            let r = engine::drive(home, &id)?;
+            return Ok((summary(home, &r), r.state == State::Passed));
+        }
+        Action::Matrix(args) => return matrix::run(home, args),
+        Action::Pack { id, step, hash, to } => transfer::pack(home, &id, &step, &hash, &to)?,
+        Action::Import { path, hash } => {
+            return launch(home, transfer::import(home, &path, &hash)?, false);
+        }
+        Action::Delivery(args) => transfer::delivery(home, args)?,
         Action::Capture { name, check_json } => {
             use std::io::{IsTerminal, Read};
             const LIMIT: u64 = 16 * 1024 * 1024;
@@ -458,11 +575,11 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 engine::create(
                     home,
                     plan,
-                    start.repo.as_deref(),
-                    &start.at,
+                    engine::Source::Git(start.repo.as_deref(), &start.at),
                     start.allow_local,
                     start.agents,
                     None,
+                    start.budget.as_deref(),
                 )?,
                 start.detach,
             );
@@ -500,7 +617,15 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             };
             return launch(
                 home,
-                engine::create(home, plan, start.repo.as_deref(), &start.at, false, 1, None)?,
+                engine::create(
+                    home,
+                    plan,
+                    engine::Source::Git(start.repo.as_deref(), &start.at),
+                    false,
+                    1,
+                    None,
+                    start.budget.as_deref(),
+                )?,
                 start.detach,
             );
         }
@@ -514,22 +639,26 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             let r = engine::answer(home, &id, &step, &answer, reject)?;
             return launch(home, r, detach);
         }
-        Action::Plan { recipe } => {
-            let p: Plan = read(&recipe)?;
-            p.check(true)?;
+        Action::Plan { recipe, settings } => {
+            let p = recipe::load(&recipe, settings.as_deref())?;
             json!(p)
         }
-        Action::Apply { recipe, start } => {
+        Action::Apply {
+            recipe,
+            start,
+            settings,
+            event,
+        } => {
             return launch(
                 home,
                 engine::create(
                     home,
-                    read(&recipe)?,
-                    start.repo.as_deref(),
-                    &start.at,
+                    recipe::load(&recipe, settings.as_deref())?,
+                    engine::Source::Git(start.repo.as_deref(), &start.at),
                     start.allow_local,
                     start.agents,
-                    None,
+                    intake::read(event.as_deref())?,
+                    start.budget.as_deref(),
                 )?,
                 start.detach,
             );
@@ -576,7 +705,17 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             count,
         } => catalog::register(home, &workflow, &id, every, count)?,
         Action::Catalog => catalog::list(home)?,
-        Action::Dispatch { workflow, key } => catalog::dispatch(home, &workflow, "local", &key)?,
+        Action::Dispatch {
+            workflow,
+            key,
+            event,
+        } => catalog::dispatch(
+            home,
+            &workflow,
+            "local",
+            &key,
+            intake::read(event.as_deref())?,
+        )?,
         Action::Pause { workflow } => catalog::pause(home, &workflow, true)?,
         Action::Resume { workflow } => catalog::pause(home, &workflow, false)?,
         Action::Tick => catalog::tick(home)?,
@@ -728,13 +867,25 @@ fn run(cli: Cli) -> Result<ExitCode> {
     {
         update::notify();
     }
-    let home = match cli.home {
+    let mut home = match cli.home {
         Some(p) => p,
         None => PathBuf::from(std::env::var_os("HOME").context("set --home")?)
             .join(".flowfield-factory"),
     };
     if home.as_os_str().is_empty() {
         bail!("empty home")
+    }
+    if let Some(project) = cli.project {
+        anyhow::ensure!(
+            !matches!(cli.action, Action::Remote { .. }),
+            "select the team project through its SSH alias"
+        );
+        name(&project)?;
+        anyhow::ensure!(
+            project == project.to_ascii_lowercase(),
+            "use a lowercase project name"
+        );
+        home = home.join("projects").join(project);
     }
     if !matches!(cli.action, Action::VerifyStore { .. }) {
         for k in ["runs", "locks", "catalog", "requests", "streams"] {

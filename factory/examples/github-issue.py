@@ -53,7 +53,9 @@ def main():
     parser.add_argument("repo", help="owner/repository")
     parser.add_argument("number", type=int)
     parser.add_argument("--require-label", help="only accept open issues with this label")
-    parser.add_argument("--triage-with", choices=("codex", "claude", "pi"),
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--event", action="store_true", help="print a dispatch event and exit")
+    mode.add_argument("--triage-with", choices=("codex", "claude", "pi"),
                         help="print a review recipe instead of a saved step")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/(?!\.{1,2}$)[A-Za-z0-9_.-]+", args.repo) or args.number < 1:
@@ -62,6 +64,10 @@ def main():
     issue = invoke("gh", "issue", "view", str(args.number), "--repo", "github.com/" + args.repo,
                    "--json", "url,number,title,body,updatedAt,state,labels")
     record = select(args.repo, args.number, issue, args.require_label)
+    if args.event:
+        record["body"] = record["body"] or ""
+        print(json.dumps(record, ensure_ascii=False))
+        return
     result = invoke("flowfield", "--json", "capture", "issue.json", "--check-json",
                     data=json.dumps(record, ensure_ascii=False).encode("utf-8"))
     print(f"Captured {record['url']} in run {result['id']}", file=sys.stderr)
