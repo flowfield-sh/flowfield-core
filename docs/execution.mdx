@@ -1,0 +1,83 @@
+---
+title: "Choose where work runs"
+description: "Select an execution environment, share project settings and check runner capabilities."
+---
+
+## Keep work off the desktop
+
+Ask your agent to use an installed Docker image or a shared controller when a program might open a window.
+
+| Choice | Access |
+| --- | --- |
+| `--image IMAGE` | An offline container with the step directory mounted for writing. Flowfield resolves an installed image and never falls back to the host. |
+| `--allow-local` | A host command with a fresh directory and temporary home. It can open windows and access files as your account. |
+| Native worker | A signed-in coding session with its own tools and permissions on the controller. |
+| `--detach` | A separate supervisor. Detaching changes how long the shell waits. The program keeps its original access. |
+
+A snapshot fixes source files. Tool versions and services may still vary. Use a consistent image for checks you want to compare.
+
+## Share settings
+
+Save reusable choices in a JSON file your team reviews. This `settings.json` gives commands a named environment and workers an ordered reading list.
+
+```json
+{
+  "environments": {
+    "tests": {"image":"alpine:3.22","timeout_s":60}
+  },
+  "guidance": ["skills/review/SKILL.md"],
+  "references": ["docs/release.md"]
+}
+```
+
+In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource` and `requires`. A step can override its timeout.
+
+```sh
+flowfield plan check.json --settings settings.json
+flowfield apply check.json --settings settings.json --repo .
+```
+
+Review the expanded plan. Each native worker reads shared guidance before its own step guidance. Reference files remain background material. Include those paths in the source revision if the recipe uses workers. Repeats use the expanded plan even if the settings file later changes.
+
+## Require a particular runner
+
+Add `requires` to a command or worker. These conditions describe the controller host.
+
+```json
+{"id":"build","requires":{"os":"macos","arch":"aarch64"},"command":["make","build"]}
+```
+
+Flowfield checks every step before starting the run. Choose `macos` or `linux` and `aarch64` or `x86_64`. A container command can request `"requires":{"gpu":true}`. It needs a Linux host with the NVIDIA Docker runtime and requests all GPUs. A runtime check alone cannot confirm that a device is healthy.
+
+## Choose between controllers
+
+```sh
+flowfield capabilities
+flowfield remote team capabilities
+flowfield route build-v1 --host team --host lab --os macos --key build-17
+```
+
+Use SSH aliases your team has configured. The agent can route a registered check to the first compatible controller that lists it as available. Add `--arch` or `--gpu` when needed. Use the same workflow definition on the candidate machines.
+
+A route remembers its chosen host in the caller’s store before dispatch. Retry there with the same key. If the connection drops, Flowfield keeps the original destination. The default response confirms submission. Add `--wait 120` to wait up to two minutes for a passing result.
+
+## Run one step elsewhere
+
+Suppose an agent checks a website locally and needs a separate Mac to test a browser. It can use a host command step to call a registered workflow on the Mac. This example assumes the Mac already has the revision you need.
+
+```json
+{
+  "id": "browser",
+  "command": [
+    "flowfield", "--json", "--home", "/srv/team/routes",
+    "route", "browser-v1", "--host", "lab", "--os", "macos",
+    "--key", "browser-17", "--wait", "120"
+  ]
+}
+```
+
+Choose an absolute, persistent path for route receipts and a fresh key for each new check. Use a trusted SSH configuration and a host where `flowfield` is on the command path. Host steps require `--allow-local`. They use a temporary home and clear the environment. For a dedicated SSH configuration, add `--ssh-config` and its absolute path to the command.
+
+A step that needs `browser` can proceed only after the remote check passes. The step’s stdout records the host, remote run ID and result. If the local wait ends first, inspect the remote run before trying again. Stopping the local step leaves remote work running.
+
+Each controller uses its own recipe, snapshot and budget. To send fresh data, pass an [event](./automation.mdx). To move reviewed files, [transfer a package](./transfer.mdx).

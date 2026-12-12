@@ -1,26 +1,58 @@
 ---
-title: "Primitives"
-description: "The pieces your agent can combine, from a single command to a repeatable workflow."
+title: "How Flowfield works"
+description: "Follow a request from your coding agent to the files and test results you review."
 ---
 
-## What runs?
+Suppose a teammate asks whether a website build includes its stylesheet. Your agent can check the archive before anyone sends it. Here’s how the pieces fit together.
 
-A **step** is one action. A command runs a program. A worker starts a new coding session. A capture keeps selected files. A saved step reuses verified results. A question pauses for an answer.
+```text
+Your agent
+  └─ Run on the controller
+       ├─ Snapshot of the project
+       ├─ Build → Check the archive → Ask for review
+       └─ Report, logs and files
+```
 
-A **recipe** is a JSON document describing steps, their dependencies and limits. The CLI builds a one-step recipe for `run` or `agent`. Write a [recipe](./tasks.mdx) when separate steps need to exchange files or wait for one another.
+## Agent and controller
 
-A **run** is one execution of a recipe. Its ID identifies the source, plan, events, results and report. Repeating it creates a new ID and retains the original.
+Your agent decides what work the request needs. The **controller** is the machine running Flowfield. It can be your laptop or a [shared server](./workspaces.mdx).
 
-## What does a step see?
+A separate **worker** is useful when you want another coding session to handle part of the work. Checking an archive only takes commands.
 
-A **snapshot** fixes the source for a run. Each executable step starts with its own copy. **Inputs** are selected files from direct dependencies, copied under `.inputs/`. A worker’s [guidance and references](./agents/overview.mdx) identify instructions and reading material in the snapshot.
+## Recipe and steps
 
-An **environment** determines where execution happens. A host command, Docker container and native agent have different access to tools and credentials. A named **resource** limits concurrent use of something scarce, such as a test device, within one store.
+A **step** does one thing. A **recipe** connects steps and states how to check the result. In this case the build creates `site.tar`, the check lists its contents, and the review waits for your answer.
 
-## What survives?
+```json
+{"id":"build","image":"alpine:3.22","command":["tar","-cf","site.tar","index.html","style.css","app.js"],"outputs":["site.tar"]}
+```
 
-An **artifact** is a required output file. A **diagnostic** is optional evidence such as a screenshot after a failure. A **removal** records a deleted path and the original file’s hash. Flowfield also keeps command output and exit status.
+This is the build step. The [complete recipe](./tasks.mdx) includes the check and the question.
 
-A **pin** identifies files by run, step and hash. Use it to test a candidate again after the branch moves. A **bundle** lists the files and removals for [review and export](./review.mdx).
+## Run and snapshot
 
-A **workstream** groups existing runs for [comparison and usage](./metrics.mdx). A **registered workflow** authorizes future executions of a passed recipe on its original snapshot. See [shared execution](./workspaces.mdx) before registering one.
+When the agent starts the recipe, Flowfield creates a **run** and saves a **snapshot** of the source. Each executable step gets a fresh copy. An edit in the build directory won’t change the source that the check starts from.
+
+```sh
+flowfield apply site.json --repo .
+```
+
+By default the snapshot comes from the last commit. Use `--at working` to include changes to tracked files.
+
+## Environment and inputs
+
+The **environment** determines which tools the step can use. Here, the build and check run in separate Docker containers. The archive crosses between them as an **artifact**.
+
+The check names `build` in `needs` and reads `.inputs/build/artifacts/site.tar`. It checks the archive itself, so a stylesheet left behind in the build directory can’t hide a packaging mistake.
+
+## Report and decision
+
+A **supervisor** runs the steps and saves the results. If the archive is correct, the run pauses at the review question. The supervisor exits. The run ID lets you come back later, read the report and [answer the question](./review.mdx).
+
+If the team wants another test tomorrow, a **pin** lets the agent test the same archive again. A **bundle** lets you inspect and export the files you approve.
+
+## Where the work lives
+
+The controller keeps the source, recipe, logs, artifacts and report under `~/.flowfield-factory/runs/RUN_ID/` by default. Anyone with access to the store can read this material. Keep credentials out of inputs and logs.
+
+Use the [primitive reference](./primitives.mdx) for definitions and examples, or [configure your agent](./agents/overview.mdx) to use Flowfield on your own projects.

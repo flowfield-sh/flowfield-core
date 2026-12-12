@@ -1,0 +1,51 @@
+---
+title: "Check multiple revisions"
+description: "Find out which branches need a fix and which already pass the regression test."
+---
+
+Start with a focused test that exposes the reported behavior. Run the existing suite as a separate step so you can distinguish a new regression from an older failure.
+
+## Prepare the checks
+
+Suppose a project builds a website. A change should include a stylesheet in each release. Save this as `check.json` and adjust the paths and test target to your project.
+
+```json
+{
+  "version": 1,
+  "title": "Check release assets",
+  "steps": [
+    {"id":"stylesheet","command":["grep","-q","style.css","index.html"]},
+    {"id":"suite","command":["make","test"]}
+  ]
+}
+```
+
+The first check looks for a reference to the stylesheet. To verify that it ships, [check the archive itself](./tasks.mdx).
+
+## Run the matrix
+
+Use two local Git references from the project root. Review each revision before allowing host execution.
+
+```sh
+flowfield matrix check.json --repo . --stream releases \
+  --at main --at release-1 --requires-file index.html --allow-local
+```
+
+Flowfield resolves all targets to distinct commits before starting. It runs the recipe separately on each applicable revision. One failed check still lets the other targets run. Revisions run in order. Independent steps within a revision can overlap.
+
+## Read the outcomes
+
+| Outcome | Next step |
+| --- | --- |
+| `passed` | Inspect whether the focused test actually covers the reported behavior. |
+| `failed` | Check the failed step and its logs before deciding on a backport. |
+| `inapplicable` | A required path is absent. Check whether this branch uses a different layout or lacks the feature. |
+
+The command returns a row for every target and groups executed runs in the workstream. Save its JSON output if you also need the skipped targets. A failed target or a matrix with no applicable targets exits 1.
+
+```sh
+flowfield stream releases
+flowfield board --refresh
+```
+
+Use up to 16 revisions. Repeat `--requires-file` for each prerequisite. A matrix accepts checks, captures, events and pins. Run native workers and questions separately. To compare a specific candidate, pin its files and use a [workspace overlay](./review.mdx) in the test step.

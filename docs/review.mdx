@@ -36,7 +36,7 @@ flowfield bundle RUN_ID build
 flowfield bundle RUN_ID build --to ./site-review --hash HASH
 ```
 
-You get a new directory containing `site.tar`. Flowfield checks every file again and refuses an existing destination. Bundles contain regular files and omit executable modes. No commit or merge happens here.
+You get a new directory containing `site.tar`. Flowfield checks every file again and refuses an existing destination. Bundles contain regular files and omit executable modes. To give another controller a verified copy, [pack the bundle](./transfer.mdx).
 
 ## Ask for another check
 
@@ -50,6 +50,8 @@ You get a new directory containing `site.tar`. Flowfield checks every file again
 Add `--dry-run` to either form of `repeat` or to `recheck` to see the steps, worker allowance and host permissions before starting. Check for partial side effects first. A failed upload, for instance, may already have created a file.
 
 Selective retry requires a failed run with no decision already made. It can still reach a new question. Use a full repeat when a passed step needs a fresh result. For changed source, start a new run.
+
+## Test a saved candidate
 
 For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/site.tar`. A pin verifies file hashes and needs the original store. It carries declared files and removal records and excludes logs and diagnostics.
 

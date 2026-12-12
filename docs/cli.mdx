@@ -33,6 +33,32 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Restore missing receipts from reservations | `flowfield verify-store --repair-receipts` |
 | Remove working copies | `flowfield clean ID` |
 
+## Shared work and automation
+
+Use `--project NAME` to select a project in the current store. For remote operations, the controller chooses the project through the SSH alias.
+
+| Goal | Command |
+| --- | --- |
+| Inspect project settings | `flowfield project` |
+| Check available runners | `flowfield capabilities` or `flowfield remote HOST capabilities` |
+| Use shared settings | `flowfield plan FILE --settings FILE` |
+| Check two commits | `flowfield matrix FILE --repo . --stream NAME --at FIRST --at SECOND` |
+| Send fresh inputs | `flowfield apply FILE --event FILE` |
+| Register a passed run | `flowfield register NAME ID` |
+| List or dispatch workflows | `flowfield catalog` or `flowfield dispatch NAME --key KEY` |
+| Select a remote controller | `flowfield route NAME --host HOST --os macos --key KEY --wait 120` |
+| Inspect an attempt limit | `flowfield budget NAME` |
+| Claim due work | `flowfield tick` |
+| Pause or resume starts | `flowfield pause NAME` or `flowfield resume NAME` |
+| Review queue state | `flowfield queue` |
+| Resume a lost queued start | `flowfield resume-queued ID` |
+| Close an interrupted run | `flowfield recover ID --confirm-clean` |
+| Record external effects | `flowfield reconcile ID "FINDINGS"` |
+| Inspect expired scratch space | `flowfield retention` |
+| Pack a file set | `flowfield pack ID STEP --hash HASH --to FILE` |
+| Import a file set | `flowfield import FILE --hash PACKAGE_HASH` |
+| [Reserve a delivery](./automation.mdx#writeback) | `flowfield delivery ID STEP --key KEY --destination NAME --hash HASH --current-event FILE` |
+
 ## Limits and exits
 
 A step defaults to 300 seconds of execution. Set `resource_timeout_s` to 1–86400 seconds for a separate wait limit on a named resource. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.

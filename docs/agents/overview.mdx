@@ -10,13 +10,19 @@ Ask your coding agent to read `flowfield skill`. For recurring use, save the out
 | Scope | Set it here |
 | --- | --- |
 | Project conventions and when to use Flowfield | Your agent’s instructions and skills |
-| Storage | `--home DIR` or `FLOWFIELD_FACTORY_HOME` |
+| Storage and project | `--home DIR` or `FLOWFIELD_FACTORY_HOME`, then optional `--project NAME` |
+| Shared execution settings | `--settings FILE` for named environments and worker reading lists |
+| Attempt limit | `--budget NAME` links runs to a shared [budget](../automation.mdx#attempt-budgets) |
 | Source, host access and worker allowance | `--repo`, `--at`, `--allow-local` and `--agents N` when starting a run |
 | Concurrency | `parallel` on the recipe |
 | Command environment, timeout and files | `image`, `timeout_s`, `inputs`, `outputs` and `diagnostics` on a step |
 | Worker | `harness`, `model`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
 
 Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run.
+
+## Share guidance across workers
+
+Use a reviewed [settings file](../execution.mdx#share-settings) to attach the same ordered guidance and references to each native session in a recipe. Put instructions that apply to only one worker on its own step. Use `flowfield plan FILE --settings settings.json` to inspect the result.
 
 ## Delegate a review
 
@@ -42,4 +48,4 @@ flowfield context RUN_ID --repo .
 
 The first command lists selected paths and hashes. The second compares them with current files and exits 1 for changes or missing files. It cannot detect an edit to a remote wiki unless you refresh the extract.
 
-A paused run resumes with its original snapshot. To require a fresh review, have the caller run the comparison before `answer` and stop on differences. Start a new run to adopt changed guidance. The caller enforces this check.
+A paused run resumes with its original snapshot. To require a fresh review, have the caller run the comparison before `answer` and stop on differences. Start a new run to adopt changed guidance. For a mandatory gate, [track a policy file](../workspaces.mdx#watch-a-policy-file) on the controller.

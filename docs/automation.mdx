@@ -1,0 +1,82 @@
+---
+title: "Trigger a workflow"
+description: "Send fresh issue data to a tested recipe and handle duplicate requests safely."
+---
+
+You can ask an agent to investigate a ticket, start work from a label, or run a scheduled sweep. The caller decides which events qualify. Flowfield runs the registered code and records which input it received.
+
+## Try one issue
+
+Save the [GitHub adapter](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/github-issue.py) and the [issue review recipe](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/issue-review.json) in a tools directory. Use Python 3.9 or later, a signed-in GitHub CLI and Docker with `python:3.13-alpine` installed locally.
+
+Replace `OWNER/REPO` and `42` with your issue. Run each command after the previous one succeeds.
+
+```sh
+python3 github-issue.py OWNER/REPO 42 --event > ticket.json
+flowfield plan issue-review.json
+flowfield apply issue-review.json --event ticket.json
+```
+
+The recipe selects the issue URL, title, labels and update time. Inspect the output before making the workflow available to others.
+
+```sh
+flowfield logs RUN_ID review artifacts/review.json
+flowfield register issues-v1 RUN_ID
+```
+
+## Accept a fresh event
+
+The recipe declares the fields it accepts. Here’s a smaller example for an adapter that sends two fields.
+
+```json
+{"id":"ticket","event":{"number":"integer","revision":"string"}}
+```
+
+An event step accepts one JSON object up to 32 KiB. All declared fields are required. Extra fields fail validation. Types are `string`, `integer`, `boolean` and `strings` for a list of strings. A recipe can have one event step with up to 64 fields.
+
+A step with `"needs":["ticket"]` can read `.inputs/ticket/artifacts/event.json`. Keep event text out of commands and instructions. Validation checks the shape of the input. Your integration verifies the sender and decides which repository and actions to allow.
+
+## Dispatch from a label
+
+For the full issue review recipe, choose an open issue labeled `investigate`.
+
+```sh
+python3 github-issue.py OWNER/REPO 43 --event --require-label investigate > next.json &&
+  flowfield dispatch issues-v1 --key issue-43-v1 --event next.json
+```
+
+Use `flowfield wait RUN_ID --seconds 30` to check completion. For an [SSH controller](./workspaces.mdx), use `flowfield remote team dispatch` with the same arguments. The client reads the file and sends its data.
+
+Choose a stable key for each issue revision. A retry with the same workflow, key and data returns the original run, even from another team member. A changed event requires a new key. A busy workflow may need time to finish first. Keep the same key when retrying after contention.
+
+## Schedules
+
+A timer can invoke `flowfield tick` for [fixed workflows](./workspaces.mdx). For event workflows, run the adapter from an existing scheduler or trusted webhook handler. Fetch the current data each time. Repeating a completed run always uses its original input.
+
+## Attempt budgets
+
+Share one limit across a repair, its retries and an external CI job.
+
+```sh
+flowfield budget repair-42 --limit 3
+flowfield apply repair.json --repo . --agents 1 --budget repair-42
+flowfield budget repair-42 --kind ci --key build-1
+flowfield budget repair-42
+```
+
+A run consumes one attempt when it is created. Repeats, rechecks and dispatches inherit its budget. A matrix charges one attempt per applicable target. A dry run consumes none. Reservations survive failure and cancellation.
+
+For an external job, start it only if the reservation returns `"reserved":true`. A repeated key returns false. Each run can contain several workers, so set `--agents` separately. A budget does not measure money, tokens or attempts started outside the integration.
+
+## Writeback
+
+Before posting a result, fetch the issue again with `--event`. Inspect the delivery files with `flowfield bundle RUN_ID review`. Use the exact review hash and a stable destination.
+
+```sh
+flowfield delivery RUN_ID review --hash HASH --key review-43-v1 \
+  --destination OWNER/REPO/issues/43 --current-event fresh.json
+```
+
+Only a fresh `"reserved":true` allows the adapter to proceed to an independently authorized write. A changed issue blocks a new reservation. For a commit-based run, add `--repo PATH` to require the same local HEAD.
+
+Flowfield records the reservation. The integration owns posting and must check the remote target immediately before writing. After confirming the external result, repeat the command with `--confirm RESULT_URL`. If a connection drops, inspect the remote destination before confirming. A retry with the same key returns the existing receipt and never authorizes a second write.

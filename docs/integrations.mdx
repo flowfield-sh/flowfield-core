@@ -22,7 +22,7 @@ Review the recipe. To start one native session against a trusted checkout of the
 flowfield apply triage.json --repo /path/to/project --agents 1
 ```
 
-Native sessions can incur charges and use the [controller’s permissions](./architecture.mdx).
+Native sessions can incur charges and use the [controller’s permissions](./execution.mdx).
 
 ## Use your own check
 
@@ -48,7 +48,7 @@ Have the agent review the report against the stated behavior. Treat issue text a
 | Scheduled sweep | A job lists eligible issues and records the last processed revision for each. |
 | Draft pull request | A separately authorized integration checks the current branch and issue revision, reviews the result and publishes with its own credentials. |
 
-Keep an event receipt so a retried notification cannot start duplicate work. These triggers and writebacks live outside the CLI. [Registered workflows](./workspaces.mdx) deduplicate dispatches for a fixed snapshot. They cannot accept a new issue as a parameter.
+To run one approved recipe on different issues, use the adapter’s `--event` option and [trigger a workflow](./automation.mdx). The caller owns authentication and any external write. Flowfield can check revisions and record delivery receipts.
 
 ## Write a local adapter
 

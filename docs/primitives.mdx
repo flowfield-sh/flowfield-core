@@ -1,0 +1,278 @@
+---
+title: "Primitive reference"
+description: "Look up a Flowfield term and see how to use it."
+---
+
+[A](#agent) · [B](#budget) · [C](#capture) · [D](#decision) · [E](#environment) · [G](#guidance) · [H](#harness) · [I](#input) · [L](#lease) · [M](#matrix) · [O](#overlay) · [P](#package) · [Q](#question) · [R](#recipe) · [S](#schedule) · [T](#trigger) · [W](#worker)
+
+For a first read, [follow one run](./concepts.mdx). The JSON examples below are recipe fragments unless they include `version`. Replace uppercase IDs and hashes with the values from your own runs.
+
+## Agent
+
+The coding agent you talk to chooses the next action. A worker is a separate session it can start.
+
+Ask your agent to test your current branch and save the report. [Configure an agent](./agents/overview.mdx).
+
+## Artifact
+
+A required file kept after a step finishes. A missing output fails the step.
+
+`"outputs":["site.tar"]` keeps the archive. A dependent step can read `.inputs/build/artifacts/site.tar`.
+
+## Attempt
+
+One run start or one external job reserved against a budget. Retrying a request with the same key reuses the original reservation.
+
+`flowfield budget fix-42 --kind ci --key build-17` reserves one CI job. Only start it when `reserved` is true.
+
+## Budget
+
+A named cap on run starts and external attempts in one store. One run can contain several workers.
+
+`flowfield budget fix-42 --limit 3` creates a pool of three attempts. [Share attempts with CI](./automation.mdx#attempt-budgets).
+
+## Bundle
+
+A complete review of one passed step’s files and removals. Compare `content_hash` across runs. Use the run-specific `hash` for delivery.
+
+`flowfield bundle RUN_ID build` lists the files in a build. [Transfer a bundle](./transfer.mdx).
+
+## Capture
+
+Keep data from the caller or copy named files from the source snapshot. A capture never executes the contents.
+
+`flowfield capture issue.json --check-json < issue.json` saves a local issue extract.
+
+## Command
+
+A program and its arguments. The first array element is the executable.
+
+`"command":["make","test"]` runs the project’s test target.
+
+## Controller
+
+The machine that owns the run store and starts work. A laptop or a shared server can be a controller.
+
+`flowfield remote team catalog` lists workflows on the controller behind the SSH alias `team`.
+
+## Decision
+
+A recorded answer to a question. Approval resumes eligible steps. A rejection blocks dependent work.
+
+`flowfield answer RUN_ID review "Missing stylesheet" --reject` declines the result.
+
+## Delivery receipt
+
+A record that binds a destination and issue revision to a reviewed result. It helps an adapter avoid posting twice.
+
+After a connection drops, retry the original [delivery key](./automation.mdx#writeback) and inspect the receipt.
+
+## Dependency
+
+An ordering constraint between steps. A step waits until the steps it needs pass.
+
+`"needs":["build"]` waits for the build. Add `"inputs":{}` when only the order matters.
+
+## Diagnostic
+
+An optional file kept for investigation, including after a failure.
+
+`"diagnostics":["failure.png"]` keeps a browser screenshot when the test creates one.
+
+## Environment
+
+The tools and isolation available to a command. Choose a local image or explicitly allow a trusted host command.
+
+`"environment":"tests"` resolves a named image from [settings](./execution.mdx).
+
+## Event
+
+A JSON object with declared fields. A caller supplies its values when it starts or dispatches work.
+
+`{"id":"ticket","event":{"number":"integer"}}` accepts `{"number":42}`. The next step reads `.inputs/ticket/artifacts/event.json`.
+
+## Guidance
+
+Ordered paths to trusted instructions in the source snapshot. Each worker receives its own reading list.
+
+`"guidance":["skills/review/SKILL.md"]` tells the worker to read a project skill.
+
+## Harness
+
+The program that hosts a coding agent. It supplies the model session, tools and permissions.
+
+`flowfield agent codex "Review the tests" --repo .` starts a Codex worker. A recipe can choose a different harness on another step.
+
+## Input
+
+A file or stream copied from a direct dependency. Select only the files the next step needs.
+
+`"inputs":{"build":["artifacts/site.tar"]}` excludes build logs.
+
+## Lease
+
+A record of who is using a resource or supervising work. Check ownership before recovering an interrupted job.
+
+`flowfield queue` shows supervisor status and live worker groups.
+
+## Matrix
+
+One check recipe run separately on multiple commits. A required path can mark a target inapplicable.
+
+[Test a fix](./matrix.mdx) on the release branch and the main branch.
+
+## Overlay
+
+A copy of a producer’s files and removals applied to the next step’s private source tree.
+
+`"workspace_from":"candidate"` lets a test find changed files at their usual paths.
+
+## Package
+
+A portable file set with the source snapshot digest, producer, review hash and content hash.
+
+`flowfield import site.ff --hash PACKAGE_HASH` creates a local run that another recipe can pin.
+
+## Pin
+
+A saved recipe step bound to the original run, producer and content hashes. It needs the source store.
+
+`flowfield pin RUN_ID build --as candidate` prints a step for testing the same archive again.
+
+## Policy
+
+A file a project owner chooses to track for changes. A changed digest blocks stale approvals and delivery.
+
+`flowfield project --policy ./release-rules.md` records which file to watch.
+
+## Project
+
+A named store under the current home directory. It separates run history, registered workflows and budgets.
+
+`flowfield --project web list` shows runs in the web project.
+
+## Question
+
+A step that pauses a run until a person or agent answers.
+
+`{"id":"review","needs":["verify"],"question":"Keep the archive?"}` waits after verification.
+
+## Queue
+
+A view of active runs and the supervisors or worker groups that still own them.
+
+`flowfield queue` lists the runs. A row marked `resume` can be restarted with [resume-queued](./troubleshooting.mdx#the-supervisor-disappeared).
+
+## Recipe
+
+A versioned JSON plan with a title and one or more steps. Dependencies determine execution order.
+
+`{"version":1,"title":"Test","steps":[{"id":"suite","command":["make","test"]}]}` describes a single host check. [Connect several steps](./tasks.mdx).
+
+## Reconciliation
+
+A record of what happened before an interrupted run lost its supervisor. A repeat requires this record.
+
+`flowfield reconcile RUN_ID "CI confirmed the job never started"` records a finding after you check CI.
+
+## Reference
+
+A background document the worker should consult as data.
+
+`"references":["docs/release.md"]` includes the release notes in the worker’s reading list.
+
+## Removal
+
+An old path and its original content hash. An overlay deletes the path only when those bytes still match.
+
+`"removals":["old.css"]` paired with `"outputs":["style.css"]` describes a rename.
+
+## Report
+
+An HTML page for a run with its source, step outcomes, logs and saved files.
+
+`flowfield show RUN_ID` gives the report path once the run stops or pauses.
+
+## Resource
+
+A name shared by steps that must take turns within a single store.
+
+`"resource":"simulator","resource_timeout_s":60` waits up to a minute for the simulator.
+
+## Route
+
+A saved choice of controller for a registered workflow and request key. Retries use the same host.
+
+`flowfield route build-v1 --host team --host lab --os macos --key build-17 --wait 120` waits for a check on a Mac. [Run one step elsewhere](./execution.mdx#run-one-step-elsewhere).
+
+## Run
+
+One execution with an ID, snapshot, results and timeline. A repeat gets its own ID.
+
+`flowfield show RUN_ID` shows the status of each step and the path to the report.
+
+## Runner
+
+The host that executes a step. Requirements describe the host, even when the command runs in Docker.
+
+`"requires":{"os":"macos","arch":"aarch64"}` requires an Apple Silicon Mac.
+
+## Schedule
+
+An interval and a maximum number of dispatches for a fixed workflow. An external timer calls `flowfield tick`.
+
+`flowfield register nightly RUN_ID --every 86400 --count 7` makes the first check due immediately.
+
+## Settings
+
+Shared defaults for named command environments and worker reading lists. Flowfield expands them when it loads a recipe.
+
+`flowfield plan site.json --settings settings.json` shows the [resolved recipe](./execution.mdx#share-settings).
+
+## Snapshot
+
+The saved input tree that each executable step starts from. A commit fixes tracked source files. A working snapshot includes tracked local edits.
+
+`flowfield run --repo . --at HEAD --allow-local -- make test` checks committed files. Change `HEAD` to `working` to test tracked edits.
+
+## Step
+
+One command, worker, event, capture, saved result or question in a recipe. Its ID names its outputs.
+
+`{"id":"test","command":["make","test"]}` names the project test step `test`.
+
+## Store
+
+The local directory that holds run records, snapshots, outputs and controller state.
+
+`flowfield --home ./run-store list` reads a separate store. Keep private stores outside the project checkout.
+
+## Supervisor
+
+The process that starts ready steps, records outcomes and responds to stop requests.
+
+`flowfield apply site.json --repo . --detach` starts a background supervisor on the controller.
+
+## Trigger
+
+The caller or event that starts work. A timer, a chat request and a GitHub label can all lead to the same recipe.
+
+A trusted adapter reads an eligible issue and [dispatches](./automation.mdx) a registered workflow.
+
+## Worker
+
+A native coding session started by Flowfield with its own model, permissions and task.
+
+`"agent":{"harness":"codex","prompt":"Review the build script."}` requests a new Codex session.
+
+## Workflow
+
+A passed run that the controller owner registers for future dispatch. It keeps its original code and recipe. Only declared event fields can change.
+
+`flowfield register site-v1 RUN_ID` makes a successful run available under `site-v1`.
+
+## Workstream
+
+A named group of runs for review and usage reporting. Adding a run twice counts it once.
+
+`flowfield stream site FIRST_ID SECOND_ID` groups two iterations.

@@ -10,30 +10,44 @@
   "navigation": {
     "groups": [
       {
-        "group": "Start here",
+        "group": "Get started",
         "pages": [
           "getting-started",
           "installation",
           "concepts",
-          "architecture"
+          "introduction"
         ]
       },
       {
-        "group": "Using Flowfield",
+        "group": "Run and review work",
         "pages": [
-          "introduction",
           "agents/overview",
+          "execution",
           "tasks",
-          "integrations",
           "review",
           "metrics"
         ]
       },
       {
-        "group": "Access and reference",
+        "group": "Automate a workflow",
+        "pages": [
+          "integrations",
+          "automation",
+          "matrix"
+        ]
+      },
+      {
+        "group": "Work with a team",
         "pages": [
           "workspaces",
-          "mcp-integration",
+          "transfer",
+          "mcp-integration"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "primitives",
           "cli",
           "troubleshooting"
         ]
@@ -47,6 +61,10 @@
     }
   },
   "redirects": [
+    {
+      "source": "/architecture",
+      "destination": "/concepts"
+    },
     {
       "source": "/protocols",
       "destination": "/agents/overview"

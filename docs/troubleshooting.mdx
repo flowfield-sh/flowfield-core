@@ -47,9 +47,21 @@ Request `flowfield stop RUN_ID`. Wait for a terminal state with `flowfield wait 
 
 ## The supervisor disappeared
 
+Run `flowfield queue` on the controller. The store distinguishes three situations.
+
+| Action | Meaning |
+| --- | --- |
+| `supervised` | Another process holds the run lock. Inspect the run and wait. |
+| `resume` | Work was queued but its supervisor is gone. Inspect the plan and use `flowfield resume-queued RUN_ID` to take the exclusive lock and continue. |
+| `reconcile` | The controller lost contact during execution. Check the worker groups listed under `live_workers` and investigate effects before recovery. |
+
 A running record alone doesn’t prove the process is alive. Inspect the host processes, worker logs and containers named `ff-RUN_ID-STEP`. If ownership is uncertain, leave the record alone.
 
-Only after confirming that the workers are gone and accounting for external effects, use `flowfield recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Start another attempt only if replay is safe.
+Only after confirming that the workers are gone and accounting for external effects, use `flowfield recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Record what happened with `flowfield reconcile RUN_ID "Verified no upload occurred"`, replacing the example with your own findings. Only repeat if those findings establish that replay is safe. Reconciliation records your evidence. It cannot undo an external change.
+
+## An approval stopped after a policy change
+
+Inspect `flowfield project` and compare its policy hash with the one in `flowfield --json show RUN_ID`. Read the current policy and start a fresh run to use it. You can still decline the old question.
 
 ## The store is growing
 

@@ -1,0 +1,29 @@
+---
+title: "Move files between stores"
+description: "Carry reviewed files to another project or controller with their original run and snapshot identifiers."
+---
+
+Use a [pin](./review.mdx) when both checks use the same store. For separate stores, transfer a package. A package contains declared files, removal records and their provenance. It excludes the rest of the checkout, logs and credentials used to run the tools. Inspect the files themselves for private data.
+
+## Pack the files you reviewed
+
+For the [site build](./tasks.mdx), answer the review question first. Use the full `hash` returned by `bundle`.
+
+```sh
+flowfield bundle RUN_ID build
+flowfield pack RUN_ID build --hash HASH --to site.ff
+```
+
+Send the file through an approved channel. Give the recipient the returned `package_hash` through a trusted channel. A checksum verifies bytes. It cannot identify who sent them.
+
+## Import into a different project
+
+```sh
+flowfield --project qa import site.ff --hash PACKAGE_HASH
+flowfield --project qa bundle NEW_ID import
+flowfield --project qa pin NEW_ID import --as candidate
+```
+
+The imported run has a new ID. Check the original run, producer and source digest in its source description. Compare the `content_hash` of both bundles. They should match. Use the new run’s own review hash for any later export.
+
+A package can carry up to 64 MiB of file contents. Import copies regular files and records removals. It runs no code. Before testing imported software, choose an appropriate [execution environment](./execution.mdx).

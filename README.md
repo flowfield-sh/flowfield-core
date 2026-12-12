@@ -28,8 +28,9 @@ The command runs with your host account’s permissions. For a container, use `-
 
 ## Explore
 
-- [Primitives](docs/concepts.mdx) · [Architecture](docs/architecture.mdx) · [When to use Flowfield](docs/introduction.mdx)
+- [How Flowfield works](docs/concepts.mdx) · [Choose a workflow](docs/introduction.mdx) · [Primitive reference](docs/primitives.mdx)
 - [Configure an agent](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [GitHub and other inputs](docs/integrations.mdx)
+- [Environments](docs/execution.mdx) · [Trigger a workflow](docs/automation.mdx) · [Check multiple revisions](docs/matrix.mdx) · [Transfer files](docs/transfer.mdx)
 - [Review files](docs/review.mdx) · [Track usage](docs/metrics.mdx) · [Share a controller](docs/workspaces.mdx)
 - [Guide](docs/) · [CLI](docs/cli.mdx) · [MCP](docs/mcp-integration.mdx) · [Agent skill](factory/skills/flowfield/SKILL.md)
 - [Build and test](factory/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)

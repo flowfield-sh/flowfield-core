@@ -1,37 +1,70 @@
 ---
-title: "Work alone or with a team"
-description: "Choose where the store lives and who can start work."
+title: "Share a controller"
+description: "Let a trusted team use the same workflows, run history and files over SSH."
 ---
 
-## One person
+## Start with a project
 
-By default the binary keeps runs under `$HOME/.flowfield-factory`. Use `--home DIR` or `FLOWFIELD_FACTORY_HOME` to separate projects. Use the same store when returning to a job.
-
-Keep the store private on local disk. Snapshots, logs, prompts and HTML reports can include sensitive information. Don’t put credentials in command arguments or copy secrets into snapshots.
-
-## One controller for a trusted team
-
-Run the same binary under a dedicated account on a machine you control. That controller owns its tools, sign-ins, Docker images and private store. Teammates connect over SSH. Keep the directory off shared network drives.
-
-| Role | Scope |
-| --- | --- |
-| Viewer | Read runs, logs and files across the store. |
-| Operator | Also dispatch any registered workflow and stop runs. |
-| Controller owner | Choose recipes, register workflows, answer questions and recover interrupted jobs locally. |
-
-This is a shared trust boundary. Use separate accounts and stores for groups that shouldn’t see each other’s work.
-
-## Make a job repeatable
-
-Register only a passed run whose future execution you authorize. Its snapshot stays fixed when the upstream branch moves. Registration includes any worker permissions and potential charges. To adopt new code, run and register a new version.
+On a laptop the default store is `~/.flowfield-factory`. Set `--home DIR` or `FLOWFIELD_FACTORY_HOME` to move it. Use `--project NAME` for a store under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
 
 ```sh
-flowfield register site-v1 RUN_ID
-flowfield dispatch site-v1 --key request-42
+flowfield --project web project --owner web-team --keep-days 30
+flowfield --project web list
 ```
 
-If the connection drops, retry with the same actor, workflow and key. A new key requests new work. The controller permits one unfinished dispatch per workflow. A timer can invoke `tick` for bounded schedules.
+The owner is a label for the team responsible for the work. Everyone with access to this store can read its history and files. Project names organize data. For groups that should not share files, use separate operating system accounts and private stores.
 
-The remote operator can request this exact version with `flowfield remote team dispatch site-v1 --key request-42`, where `team` is a configured SSH alias. New recipes and [fresh issue inputs](./integrations.mdx) require a trusted caller on the controller. Remote roles apply to the whole store.
+## Register a workflow
 
-Follow the [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) for SSH key roles, schedules and remote file retrieval.
+On a dedicated controller, run the [site recipe](./tasks.mdx) and answer its review question. Use the same project for every command.
+
+```sh
+flowfield --project web register site-v1 RUN_ID
+flowfield --project web catalog
+```
+
+Registration makes a passed recipe runnable again on its original source. It grants future permission to use the controller’s tools, native sessions and credentials for those steps. Register only work the team may run. To change the code, run it again and register a new name.
+
+## Connect over SSH
+
+Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) to bind an SSH alias to the project. For a trusted team, give each member an operator key with a distinct actor name. The server chooses the project. Use the corresponding alias on the client.
+
+```sh
+flowfield remote team catalog
+flowfield remote team dispatch site-v1 --key review-42
+flowfield remote team show RUN_ID
+flowfield remote team logs RUN_ID verify
+```
+
+Team members can inspect results, dispatch registered work and stop runs. A viewer key is available for read-only access. Keep registration, policy changes, review answers and recovery on the controller. The gateway accepts one request per SSH session and cannot run an arbitrary recipe from a client.
+
+If you lose a reply, retry the same key. A fixed workflow identifies requests by workflow, actor and key. [Event workflows](./automation.mdx) share keys across callers. Only one unfinished dispatch can run per workflow.
+
+## Schedule repeated checks
+
+```sh
+flowfield --project web register nightly RUN_ID --every 86400 --count 7
+flowfield --project web tick
+```
+
+Use a controller timer to invoke `tick`. The first run is due immediately. Missed intervals coalesce. A failed schedule waits for a successful manual dispatch. Use `pause nightly` and `resume nightly` to control future starts. Choose a recipe that can finish unattended.
+
+## Watch a policy file
+
+```sh
+flowfield --project web project --policy /path/to/release-rules.md
+flowfield --project web project
+```
+
+Each new run records the current digest of the chosen file. A changed file blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection remains available. Review the new policy and apply the recipe in a fresh run. Re-register workflows that should follow the change.
+
+Flowfield detects changes to the file. Your checks and instructions define how to enforce its contents. Use [worker guidance](./agents/overview.mdx) for the other material a worker should read.
+
+## Manage working copies
+
+```sh
+flowfield --project web retention
+flowfield --project web retention --apply
+```
+
+The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. Use a separate backup and retention plan for long-lived evidence.

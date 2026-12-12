@@ -1,17 +1,24 @@
 ---
-title: "When to use Flowfield"
-description: "Choose the smallest operation that will help with the next decision."
+title: "Choose a workflow"
+description: "Start with the question you need answered. Your agent can use just the steps that help."
 ---
 
-For a question about the code or a small edit, the agent can usually work directly. Use Flowfield when the source revision, the execution environment or the evidence matters later.
+## Investigate a report
 
-| Request | What the agent can do |
-| --- | --- |
-| Does this bug still happen? | [Capture the issue](./integrations.mdx), reproduce it at the reported revision and check the current branch separately. |
-| Can I see the change before we apply it? | Save the changed files and run an [independent check](./tasks.mdx) on a fresh copy. |
-| Can we test those same files on another target? | [Pin the candidate](./review.mdx) and run a different recipe in the same store. |
-| Can I close my laptop? | Put the work on an [available controller](./workspaces.mdx), then reconnect by run ID. A detached job on a sleeping laptop still has to wait. |
-| Is this failure worth another attempt? | Read the logs and inspect a [selective retry](./review.mdx) before spending another worker session. |
-| What did the last three iterations cost? | [Group the runs](./metrics.mdx) and check which workers reported usage. |
+Ask the agent to [read the issue](./integrations.mdx) and reproduce the behavior on the affected revision. If the check already passes, investigate differences in inputs and environment before requesting a fix.
 
-For a backport, check each target revision for prerequisites and existing fixes before applying a change. Run both the focused regression test and the target’s suite. A patch can apply cleanly to code that behaves differently.
+## Build and check a change
+
+Ask the agent to save the files and [test them in a separate step](./tasks.mdx). For a new test later, [pin the same files](./review.mdx). To test several release branches, [run a matrix](./matrix.mdx).
+
+## Run work in the background
+
+Choose a [container or shared controller](./execution.mdx) when a program might open a window. Use a controller that will stay available if you close your laptop. [Check the queue](./troubleshooting.mdx) when you reconnect.
+
+## Automate a recurring task
+
+Register a successful recipe and [dispatch it with new data](./automation.mdx). Put a limit on repair attempts. Use a question when the next step depends on a human decision.
+
+## Hand work to a teammate
+
+Share a [run on the controller](./workspaces.mdx) or [transfer a reviewed package](./transfer.mdx). A teammate can see which files passed and use the same files in a new check.
