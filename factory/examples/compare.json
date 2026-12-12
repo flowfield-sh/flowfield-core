@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "title": "Order totals after a refund",
+  "parallel": 2,
+  "steps": [
+    {
+      "id": "original",
+      "image": "alpine:3.22",
+      "command": [
+        "sh",
+        "-c",
+        "printf 'paid 1200\\nrefunded 300\\n' | awk '{sum+=$2} END {print sum}' > total"
+      ],
+      "outputs": [
+        "total"
+      ]
+    },
+    {
+      "id": "candidate",
+      "image": "alpine:3.22",
+      "command": [
+        "sh",
+        "-c",
+        "printf 'paid 1200\\nrefunded 300\\n' | awk '{sum+=($1==\"refunded\" ? -$2 : $2)} END {print sum}' > total"
+      ],
+      "outputs": [
+        "total"
+      ]
+    },
+    {
+      "id": "verify",
+      "needs": [
+        "original",
+        "candidate"
+      ],
+      "image": "alpine:3.22",
+      "command": [
+        "sh",
+        "-ec",
+        "old=$(cat .inputs/original/artifacts/total); new=$(cat .inputs/candidate/artifacts/total); echo \"Before $old cents. After $new cents.\"; test \"$old\" = 1500; test \"$new\" = 900"
+      ]
+    }
+  ]
+}

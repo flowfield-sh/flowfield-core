@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<style>
+:root{color-scheme:light dark;--bg:#fcfcff;--ink:#182137;--sub:#56627a;--rule:#dde2ee;--wave:#495cce;--ok:#00755b;--bad:#b53520;--tint:#f0f3fa}
+@media(prefers-color-scheme:dark){:root{--bg:#151925;--ink:#eef3ff;--sub:#acbad1;--rule:#343d52;--wave:#a2aeff;--ok:#68dbbb;--bad:#ff9988;--tint:#202638}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{margin:auto;max-width:960px;padding:32px 5vw;overflow-wrap:anywhere}
+header{display:flex;align-items:center;justify-content:space-between;color:var(--sub);font-size:14px}
+header b{color:var(--ink);font-size:19px;letter-spacing:-.6px}
+header b:before{content:"";display:inline-block;width:23px;height:18px;vertical-align:-1px;margin-right:10px;transform:skew(-20deg);background:repeating-linear-gradient(90deg,var(--wave) 0 5px,transparent 5px 9px)}
+h1{font-size:clamp(26px,4vw,44px);line-height:1.12;letter-spacing:-.04em;margin:54px 0 18px}
+h2{font-size:19px;margin:40px 0 10px}h3{font-size:15px;margin:24px 0 6px}small{font-weight:400;color:var(--sub)}
+aside,footer{color:var(--sub);font-size:14px}footer{margin:32px 0}details{border-top:1px solid var(--rule)}
+details:last-of-type{border-bottom:1px solid var(--rule)}
+summary{display:grid;grid-template-columns:12px minmax(8em,1.1fr) 6em 2fr 5em;gap:12px;align-items:center;cursor:pointer;padding:17px 0}
+summary::-webkit-details-marker{display:none}summary:before{content:"›";color:var(--sub);font-size:20px}
+details[open] summary:before{transform:rotate(90deg)}summary:hover{color:var(--wave)}
+.track{background:var(--tint);height:12px;border-radius:3px;overflow:hidden}.track i{display:block;min-width:3px;height:100%;background:var(--wave);border-radius:3px}
+time{text-align:right;font-variant-numeric:tabular-nums}.passed{color:var(--ok)}.stopped,.failed{color:var(--bad)}.skipped{color:var(--sub)}
+section{padding:0 0 18px 24px}section p{margin:.5em 0}pre,code{font:14px/1.5 ui-monospace,monospace}pre{background:var(--tint);padding:14px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:620px){summary{grid-template-columns:10px 1fr auto auto;gap:8px;font-size:14px}.track{grid-column:2/-1;grid-row:2}main{padding-top:18px}h1{margin-top:30px}}
+</style>

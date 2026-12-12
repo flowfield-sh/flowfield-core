@@ -1,0 +1,197 @@
+use crate::{model::*, store::*};
+use anyhow::{Context, Result, ensure};
+use std::{
+    fs::{self, File},
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub fn resolve_images(plan: &mut Plan) -> Result<()> {
+    for step in &mut plan.steps {
+        if let Some(image) = &mut step.image {
+            let res = Command::new("docker")
+                .args(["image", "inspect", "--format", "{{.Id}}", image])
+                .output()
+                .context("Docker is required for this step")?;
+            ensure!(
+                res.status.success(),
+                "cannot resolve local image {image}: {}",
+                String::from_utf8_lossy(&res.stderr)
+            );
+            *image = String::from_utf8(res.stdout)?.trim().into();
+            ensure!(image.starts_with("sha256:"), "expected Docker image ID");
+        }
+    }
+    Ok(())
+}
+fn command(step: &Step, work: &Path, container: &str) -> Result<Command> {
+    let mut c = if let Some(image) = &step.image {
+        let mut c = Command::new("docker");
+        let path = work.to_str().context("non-UTF8 Docker path")?;
+        ensure!(!path.contains(','), "unsupported comma in Docker mount");
+        c.args([
+            "run",
+            "--rm",
+            "--init",
+            "--pull=never",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--pids-limit=128",
+            "--cpus=2",
+            "--memory=1g",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=128m",
+            "-e",
+            "HOME=/tmp",
+            "--name",
+            container,
+            "--user",
+            &format!("{}:{}", unsafe { libc::getuid() }, unsafe {
+                libc::getgid()
+            }),
+            "--mount",
+            &format!("type=bind,src={path},dst=/work"),
+            "-w",
+            "/work",
+            image,
+            &step.command[0],
+        ]);
+        c
+    } else {
+        let mut c = Command::new(&step.command[0]);
+        let scratch = work.parent().unwrap().join("scratch");
+        fs::create_dir(&scratch)?;
+        c.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &scratch)
+            .env("TMPDIR", &scratch)
+            .env("LANG", "en_US.UTF-8")
+            .env("CI", "1")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        c
+    };
+    c.args(&step.command[1..])
+        .current_dir(work)
+        .stdin(Stdio::null())
+        .process_group(0);
+    Ok(c)
+}
+fn kill_group(pid: u32, signal: i32) {
+    // A new process group belongs exclusively to this command.
+    unsafe {
+        libc::kill(-(pid as i32), signal);
+    }
+}
+struct ChildGuard(Child);
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        kill_group(self.0.id(), libc::SIGKILL);
+        let _ = self.0.wait();
+    }
+}
+fn collect(path: &Path, work: &Path, step: &Step, out: &mut Outcome) -> Result<()> {
+    for p in &step.outputs {
+        let source = file(work, p)
+            .with_context(|| format!("required output {} missing or unsafe", p.display()))?;
+        let key = format!("artifacts/{}", p.display());
+        let dest = path.join(&key);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::copy(source, &dest)?;
+        out.files.insert(key, hash(&dest)?);
+    }
+    Ok(())
+}
+fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outcome) -> Result<()> {
+    let d = dir.join("steps").join(&s.id);
+    fs::create_dir_all(&d)?;
+    let work = d.join("work");
+    copy(&dir.join("source"), &work)?;
+    for dep in &s.needs {
+        let base = work.join(".inputs").join(dep);
+        for key in run.results[dep].files.keys() {
+            let src = artifact_path(dir, run, dep, key)?;
+            let dest = base.join(key);
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::copy(src, dest)?;
+        }
+    }
+    let files = d.join("files");
+    fs::create_dir(&files)?;
+    let container = format!("ff-{}-{}", run.id, s.id);
+    let mut cmd = command(s, &work, &container)?;
+    let stdout = files.join("stdout");
+    let stderr = files.join("stderr");
+    cmd.stdout(File::create(&stdout)?)
+        .stderr(File::create(&stderr)?);
+    let stopping = || cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
+    if stopping() {
+        out.state = State::Stopped;
+        return Ok(());
+    }
+    let mut child = ChildGuard(
+        cmd.spawn()
+            .with_context(|| format!("launch {}", s.command[0]))?,
+    );
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.0.try_wait()? {
+            break status;
+        }
+        let reason = if stopping() {
+            Some("stopped by request")
+        } else if start.elapsed() >= Duration::from_secs(s.timeout_s) {
+            Some("timeout")
+        } else if stdout.metadata()?.len() + stderr.metadata()?.len() > 32 * 1024 * 1024 {
+            Some("output limit exceeded")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            out.note = reason.to_owned();
+            if s.image.is_some() {
+                let _ = Command::new("docker")
+                    .args(["rm", "-f", &container])
+                    .output();
+            }
+            kill_group(child.0.id(), libc::SIGTERM);
+            thread::sleep(Duration::from_millis(120));
+            kill_group(child.0.id(), libc::SIGKILL);
+            break child.0.wait()?;
+        }
+        thread::sleep(Duration::from_millis(35));
+    };
+    drop(child);
+    out.exit = status.code();
+    for (key, p) in [("stdout", &stdout), ("stderr", &stderr)] {
+        out.files.insert(key.into(), hash(p)?);
+    }
+    if out.note == "stopped by request" {
+        out.state = State::Stopped;
+    } else if status.success() && out.note.is_empty() {
+        ensure!(
+            stdout.metadata()?.len() + stderr.metadata()?.len() <= 32 * 1024 * 1024,
+            "output limit exceeded"
+        );
+        collect(&files, &work, s, out)?;
+        out.state = State::Passed;
+    } else if out.note.is_empty() {
+        out.note = format!("{status}");
+    }
+    Ok(())
+}
+pub fn perform(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool) -> Outcome {
+    let mut out = Outcome::new(State::Failed);
+    let start = Instant::now();
+    if let Err(e) = execute(dir, run, s, cancel, &mut out) {
+        out.note = format!("{e:#}");
+        out.state = State::Failed;
+    }
+    out.elapsed_ms = start.elapsed().as_millis() as u64;
+    out
+}

@@ -1,0 +1,221 @@
+use crate::model::*;
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Serialize, de::DeserializeOwned};
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+pub fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
+    serde_json::from_reader(File::open(path).with_context(|| format!("open {}", path.display()))?)
+        .with_context(|| format!("parse {}", path.display()))
+}
+pub fn atomic(path: &Path, data: &[u8]) -> Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("parent")?)?;
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    atomic(path, &serde_json::to_vec_pretty(value)?)
+}
+pub fn hash(p: &Path) -> Result<Artifact> {
+    let mut h = blake3::Hasher::new();
+    let bytes = std::io::copy(&mut File::open(p)?, &mut h)?;
+    Ok(Artifact {
+        hash: h.finalize().to_hex().to_string(),
+        bytes,
+    })
+}
+pub fn file(base: &Path, rel: &Path) -> Result<PathBuf> {
+    relative(rel)?;
+    let mut path = base.to_owned();
+    ensure!(base.symlink_metadata()?.is_dir(), "invalid root");
+    for part in rel.components() {
+        path.push(part);
+        ensure!(
+            !path.symlink_metadata()?.is_symlink(),
+            "symlink in {}",
+            rel.display()
+        )
+    }
+    ensure!(path.is_file(), "expected regular file {}", rel.display());
+    Ok(path)
+}
+fn each(dir: &Path, base: &Path, f: &mut impl FnMut(&Path, &Path) -> Result<()>) -> Result<()> {
+    let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            each(&path, base, f)?;
+        } else {
+            ensure!(
+                ty.is_file(),
+                "unsupported file (links and devices are excluded): {}",
+                path.display()
+            );
+            f(&path, path.strip_prefix(base)?)?;
+        }
+    }
+    Ok(())
+}
+pub fn copy(src: &Path, dest: &Path) -> Result<()> {
+    fs::create_dir(dest)?;
+    each(src, src, &mut |path, rel| {
+        let p = dest.join(rel);
+        fs::create_dir_all(p.parent().unwrap())?;
+        fs::copy(path, p)?;
+        Ok(())
+    })
+}
+pub fn tree(base: &Path) -> Result<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = blake3::Hasher::new();
+    each(base, base, &mut |path, rel| {
+        h.update(rel.as_os_str().as_encoded_bytes());
+        h.update(&[0]);
+        h.update(&(path.metadata()?.permissions().mode() & 0o111).to_le_bytes());
+        h.update(hash(path)?.hash.as_bytes());
+        Ok(())
+    })?;
+    Ok(h.finalize().to_hex().to_string())
+}
+fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let r = Command::new("git").current_dir(repo).args(args).output()?;
+    ensure!(
+        r.status.success(),
+        "git: {}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    Ok(r.stdout)
+}
+pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, String)> {
+    let src = dir.join("source");
+    fs::create_dir(&src)?;
+    let source = if let Some(base) = repo {
+        ensure!(
+            git(base, &["rev-parse", "--show-prefix"])?
+                .trim_ascii()
+                .is_empty(),
+            "--repo must point at the Git root"
+        );
+        if rev == "working" {
+            use std::os::unix::ffi::OsStrExt;
+            let paths = git(base, &["ls-files", "--cached", "-z"])?;
+            for p in paths.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                let rel = Path::new(std::ffi::OsStr::from_bytes(p));
+                if base.join(rel).try_exists()? {
+                    let path = file(base, rel)?;
+                    let dest = src.join(rel);
+                    fs::create_dir_all(dest.parent().unwrap())?;
+                    fs::copy(&path, &dest)?;
+                    ensure!(
+                        hash(&path)?.hash == hash(&dest)?.hash,
+                        "source changed while copying"
+                    );
+                }
+            }
+            "working (tracked only)".to_owned()
+        } else {
+            let sha = String::from_utf8(git(
+                base,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--end-of-options",
+                    &format!("{rev}^{{commit}}"),
+                ],
+            )?)?
+            .trim()
+            .to_owned();
+            let listing = git(base, &["ls-tree", "-r", "-z", &sha])?;
+            ensure!(
+                !listing
+                    .split(|b| *b == 0)
+                    .any(|p| p.starts_with(b"160000 ") || p.starts_with(b"120000 ")),
+                "submodules and symlinks are unsupported"
+            );
+            let mut child = Command::new("git")
+                .args(["archive", "--format=tar", &sha])
+                .current_dir(base)
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let unpack = Command::new("tar")
+                .args(["-xf", "-"])
+                .current_dir(&src)
+                .stdin(child.stdout.take().unwrap())
+                .status();
+            ensure!(
+                child.wait()?.success() && unpack?.success(),
+                "snapshot extraction failed"
+            );
+            sha
+        }
+    } else {
+        ensure!(rev == "HEAD", "--at requires --repo");
+        "empty".to_owned()
+    };
+    ensure!(
+        !src.join(".inputs").exists(),
+        "snapshot contains reserved .inputs"
+    );
+    Ok((source, tree(&src)?))
+}
+pub fn load(home: &Path, key: &str) -> Result<Run> {
+    name(key)?;
+    let r: Run = read(&home.join("runs").join(key).join("run.json"))?;
+    ensure!(r.id == key, "run ID mismatch");
+    Ok(r)
+}
+pub fn runs(home: &Path) -> Result<Vec<Run>> {
+    let mut out = vec![];
+    for e in fs::read_dir(home.join("runs"))? {
+        let e = e?;
+        if e.path().join("run.json").is_file() {
+            out.push(load(home, &e.file_name().to_string_lossy())?);
+        }
+    }
+    out.sort_by_key(|r| std::cmp::Reverse(r.created_ms));
+    Ok(out)
+}
+pub fn lock(p: &Path) -> Result<Option<File>> {
+    let f = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(p)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+pub fn log_text(path: &Path, limit: u64) -> Result<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = File::open(path)?;
+    let n = f.metadata()?.len();
+    let mut b = vec![];
+    if n > limit {
+        f.seek(SeekFrom::Start(n - limit))?;
+        b.extend_from_slice(b"... tail only ...\n");
+    }
+    f.take(limit).read_to_end(&mut b)?;
+    Ok(String::from_utf8_lossy(&b).into_owned())
+}
+pub fn artifact_path(dir: &Path, r: &Run, step: &str, artifact: &str) -> Result<PathBuf> {
+    name(step)?;
+    let Some(saved) = r.results.get(step).and_then(|o| o.files.get(artifact)) else {
+        bail!("unknown output {step}/{artifact}")
+    };
+    let p = file(
+        &dir.join("steps").join(step).join("files"),
+        Path::new(artifact),
+    )?;
+    ensure!(hash(&p)?.hash == saved.hash, "changed artifact {artifact}");
+    Ok(p)
+}

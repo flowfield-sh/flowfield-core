@@ -1,0 +1,196 @@
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+pub fn id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+pub fn name(key: &str) -> Result<()> {
+    ensure!(
+        !key.is_empty()
+            && key.len() <= 80
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+        "invalid identifier {key:?}"
+    );
+    Ok(())
+}
+pub fn relative(p: &Path) -> Result<()> {
+    ensure!(
+        p.components().next().is_some()
+            && p.components().all(|c| matches!(c, Component::Normal(_))),
+        "expected a relative file path: {}",
+        p.display()
+    );
+    Ok(())
+}
+fn timeout() -> u64 {
+    300
+}
+fn concurrency() -> usize {
+    2
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub version: u32,
+    pub title: String,
+    #[serde(default = "concurrency")]
+    pub parallel: usize,
+    pub steps: Vec<Step>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub id: String,
+    #[serde(default)]
+    pub needs: Vec<String>,
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub outputs: Vec<PathBuf>,
+    #[serde(default = "timeout")]
+    pub timeout_s: u64,
+    #[serde(default)]
+    pub resource: Option<String>,
+}
+impl Plan {
+    pub fn check(&self, local: bool) -> Result<()> {
+        ensure!(
+            self.version == 1 && !self.title.trim().is_empty(),
+            "expected version 1 and title"
+        );
+        ensure!(
+            (1..=128).contains(&self.steps.len()) && (1..=16).contains(&self.parallel),
+            "expected 1–128 steps and 1–16 parallel slots"
+        );
+        let mut keys = std::collections::HashSet::new();
+        for s in &self.steps {
+            name(&s.id)?;
+            ensure!(keys.insert(&s.id), "duplicate step {}", s.id);
+            ensure!(
+                (1..=86400).contains(&s.timeout_s),
+                "invalid timeout for {}",
+                s.id
+            );
+            ensure!(
+                !s.command.first().is_none_or(|c| c.is_empty()),
+                "{} needs a command",
+                s.id
+            );
+            if let Some(r) = &s.resource {
+                name(r)?;
+            }
+            for f in &s.outputs {
+                relative(f)?;
+                ensure!(!f.starts_with(".inputs"), ".inputs is reserved");
+            }
+            if let Some(image) = &s.image {
+                ensure!(
+                    !image.starts_with('-')
+                        && !image.is_empty()
+                        && !image.contains(char::is_whitespace),
+                    "invalid image"
+                );
+            } else {
+                ensure!(
+                    local,
+                    "{} would execute on the host. Select a Docker image or explicitly pass --allow-local for trusted work",
+                    s.id
+                );
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        while seen.len() < keys.len() {
+            let n = seen.len();
+            for s in &self.steps {
+                if s.needs.iter().all(|k| seen.contains(k)) {
+                    seen.insert(s.id.clone());
+                }
+            }
+            if n == seen.len() {
+                bail!(
+                    "cycle or missing dependency at {}",
+                    self.steps
+                        .iter()
+                        .find(|s| !seen.contains(&s.id))
+                        .context("dependency")?
+                        .id
+                )
+            }
+        }
+        Ok(())
+    }
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Stopped,
+    Skipped,
+}
+impl State {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Running | Self::Queued)
+    }
+}
+impl std::fmt::Display for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", format!("{self:?}").to_lowercase())
+    }
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Artifact {
+    pub hash: String,
+    pub bytes: u64,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Outcome {
+    pub state: State,
+    pub started_ms: u64,
+    pub elapsed_ms: u64,
+    pub exit: Option<i32>,
+    pub note: String,
+    pub files: BTreeMap<String, Artifact>,
+}
+impl Outcome {
+    pub fn new(state: State) -> Self {
+        Self {
+            state,
+            started_ms: now(),
+            elapsed_ms: 0,
+            exit: None,
+            note: String::new(),
+            files: BTreeMap::new(),
+        }
+    }
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Run {
+    pub id: String,
+    pub actor: String,
+    pub created_ms: u64,
+    pub ended_ms: Option<u64>,
+    pub state: State,
+    pub source: String,
+    pub snapshot: String,
+    pub plan: Plan,
+    pub parent: Option<String>,
+    pub results: BTreeMap<String, Outcome>,
+}
