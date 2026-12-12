@@ -2,6 +2,10 @@
 
 Experimental Rust runtime for coding agents on macOS and Linux. The existing Flowfield app and its data stay separate. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
 
+## What changed in 0.3.1
+
+[Two end-to-end trials](docs/studio.md) led to workstreams, multi-file delivery, reusable checked files, failure screenshots, and an export for worker usage. The offline viewer now embeds the Core logo and theme at compile time. Build from the repository checkout so `web/src/theme.css` and `web/public/assets/flowfield.svg` are available. The resulting binary still works by itself.
+
 ## Start with the preview
 
 On the `experiment/rust-factory` branch, run these commands inside `factory/`. Have Docker running with the Alpine image available. The comparison makes no model calls.

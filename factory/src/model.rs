@@ -62,6 +62,12 @@ pub struct Step {
     pub image: Option<String>,
     #[serde(default)]
     pub outputs: Vec<PathBuf>,
+    /// Optional evidence kept even when a check fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<PathBuf>,
+    /// Apply a predecessor's declared files to the private snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_from: Option<String>,
     #[serde(default = "timeout")]
     pub timeout_s: u64,
     #[serde(default)]
@@ -166,8 +172,18 @@ impl Plan {
             if let Some(r) = &s.resource {
                 name(r)?;
             }
+            if let Some(parent) = &s.workspace_from {
+                ensure!(
+                    s.needs.contains(parent) && s.saved.is_none() && s.question.is_none(),
+                    "workspace_from requires a direct dependency and executable step"
+                );
+            }
+            ensure!(
+                s.diagnostics.is_empty() || (!s.command.is_empty() || s.agent.is_some()),
+                "diagnostics require an executable step"
+            );
             let mut outputs = std::collections::HashSet::new();
-            for f in &s.outputs {
+            for f in s.outputs.iter().chain(&s.diagnostics) {
                 ensure!(
                     outputs.insert(f.to_string_lossy().to_ascii_lowercase()),
                     "duplicate output"

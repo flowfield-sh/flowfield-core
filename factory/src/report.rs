@@ -36,12 +36,20 @@ fn date(ms: u64) -> String {
     )
 }
 fn start(title: &str, badge: &str) -> String {
+    // Embed Core's palette and mark at build time. Reports never fetch assets or run JS.
+    let theme = include_str!("../../web/src/theme.css");
+    let (_, light) = theme.split_once(":root {").expect("Core light theme");
+    let (light, dark) = light.split_once(".dark {").expect("Core dark theme");
+    let dark = dark.split_once('}').expect("dark tokens").0;
+    let tokens = format!(":root {{{light} @media(prefers-color-scheme:dark){{:root {{{dark}}}}}");
+    let page = include_str!("report.html").replace("/* CORE_THEME */", &tokens);
+    let logo = include_str!("../../web/public/assets/flowfield.svg")
+        .replace("stroke=\"black\"", "stroke=\"currentColor\"")
+        .replace("<svg ", "<svg aria-hidden='true' ");
+    let title = escape(title);
     format!(
-        "{}<title>{} · Flowfield</title><main><header><b>Flowfield</b><span>{}</span></header><h1>{}</h1>",
-        include_str!("report.html"),
-        escape(title),
-        escape(badge),
-        escape(title)
+        "{page}<title>{title} · Flowfield</title><header><div><b>{logo}Flowfield</b><span>{}</span></div></header><main><h1>{title}</h1>",
+        escape(badge)
     )
 }
 fn preview(dir: &Path, r: &Run, step: &str, key: &str) -> Result<String> {
@@ -61,12 +69,16 @@ fn tokens(r: &Run) -> String {
     let Some(n) = u["tokens"].as_u64() else {
         return "Unknown".into();
     };
+    let mut digits = number(n);
+    if u["measured"] != u["attempts"] {
+        digits.push_str(" measured")
+    }
+    digits
+}
+fn number(n: u64) -> String {
     let mut digits = n.to_string();
     for i in (0..digits.len()).rev().step_by(3).skip(1) {
         digits.insert(i + 1, ',');
-    }
-    if u["measured"] != u["attempts"] {
-        digits.push_str(" measured")
     }
     digits
 }
@@ -76,9 +88,65 @@ fn passed(r: &Run) -> usize {
         .filter(|o| o.state == State::Passed)
         .count()
 }
-pub fn board(home: &Path) -> Result<PathBuf> {
-    let runs = runs(home)?;
-    let mut html = start("Runs", &format!("Snapshot · {}", date(now())));
+pub fn board(home: &Path, refresh: bool) -> Result<PathBuf> {
+    let all = runs(home)?;
+    if refresh {
+        for r in all.iter().filter(|r| !r.state.active()) {
+            let d = crate::engine::directory(home, r);
+            let Some(_guard) = lock(&d.join("owner"))? else {
+                continue;
+            };
+            let fresh = load(home, &r.id)?;
+            if !fresh.state.active() {
+                render(&d, &fresh)?;
+            }
+        }
+    }
+    let names = crate::stream::names(home)?;
+    for k in &names {
+        let items = crate::stream::group(home, k, &[])?;
+        index(home, &items, Some(k), &names)?;
+    }
+    index(home, &all, None, &names)
+}
+fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> Result<PathBuf> {
+    let mut html = start(
+        stream.unwrap_or("Runs"),
+        &format!("Snapshot · {}", date(now())),
+    );
+    if !names.is_empty() {
+        html.push_str("<nav aria-label='Workstreams'>");
+        for name in std::iter::once(None).chain(names.iter().map(|k| Some(k.as_str()))) {
+            let file = name
+                .map(|s| format!("stream-{s}.html"))
+                .unwrap_or_else(|| "index.html".into());
+            let selected = if name == stream {
+                "aria-current='page'"
+            } else {
+                ""
+            };
+            write!(
+                html,
+                "<a {selected} href='{file}'>{}</a>",
+                name.unwrap_or("All runs")
+            )?;
+        }
+        html.push_str("</nav>");
+    }
+    let usage = crate::stream::usage(runs);
+    if stream.is_some() && usage["attempts"] != 0 {
+        write!(
+            html,
+            "<aside>{} measured tokens · {} of {} agent steps metered · {} with reported cost</aside>",
+            usage["tokens"]
+                .as_u64()
+                .map(number)
+                .unwrap_or_else(|| "Unknown".into()),
+            usage["measured"],
+            usage["attempts"],
+            usage["priced"]
+        )?;
+    }
     let open = runs.iter().filter(|r| r.state == State::Waiting).count();
     let running = runs.iter().filter(|r| r.state.active()).count();
     write!(
@@ -124,7 +192,11 @@ pub fn board(home: &Path) -> Result<PathBuf> {
         }
     }
     html.push_str("<footer>Local snapshot. Run <code>flowfield-factory board</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
-    let path = home.join("index.html");
+    let path = home.join(
+        stream
+            .map(|k| format!("stream-{k}.html"))
+            .unwrap_or_else(|| "index.html".into()),
+    );
     atomic(&path, html.as_bytes())?;
     Ok(path)
 }
@@ -175,10 +247,13 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         )?;
     }
     if usage["attempts"] != 0 {
-        let cost = usage["reported_usd"]
+        let mut cost = usage["reported_usd"]
             .as_f64()
             .map(|v| format!("${v:.4}"))
             .unwrap_or_else(|| "Unknown".into());
+        if usage["priced"] != 0 && usage["priced"] != usage["attempts"] {
+            cost.push_str(" partial");
+        }
         write!(
             html,
             "<div>Agent tokens<strong>{}</strong></div><div>Reported cost<strong>{cost}</strong></div>",
@@ -217,7 +292,8 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         if !text.is_empty() {
             write!(
                 html,
-                "<div class='outcome'><b>{}</b> <span>{}</span></div>",
+                "<div class='outcome' data-state='{}'><b>{}</b> <span>{}</span></div>",
+                r.state,
                 escape(&step.id),
                 text.trim()
             )?;
@@ -230,6 +306,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         &r.snapshot[..12],
         escape(&r.actor)
     )?;
+    let mut image_budget = 4 * 1024 * 1024;
     for step in &r.plan.steps {
         let Some(out) = r.results.get(&step.id) else {
             write!(html, "<p>{} · pending</p>", escape(&step.id))?;
@@ -300,7 +377,11 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         } else {
             format!("{:?}", step.command)
         };
-        write!(html, "<code>{}</code>", escape(&command))?;
+        if out.state == State::Waiting {
+            html.push_str("<p>The next step will wait for an answer. No worker is running.</p>");
+        } else {
+            write!(html, "<code>{}</code>", escape(&command))?;
+        }
         if let Some(u) = &out.usage {
             write!(
                 html,
@@ -308,10 +389,40 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
                 u.total, u.input, u.output
             )?;
         }
-        if !out.note.is_empty() {
+        if let Some(cached) = out.usage.as_ref().and_then(|u| u.cached) {
+            write!(
+                html,
+                "<p>{} cached input tokens, included in the input count</p>",
+                number(cached)
+            )?;
+        }
+        if !out.note.is_empty() && out.state != State::Waiting {
             write!(html, "<p>{}</p>", escape(&out.note))?;
         }
         for (key, a) in &out.files {
+            if (key.starts_with("artifacts/") || key.starts_with("diagnostics/"))
+                && key.ends_with(".png")
+                && a.bytes <= image_budget
+            {
+                use base64::{Engine, engine::general_purpose::STANDARD};
+                let data = std::fs::read(artifact_path(dir, r, &step.id, key)?)?;
+                if data.starts_with(b"\x89PNG\r\n\x1a\n")
+                    && data.len() >= 24
+                    && [16, 20]
+                        .iter()
+                        .all(|i| u32::from_be_bytes(data[*i..*i + 4].try_into().unwrap()) <= 8192)
+                {
+                    let key = escape(key);
+                    write!(
+                        html,
+                        "<h3>{key}</h3><img alt='{key}' loading='lazy' src='data:image/png;base64,{}'><small>Blake3 · <code>{}</code></small>",
+                        STANDARD.encode(data),
+                        a.hash
+                    )?;
+                    image_budget -= a.bytes;
+                    continue;
+                }
+            }
             let text = preview(dir, r, &step.id, key)?;
             if a.bytes == 0 {
                 continue;

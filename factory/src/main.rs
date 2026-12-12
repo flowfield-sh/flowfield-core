@@ -8,6 +8,7 @@ mod mcp;
 mod model;
 mod report;
 mod store;
+mod stream;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use model::*;
@@ -196,6 +197,15 @@ enum Action {
         #[arg(long, default_value = "stdout")]
         file: String,
     },
+    /// Inspect a step's complete artifact set or deliver that exact set to a new directory.
+    Bundle {
+        id: String,
+        step: String,
+        #[arg(long, requires = "hash")]
+        to: Option<PathBuf>,
+        #[arg(long, requires = "to")]
+        hash: Option<String>,
+    },
     /// Copy a reviewed, verified artifact to a new file.
     Export {
         id: String,
@@ -216,7 +226,20 @@ enum Action {
         confirm_clean: bool,
     },
     /// Build a local HTML index of all runs in this store.
-    Board,
+    Board {
+        /// Rebuild inactive reports from verified evidence before indexing them.
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// Export completed native attempts for a workstream, without prompts, paths or logs.
+    Usage {
+        stream: String,
+    },
+    /// Group runs across revisions. Supply no IDs to read a workstream.
+    Stream {
+        name: String,
+        ids: Vec<String>,
+    },
     Report {
         id: String,
     },
@@ -235,9 +258,13 @@ fn summary(home: &Path, r: &Run) -> Value {
             let Some(v) = r.results.get(key) else {
                 return json!({"id":key, "state":"pending", "note":""});
             };
+            let alert=if v.state==State::Running && s.agent.is_some(){
+                let path=engine::directory(home,r).join("steps").join(key).join("files/stderr");
+                log_text(&path,4096).ok().and_then(|log|agent::retry_notice(&log))
+            }else{None};
             json!({
-                "id":key, "state":v.state, "usage":v.usage, "exit":v.exit, "note":v.note,
-                "elapsed_ms":v.elapsed_ms, "reused":v.reused, "evidence":v.files,
+                "id":key, "state":v.state, "usage":v.usage, "exit":v.exit, "note":alert.unwrap_or(&v.note),
+                "elapsed_ms":if matches!(v.state,State::Running|State::Waiting){now().saturating_sub(v.started_ms)}else{v.elapsed_ms}, "reused":v.reused, "evidence":v.files,
                 "files":v.files.keys().collect::<Vec<_>>(), "question":s.question,
                 "resource":s.resource, "image":s.image, "harness":s.agent.as_ref().map(|a|a.harness)
             })
@@ -503,6 +530,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         Action::Recover { id, confirm_clean } => {
             summary(home, &maintenance::recover(home, &id, confirm_clean)?)
         }
+        Action::Bundle { id, step, to, hash } => {
+            maintenance::bundle(home, &id, &step, to.as_deref(), hash.as_deref())?
+        }
         Action::Export {
             id,
             step,
@@ -511,7 +541,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             hash,
         } => maintenance::export(home, &id, &step, &file, &hash, &destination)?,
         Action::Clean { id } => maintenance::clean(home, &id)?,
-        Action::Board => json!(report::board(home)?),
+        Action::Board { refresh } => json!(report::board(home, refresh)?),
+        Action::Usage { stream } => stream::ledger(home, &stream)?,
+        Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
         Action::Report { id } => {
             let r = load(home, &id)?;
             let d = engine::directory(home, &r);
@@ -569,7 +601,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if home.as_os_str().is_empty() {
         bail!("empty home")
     }
-    for k in ["runs", "locks", "catalog", "requests"] {
+    for k in ["runs", "locks", "catalog", "requests", "streams"] {
         fs::create_dir_all(home.join(k))?
     }
     let home = home.canonicalize()?;

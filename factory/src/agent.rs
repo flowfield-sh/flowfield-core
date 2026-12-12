@@ -235,19 +235,36 @@ pub fn finish(h: Harness, wire: &Path, stdout: &Path) -> Result<Option<Usage>> {
     fs::write(stdout, text)?;
     Ok(tokens)
 }
-pub fn totals(r: &crate::model::Run) -> Value {
-    let attempts: Vec<_> = r
-        .plan
+/// A bounded status hint. Never expose raw provider diagnostics in summary or MCP responses.
+pub fn retry_notice(log: &str) -> Option<&'static str> {
+    let line = log
+        .lines()
+        .rev()
+        .find(|s| s.contains("retrying sampling request"))?;
+    if line.contains("429") {
+        Some("Provider reported a rate limit. The harness requested a retry.")
+    } else if line.contains("capacity") {
+        Some("Provider reported capacity pressure. The harness requested a retry.")
+    } else {
+        Some("The harness reported a retry.")
+    }
+}
+pub fn attempts(
+    r: &crate::model::Run,
+) -> impl Iterator<Item = (&crate::model::Step, &crate::model::Outcome)> {
+    r.plan
         .steps
         .iter()
         .filter(|s| s.agent.is_some())
-        .filter_map(|s| r.results.get(&s.id))
-        .filter(|o| {
+        .filter_map(|s| r.results.get(&s.id).map(|o| (s, o)))
+        .filter(|(_, o)| {
             !o.reused
                 && o.state != crate::model::State::Skipped
                 && !(o.state == crate::model::State::Stopped && o.files.is_empty())
         })
-        .collect();
+}
+pub fn totals(r: &crate::model::Run) -> Value {
+    let attempts: Vec<_> = attempts(r).map(|(_, o)| o).collect();
     let measured: Vec<_> = attempts.iter().filter_map(|o| o.usage.as_ref()).collect();
     let sum = (!measured.is_empty()).then(|| measured.iter().map(|u| u.total).sum::<u64>());
     let prices: Vec<_> = measured.iter().filter_map(|u| u.reported_usd).collect();

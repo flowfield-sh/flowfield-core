@@ -653,3 +653,132 @@ fn skill_install_matches_shipped_file() {
     assert!(o.status.success());
     assert_eq!(o.stdout, include_bytes!("../skills/flowfield/SKILL.md"));
 }
+
+#[test]
+fn exact_bundle_and_private_workspace() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    let p = recipe(
+        root,
+        json!({"version":1,"title":"Build files","steps":[
+            {"id":"make","command":["sh","-ec","mkdir src; printf original > src/app; printf theme > css; printf internal > trace"],"outputs":["src/app","css"],"diagnostics":["trace"]},
+            {"id":"check","needs":["make"],"workspace_from":"make","command":["sh","-ec","test ! -e trace; cat src/app css; printf edit > src/app"],"expect":"originaltheme"}
+        ]}),
+    );
+    let r = ff(root, &["apply", &p, "--allow-local"], 0);
+    let id = r["id"].as_str().unwrap();
+    let manifest = ff(root, &["bundle", id, "make"], 0);
+    let digest = manifest["hash"].as_str().unwrap();
+    let dest = root.join("checked");
+    let deliver = |hash: &str, exit| {
+        ff(
+            root,
+            &[
+                "bundle",
+                id,
+                "make",
+                "--to",
+                dest.to_str().unwrap(),
+                "--hash",
+                hash,
+            ],
+            exit,
+        )
+    };
+    deliver("bad", 2);
+    assert!(!dest.exists());
+    fs::create_dir(&dest).unwrap();
+    deliver(digest, 2);
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+    fs::remove_dir(&dest).unwrap();
+    deliver(digest, 0);
+    assert_eq!(
+        fs::read_to_string(dest.join("src/app")).unwrap(),
+        "original"
+    );
+    assert_eq!(fs::read_to_string(dest.join("css")).unwrap(), "theme");
+    assert!(!dest.join("trace").exists());
+    deliver(digest, 2);
+    fs::write(
+        root.join("runs")
+            .join(id)
+            .join("steps/make/files/artifacts/css"),
+        "edited",
+    )
+    .unwrap();
+    ff(root, &["bundle", id, "make"], 2);
+    ff(root, &["board", "--refresh"], 2);
+    let p = recipe(
+        root,
+        json!({"version":1,"title":"No direct edge","steps":[{"id":"check","command":["true"],"workspace_from":"absent"}]}),
+    );
+    ff(root, &["plan", &p], 2);
+}
+
+#[test]
+fn failed_checks_retain_diagnostics_without_delivery() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"No handoff","steps":[
+            {"id":"verify","command":["sh","-ec","printf fail > reason; ln -s reason link; exit 8"],"diagnostics":["reason","link","missing"]},
+            {"id":"later","needs":["verify"],"command":["true"]}
+        ]}),
+    );
+    let r = ff(d, &["apply", &p, "--allow-local"], 1);
+    let id = r["id"].as_str().unwrap();
+    assert_eq!(r["steps"][0]["exit"], 8);
+    assert_eq!(r["steps"][1]["state"], "skipped");
+    ff(d, &["clean", id], 0);
+    assert_eq!(
+        ff(d, &["logs", id, "verify", "diagnostics/reason"], 0),
+        "fail"
+    );
+    ff(d, &["logs", id, "verify", "diagnostics/link"], 2);
+    ff(d, &["bundle", id, "verify"], 2);
+    let p = recipe(
+        d,
+        json!({"version":1,"title":"bad path","steps":[{"id":"x","command":["true"],"diagnostics":["../bad"]}]}),
+    );
+    ff(d, &["plan", &p], 2);
+}
+
+#[test]
+fn workstream_ledger_is_scoped_idempotent_and_private() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let a = ff(
+        d,
+        &["run", "--allow-local", "--", "printf", "hidden-value"],
+        0,
+    );
+    let id = a["id"].as_str().unwrap();
+    // A synthetic persisted native outcome keeps this test offline.
+    let path = d.join("runs").join(id).join("run.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    record["plan"]["steps"][0]["command"] = json!([]);
+    record["plan"]["steps"][0]["agent"] = json!({"harness":"codex","prompt":"hidden-prompt"});
+    record["results"]["run"]["usage"] =
+        json!({"input":75,"output":6,"cached":55,"total":81,"reported_usd":null});
+    fs::write(&path, record.to_string()).unwrap();
+    let other = ff(d, &["run", "--allow-local", "--", "true"], 0);
+    let unrelated = other["id"].as_str().unwrap();
+    ff(d, &["stream", "../bad", id], 2);
+    ff(d, &["stream", "example", id, id], 0);
+    let one = ff(d, &["stream", "example", id], 0);
+    assert_eq!(one["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(one["usage"]["tokens"], 81);
+    ff(d, &["stream", "example", unrelated, "not-a-run"], 2);
+    let usage = ff(d, &["usage", "example"], 0);
+    assert_eq!(usage["events"].as_array().unwrap().len(), 1);
+    assert_eq!(usage["events"][0]["cached_input_tokens"], 55);
+    assert!(usage["events"][0]["reported_usd"].is_null());
+    assert!(!usage.to_string().contains("hidden-"));
+    ff(d, &["board", "--refresh"], 0);
+    let board = fs::read_to_string(d.join("stream-example.html")).unwrap();
+    assert!(board.contains(id) && !board.contains(unrelated));
+    assert!(board.contains("--primary: #315f80") && board.contains("prefers-color-scheme:dark"));
+    assert!(board.contains("<svg aria-hidden=") && !board.contains("@import"));
+    assert!(!board.contains("<script"));
+}

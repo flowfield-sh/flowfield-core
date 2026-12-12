@@ -143,3 +143,61 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     report::render(&dir, &r)?;
     Ok(r)
 }
+
+/// Bind review to the run, producer, file names and contents. Never partially publish a tree.
+pub fn bundle(
+    home: &Path,
+    id: &str,
+    step: &str,
+    to: Option<&Path>,
+    expected: Option<&str>,
+) -> Result<Value> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    let run = load(home, id)?;
+    ensure!(
+        run.state == State::Passed,
+        "only passed runs can deliver bundles"
+    );
+    let outcome = run.results.get(step).context("unknown producer")?;
+    ensure!(outcome.state == State::Passed, "step did not pass");
+    let mut files = std::collections::BTreeMap::new();
+    let dir = directory(home, &run);
+    for (key, a) in &outcome.files {
+        if let Some(rel) = key.strip_prefix("artifacts/") {
+            relative(Path::new(rel))?;
+            ensure!(
+                !rel.split('/').any(|s| s.eq_ignore_ascii_case(".git")),
+                "reserved Git path"
+            );
+            artifact_path(&dir, &run, step, key)?;
+            files.insert(rel, a);
+        }
+    }
+    ensure!(!files.is_empty(), "step has no declared files");
+    let digest = blake3::hash(&serde_json::to_vec(&("bundle-v1", id, step, &files))?)
+        .to_hex()
+        .to_string();
+    if let Some(dest) = to {
+        ensure!(
+            expected == Some(&digest),
+            "reviewed bundle hash does not match"
+        );
+        let parent = dest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let stage = tempfile::Builder::new()
+            .prefix(".bundle-")
+            .tempdir_in(parent)?;
+        for (rel, a) in &files {
+            let target = stage.path().join(rel);
+            fs::create_dir_all(target.parent().context("parent")?)?;
+            let path = artifact_path(&dir, &run, step, &format!("artifacts/{rel}"))?;
+            write_new(&target, &a.hash, File::open(path)?)?;
+        }
+        renameat_with(CWD, stage.path(), CWD, dest, RenameFlags::NOREPLACE)
+            .context("bundle needs a new directory on a filesystem supporting exclusive rename")?;
+        let _ = stage.keep();
+    }
+    Ok(json!({"run":id,"step":step,"files":files,"hash":digest,"directory":to}))
+}

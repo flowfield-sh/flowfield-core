@@ -124,6 +124,30 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             fs::copy(src, dest)?;
         }
     }
+    if let Some(parent) = &s.workspace_from {
+        let mut count = 0;
+        for (key, receipt) in &run.results[parent].files {
+            let Some(rel) = key.strip_prefix("artifacts/") else {
+                continue;
+            };
+            relative(Path::new(rel))?;
+            ensure!(
+                !rel.split('/')
+                    .any(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".inputs")),
+                "reserved workspace path"
+            );
+            let from = artifact_path(dir, run, parent, key)?;
+            let target = work.join(rel);
+            fs::create_dir_all(target.parent().context("overlay parent")?)?;
+            fs::copy(from, &target)?;
+            ensure!(
+                hash(&target)?.hash == receipt.hash,
+                "workspace input changed"
+            );
+            count += 1;
+        }
+        ensure!(count > 0, "workspace_from step has no declared artifacts");
+    }
     let files = d.join("files");
     fs::create_dir(&files)?;
     if let Some(saved) = &s.saved {
@@ -266,6 +290,31 @@ pub fn perform(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool) -> Outcome 
     if let Err(e) = execute(dir, run, s, cancel, &mut out) {
         out.note = format!("{e:#}");
         out.state = State::Failed;
+    }
+    // Diagnostics are optional and kept separate from transferable outputs. Failure of
+    // a diagnostic must never hide the actual command's status.
+    for path in &s.diagnostics {
+        let capture = || -> Result<(String, Artifact)> {
+            let step = dir.join("steps").join(&s.id);
+            let src = file(&step.join("work"), path)?;
+            ensure!(
+                src.metadata()?.len() <= 16 * 1024 * 1024,
+                "diagnostic too large"
+            );
+            let key = format!("diagnostics/{}", path.display());
+            let dest = step.join("files").join(&key);
+            fs::create_dir_all(dest.parent().context("parent")?)?;
+            fs::copy(src, &dest)?;
+            Ok((key, hash(&dest)?))
+        };
+        match capture() {
+            Ok((key, a)) => {
+                out.files.insert(key, a);
+            }
+            Err(_) => out
+                .note
+                .push_str(&format!(" Diagnostic unavailable: {}.", path.display())),
+        }
     }
     out.elapsed_ms = start.elapsed().as_millis() as u64;
     out
