@@ -29,6 +29,9 @@ pub fn resolve_images(plan: &mut Plan) -> Result<()> {
     Ok(())
 }
 fn command(step: &Step, work: &Path, container: &str) -> Result<Command> {
+    if let Some(agent) = &step.agent {
+        return Ok(crate::agent::command(agent, work));
+    }
     let mut c = if let Some(image) = &step.image {
         let mut c = Command::new("docker");
         let path = work.to_str().context("non-UTF8 Docker path")?;
@@ -125,19 +128,22 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     fs::create_dir(&files)?;
     let container = format!("ff-{}-{}", run.id, s.id);
     let mut cmd = command(s, &work, &container)?;
-    let stdout = files.join("stdout");
+    let answer = files.join("stdout");
+    let stdout = if s.agent.is_some() {
+        d.join("protocol")
+    } else {
+        answer.clone()
+    };
     let stderr = files.join("stderr");
     cmd.stdout(File::create(&stdout)?)
-        .stderr(File::create(&stderr)?);
+        .stderr(File::create(&stderr)?)
+        .stdin(Stdio::null());
     let stopping = || cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
     if stopping() {
         out.state = State::Stopped;
         return Ok(());
     }
-    let mut child = ChildGuard(
-        cmd.spawn()
-            .with_context(|| format!("launch {}", s.command[0]))?,
-    );
+    let mut child = ChildGuard(cmd.spawn().with_context(|| format!("launch {}", s.id))?);
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.0.try_wait()? {
@@ -168,16 +174,36 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     };
     drop(child);
     out.exit = status.code();
-    for (key, p) in [("stdout", &stdout), ("stderr", &stderr)] {
-        out.files.insert(key.into(), hash(p)?);
+    out.files.insert("stderr".into(), hash(&stderr)?);
+    if let Some(a) = &s.agent {
+        if stdout.metadata()?.len() > 32 * 1024 * 1024 {
+            fs::remove_file(&stdout)?;
+            anyhow::bail!("output limit exceeded")
+        }
+        let result = crate::agent::finish(a.harness, &stdout, &answer);
+        if status.success() && out.note.is_empty() {
+            out.usage = result?;
+        } else if let Ok(u) = result {
+            out.usage = u;
+        }
+    }
+    if answer.is_file() {
+        out.files.insert("stdout".into(), hash(&answer)?);
     }
     if out.note == "stopped by request" {
         out.state = State::Stopped;
     } else if status.success() && out.note.is_empty() {
         ensure!(
-            stdout.metadata()?.len() + stderr.metadata()?.len() <= 32 * 1024 * 1024,
+            answer.metadata()?.len() + stderr.metadata()?.len() <= 32 * 1024 * 1024,
             "output limit exceeded"
         );
+        if let Some(expected) = &s.expect {
+            let actual = fs::read_to_string(&answer)?;
+            ensure!(
+                actual.trim_end_matches(['\r', '\n']) == expected,
+                "stdout mismatch. Expected {expected:?}. Inspect logs for the observed result."
+            );
+        }
         collect(&files, &work, s, out)?;
         out.state = State::Passed;
     } else if out.note.is_empty() {

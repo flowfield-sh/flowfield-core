@@ -205,3 +205,38 @@ fn recorded_source_is_immutable() {
     assert_eq!(cmp["first_difference"]["left"], "base");
     assert_eq!(cmp["first_difference"]["right"], "dirty");
 }
+
+#[test]
+fn assertions_gates_and_limits() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let wrong = ff(
+        d,
+        &[
+            "run",
+            "--expect",
+            "900",
+            "--allow-local",
+            "--",
+            "printf",
+            "1500",
+        ],
+        1,
+    );
+    assert_eq!(wrong["steps"][0]["exit"], 0);
+    assert!(
+        wrong["steps"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("mismatch")
+    );
+    let p = json!({"version":1,"title":"Input","steps":[{"id":"first","command":["printf","original"]},{"id":"ask","needs":["first"],"question":"Which name?"},{"id":"finish","needs":["ask","first"],"command":["cat",".inputs/ask/stdout",".inputs/first/stdout"],"expect":"neworiginal"}]});
+    let r = ff(d, &["apply", &recipe(d, p), "--allow-local"], 3);
+    let id = r["id"].as_str().unwrap();
+    let a = ff(d, &["answer", id, "ask", "new"], 0);
+    assert_eq!(a["state"], "passed");
+    ff(d, &["answer", id, "ask", "replace"], 2);
+    let p = json!({"version":1,"title":"Input","steps":[{"id":"costly","agent":{"harness":"codex","prompt":"test"}}]});
+    let deny = ff(d, &["apply", &recipe(d, p)], 2);
+    assert!(deny["error"].as_str().unwrap().contains("allowance"));
+}

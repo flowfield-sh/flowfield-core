@@ -41,3 +41,26 @@ Host commands require `--allow-local`. They receive an isolated working copy and
 ## Development
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. Ordinary tests run offline after fetching dependencies and make no model calls. The [Flowfield skill](skills/flowfield/SKILL.md) documents the contract for a host agent.
+
+## Native agents and questions
+
+Run `flowfield-factory doctor` to find executables. Check sign-in and any quota before calling a native harness. Use `flowfield-factory skill` to print the included instructions. Place them in the selected host's skill directory as `flowfield/SKILL.md`. Keep existing skills intact.
+
+```sh
+flowfield-factory agent codex "Review total.py and explain how it treats refunds" --repo /path/to/fixture
+```
+
+Direct `agent` explicitly requests one native session. In a recipe declare `agent` with `harness` (codex, claude or pi), `prompt`, an optional `model` and optional `write`. Native agents run locally with their own authentication and permissions. They default to read-oriented tools. They can access more than the current directory. Use them only in trusted environments. For isolation, run the entire factory on a dedicated machine. A command's `image` applies only to that step.
+
+Pass `--agents N` on apply or repeat to bound the number of declared native sessions. Default zero. This is separate from permitting host commands. It cannot police arbitrary work performed by a trusted program. Steps can include `expect` to require exact UTF-8 stdout with trailing line endings ignored. Missing or incorrect evidence fails the step regardless of exit status. A `question` pauses at a durable checkpoint and returns exit 3. `answer ID STEP TEXT` continues it and supplies TEXT to dependents as stdout. `--reject` fails that step. This is a workflow decision in a trusted store. It grants no Git privileges.
+
+The [repair fixture](examples/repair.json) is an opt-in live exercise. It uses one Codex call and the installed Docker images python:3.13-alpine and alpine:3.22. Put [total.py](examples/total.py) at the root of an otherwise disposable Git repository and commit it there. Then use these commands from the factory directory.
+
+```sh
+flowfield-factory plan examples/repair.json
+flowfield-factory apply examples/repair.json --repo /path/to/fixture --agents 1
+flowfield-factory logs RUN_ID repair artifacts/total.py
+flowfield-factory answer RUN_ID review 'Keep the verified fixture'
+```
+
+Each native step must report a completed answer. Captured token usage belongs to that step. Codex counts cached input inside input. Claude and Pi add disjoint cache components. Unknown counters and prices remain unknown. Harness-reported dollar values may be estimates. Outside conversations and nested model usage are outside the meter.

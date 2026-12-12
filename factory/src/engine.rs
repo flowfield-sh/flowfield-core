@@ -17,9 +17,14 @@ pub fn create(
     repo: Option<&Path>,
     at: &str,
     local: bool,
+    agents: usize,
     parent: Option<&Run>,
 ) -> Result<Run> {
     plan.check(local)?;
+    ensure!(
+        plan.steps.iter().filter(|s| s.agent.is_some()).count() <= agents,
+        "agent allowance exceeded. Set --agents N for authorized native sessions"
+    );
     execute::resolve_images(&mut plan)?;
     let id = id();
     let tmp = tempfile::Builder::new().prefix("stage-").tempdir_in(home)?;
@@ -74,6 +79,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     let _guard = lock(&dir.join("owner"))?.context("another supervisor owns the run")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Queued, "run is not queued");
+    r.plan.check(true)?;
     ensure!(tree(&dir.join("source"))? == r.snapshot, "changed source");
     let cancel = Arc::new(AtomicBool::new(false));
     for sig in [libc::SIGINT, libc::SIGTERM] {
@@ -117,6 +123,18 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             if r.results.values().filter(|o| o.state.active()).count() >= r.plan.parallel {
                 break;
             }
+            if let Some(q) = &step.question {
+                if r.results.values().any(|o| o.state.active()) {
+                    continue;
+                }
+                let mut pending = Outcome::new(State::Waiting);
+                pending.note = q.clone();
+                r.results.insert(step.id.clone(), pending);
+                r.state = State::Waiting;
+                save(&record, &r)?;
+                report::render(&dir, &r)?;
+                return Ok(r);
+            }
             let lease = if let Some(k) = &step.resource {
                 let Some(l) = lock(&home.join("locks").join(k))? else {
                     continue;
@@ -158,14 +176,42 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         let _ = w.join();
     }
     r.ended_ms = Some(now());
-    r.state = if r.results.values().any(|o| o.state == State::Stopped) {
+    r.state = if dir.join("stop").exists() || r.results.values().any(|o| o.state == State::Stopped)
+    {
         State::Stopped
     } else if r.results.values().all(|o| o.state == State::Passed) {
         State::Passed
     } else {
         State::Failed
     };
-    save(&record, &r)?;
     report::render(&dir, &r)?;
+    save(&record, &r)?;
+    Ok(r)
+}
+
+pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) -> Result<Run> {
+    name(key)?;
+    name(step)?;
+    ensure!(!answer.trim().is_empty(), "empty response");
+    let dir = home.join("runs").join(key);
+    let _guard = lock(&dir.join("owner"))?.context("run still being updated")?;
+    let mut r = load(home, key)?;
+    ensure!(r.state == State::Waiting, "no pending question");
+    let o = r.results.get_mut(step).context("unknown question")?;
+    ensure!(o.state == State::Waiting, "question already resolved");
+    let files = dir.join("steps").join(step).join("files");
+    fs::create_dir_all(&files)?;
+    atomic(&files.join("stdout"), answer.as_bytes())?;
+    o.files
+        .insert("stdout".into(), hash(&files.join("stdout"))?);
+    o.elapsed_ms = now().saturating_sub(o.started_ms);
+    o.state = if reject { State::Failed } else { State::Passed };
+    o.note = format!(
+        "{} by {}",
+        if reject { "Rejected" } else { "Answered" },
+        std::env::var("USER").unwrap_or_else(|_| "local".into())
+    );
+    r.state = State::Queued;
+    save(&dir.join("run.json"), &r)?;
     Ok(r)
 }

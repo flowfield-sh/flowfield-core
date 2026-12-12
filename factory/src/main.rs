@@ -1,3 +1,4 @@
+mod agent;
 mod engine;
 mod execute;
 mod model;
@@ -36,6 +37,9 @@ struct Start {
     /// Permit trusted host commands. These are not sandboxed.
     #[arg(long)]
     allow_local: bool,
+    /// Maximum number of native agent steps permitted.
+    #[arg(long, default_value_t = 0)]
+    agents: usize,
     #[arg(long)]
     detach: bool,
 }
@@ -49,10 +53,37 @@ enum Action {
         image: Option<String>,
         #[arg(long = "output")]
         outputs: Vec<PathBuf>,
+        #[arg(long)]
+        expect: Option<String>,
         #[arg(long, default_value_t = 300)]
         timeout: u64,
         #[arg(last = true, required = true)]
         command: Vec<String>,
+    },
+    /// Delegate one bounded task using an installed native harness.
+    Agent {
+        #[command(flatten)]
+        start: Start,
+        harness: agent::Harness,
+        prompt: String,
+        #[arg(long)]
+        write: bool,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long = "output")]
+        outputs: Vec<PathBuf>,
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    /// Answer a paused recipe step and continue its remaining work.
+    Answer {
+        id: String,
+        step: String,
+        answer: String,
+        #[arg(long)]
+        reject: bool,
+        #[arg(long)]
+        detach: bool,
     },
     /// Run a versioned recipe.
     Apply {
@@ -69,9 +100,15 @@ enum Action {
         id: String,
         #[arg(long)]
         allow_local: bool,
+        #[arg(long, default_value_t = 0)]
+        agents: usize,
         #[arg(long)]
         detach: bool,
     },
+    /// Print agent instructions for installation in a host skill directory.
+    Skill,
+    /// Check which executable names are discoverable without starting them.
+    Doctor,
     List,
     Show {
         id: String,
@@ -109,8 +146,8 @@ enum Action {
     },
 }
 fn summary(home: &Path, r: &Run) -> Value {
-    let steps:Vec<_>=r.results.iter().map(|(key,v)|json!({"id":key,"state":v.state,"exit":v.exit,"note":v.note,"elapsed_ms":v.elapsed_ms,"files":v.files.keys().collect::<Vec<_>>() })).collect();
-    json!({"id":r.id,"title":r.plan.title,"state":r.state,"created_ms":r.created_ms,"elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),"source":r.source,"snapshot":r.snapshot,"steps":steps,"report":engine::directory(home,r).join("report.html")})
+    let steps:Vec<_>=r.results.iter().map(|(key,v)|json!({"id":key,"state":v.state,"usage":v.usage,"exit":v.exit,"note":v.note,"elapsed_ms":v.elapsed_ms,"files":v.files.keys().collect::<Vec<_>>() })).collect();
+    json!({"id":r.id,"title":r.plan.title,"state":r.state,"usage":agent::totals(r),"parent":r.parent,"created_ms":r.created_ms,"elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),"source":r.source,"snapshot":r.snapshot,"steps":steps,"report":engine::directory(home,r).join("report.html")})
 }
 fn launch(home: &Path, r: Run, detach: bool) -> Result<(Value, bool)> {
     if detach {
@@ -128,6 +165,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             start,
             image,
             outputs,
+            expect,
             timeout,
             command,
         } => {
@@ -141,6 +179,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     image,
                     timeout_s: timeout,
                     outputs,
+                    expect,
                     ..Step::default()
                 }],
             };
@@ -152,10 +191,53 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     start.repo.as_deref(),
                     &start.at,
                     start.allow_local,
+                    start.agents,
                     None,
                 )?,
                 start.detach,
             );
+        }
+        Action::Agent {
+            start,
+            harness,
+            prompt,
+            write,
+            model,
+            outputs,
+            timeout,
+        } => {
+            let plan = Plan {
+                version: 1,
+                title: format!("{harness:?} assignment"),
+                parallel: 1,
+                steps: vec![Step {
+                    id: "agent".into(),
+                    agent: Some(agent::Agent {
+                        harness,
+                        prompt,
+                        model,
+                        write,
+                    }),
+                    timeout_s: timeout,
+                    outputs,
+                    ..Step::default()
+                }],
+            };
+            return launch(
+                home,
+                engine::create(home, plan, start.repo.as_deref(), &start.at, false, 1, None)?,
+                start.detach,
+            );
+        }
+        Action::Answer {
+            id,
+            step,
+            answer,
+            reject,
+            detach,
+        } => {
+            let r = engine::answer(home, &id, &step, &answer, reject)?;
+            return launch(home, r, detach);
         }
         Action::Plan { recipe } => {
             let p: Plan = read(&recipe)?;
@@ -171,6 +253,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     start.repo.as_deref(),
                     &start.at,
                     start.allow_local,
+                    start.agents,
                     None,
                 )?,
                 start.detach,
@@ -179,6 +262,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         Action::Repeat {
             id,
             allow_local,
+            agents,
             detach,
         } => {
             let old = load(home, &id)?;
@@ -190,6 +274,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     None,
                     "HEAD",
                     allow_local,
+                    agents,
                     Some(&old),
                 )?,
                 detach,
@@ -198,6 +283,22 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         Action::Drive { id } => {
             let r = engine::drive(home, &id)?;
             summary(home, &r)
+        }
+        Action::Skill => json!(include_str!("../skills/flowfield/SKILL.md")),
+        Action::Doctor => {
+            use std::os::unix::fs::PermissionsExt;
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut found = std::collections::BTreeMap::new();
+            for bin in ["git", "tar", "docker", "codex", "claude", "pi", "ssh"] {
+                found.insert(
+                    bin,
+                    std::env::split_paths(&path).map(|p| p.join(bin)).find(|p| {
+                        p.metadata()
+                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                    }),
+                );
+            }
+            json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1})
         }
         Action::List => Value::Array(
             runs(home)?
@@ -219,6 +320,20 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         }
         Action::Stop { id } => {
             let r = load(home, &id)?;
+            if r.state == State::Waiting {
+                let (k, _) = r
+                    .results
+                    .iter()
+                    .find(|(_, o)| o.state == State::Waiting)
+                    .context("no question")?;
+                let mut stopped = engine::answer(home, &id, k, "Stopped", true)?;
+                atomic(
+                    &engine::directory(home, &stopped).join("stop"),
+                    b"requested",
+                )?;
+                stopped = engine::drive(home, &id)?;
+                return Ok((summary(home, &stopped), true));
+            }
             ensure!(r.state.active(), "already finished");
             atomic(&engine::directory(home, &r).join("stop"), b"requested")?;
             json!({"stop_requested":r.id})
@@ -286,7 +401,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     };
     Ok((value, true))
 }
-fn run(cli: Cli) -> Result<bool> {
+fn run(cli: Cli) -> Result<ExitCode> {
     let home = match cli.home {
         Some(p) => p,
         None => PathBuf::from(std::env::var_os("HOME").context("set --home")?)
@@ -318,13 +433,30 @@ fn run(cli: Cli) -> Result<bool> {
                 step["note"].as_str().unwrap()
             );
         }
+        if v["usage"]["attempts"].as_u64().unwrap_or(0) > 0 {
+            println!(
+                "Tokens {}   measured {} of {} agent attempts",
+                v["usage"]["tokens"]
+                    .as_u64()
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unknown".into()),
+                v["usage"]["measured"],
+                v["usage"]["attempts"]
+            );
+        }
         if let Some(path) = v["report"].as_str().filter(|p| Path::new(p).is_file()) {
             println!("Report  {path}")
         }
     } else {
         println!("{}", serde_json::to_string_pretty(&v)?)
     }
-    Ok(ok)
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else if v["state"] == "waiting" {
+        ExitCode::from(3)
+    } else {
+        ExitCode::FAILURE
+    })
 }
 fn main() -> ExitCode {
     unsafe {
@@ -333,8 +465,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let json = cli.json;
     match run(cli) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(code) => code,
         Err(e) => {
             if json {
                 println!("{}", json!({"error":format!("{e:#}")}))

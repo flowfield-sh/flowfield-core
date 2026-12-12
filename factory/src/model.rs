@@ -66,6 +66,12 @@ pub struct Step {
     pub timeout_s: u64,
     #[serde(default)]
     pub resource: Option<String>,
+    #[serde(default)]
+    pub agent: Option<crate::agent::Agent>,
+    #[serde(default)]
+    pub question: Option<String>,
+    #[serde(default)]
+    pub expect: Option<String>,
 }
 impl Plan {
     pub fn check(&self, local: bool) -> Result<()> {
@@ -87,10 +93,31 @@ impl Plan {
                 s.id
             );
             ensure!(
-                !s.command.first().is_none_or(|c| c.is_empty()),
-                "{} needs a command",
+                s.agent.is_some() as u8
+                    + s.question.is_some() as u8
+                    + (!s.command.is_empty()) as u8
+                    == 1,
+                "{} needs exactly one of command, agent or question",
                 s.id
             );
+            if let Some(a) = &s.agent {
+                ensure!(
+                    !a.prompt.trim().is_empty() && s.image.is_none(),
+                    "agents use the local harness and require a prompt"
+                );
+            }
+            if let Some(q) = &s.question {
+                ensure!(
+                    !q.trim().is_empty()
+                        && s.image.is_none()
+                        && s.outputs.is_empty()
+                        && s.expect.is_none(),
+                    "invalid question step"
+                );
+            }
+            if let Some(c) = s.command.first() {
+                ensure!(!c.is_empty(), "empty executable");
+            }
             if let Some(r) = &s.resource {
                 name(r)?;
             }
@@ -105,7 +132,7 @@ impl Plan {
                         && !image.contains(char::is_whitespace),
                     "invalid image"
                 );
-            } else {
+            } else if s.agent.is_none() && s.question.is_none() {
                 ensure!(
                     local,
                     "{} would execute on the host. Select a Docker image or explicitly pass --allow-local for trusted work",
@@ -138,6 +165,7 @@ impl Plan {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
+    Waiting,
     Queued,
     Running,
     Passed,
@@ -167,6 +195,8 @@ pub struct Outcome {
     pub elapsed_ms: u64,
     pub exit: Option<i32>,
     pub note: String,
+    #[serde(default)]
+    pub usage: Option<crate::agent::Usage>,
     pub files: BTreeMap<String, Artifact>,
 }
 impl Outcome {
@@ -177,6 +207,7 @@ impl Outcome {
             elapsed_ms: 0,
             exit: None,
             note: String::new(),
+            usage: None,
             files: BTreeMap::new(),
         }
     }

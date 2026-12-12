@@ -43,6 +43,23 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         &r.snapshot[..12],
         escape(&r.actor)
     )?;
+    let totals = crate::agent::totals(r);
+    if totals["attempts"] != 0 {
+        write!(
+            html,
+            "<p>Agent tokens {} · Metered {} of {} · Reported USD {}</p>",
+            totals["tokens"]
+                .as_u64()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "unknown".into()),
+            totals["measured"],
+            totals["attempts"],
+            totals["reported_usd"]
+                .as_f64()
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_else(|| "unknown".into())
+        )?
+    }
     for step in &r.plan.steps {
         let Some(out) = r.results.get(&step.id) else {
             write!(html, "<p>{} · waiting</p>", escape(&step.id))?;
@@ -53,7 +70,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         write!(
             html,
             "<details {}><summary><b>{}</b><span class='{}'>{}</span><span class='track'><i style='margin-left:{:.2}%;width:{:.2}%'></i></span><time>{}</time></summary><section>",
-            if out.state == State::Failed {
+            if matches!(out.state, State::Failed | State::Waiting) {
                 "open"
             } else {
                 ""
@@ -72,8 +89,25 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
             out.exit
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "—".into()),
-            escape(&format!("{:?}", step.command))
+            escape(&if let Some(a) = &step.agent {
+                format!(
+                    "{:?} · {}",
+                    a.harness,
+                    a.model.as_deref().unwrap_or("native default")
+                )
+            } else if let Some(q) = &step.question {
+                q.clone()
+            } else {
+                format!("{:?}", step.command)
+            })
         )?;
+        if let Some(u) = &out.usage {
+            write!(
+                html,
+                "<p>{} tokens · {} input · {} output</p>",
+                u.total, u.input, u.output
+            )?
+        }
         if !out.note.is_empty() {
             write!(html, "<p>{}</p>", escape(&out.note))?
         }

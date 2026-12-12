@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "title": "Refund regression • proposed change",
+  "steps": [
+    {
+      "id": "reproduce",
+      "image": "python:3.13-alpine",
+      "command": [
+        "python3",
+        "total.py"
+      ],
+      "expect": "1500"
+    },
+    {
+      "id": "repair",
+      "needs": [
+        "reproduce"
+      ],
+      "agent": {
+        "harness": "codex",
+        "write": true,
+        "prompt": "A 1200-cent sale followed by a 300-cent refund should leave 900. Fix total.py only in this disposable directory. Keep the example, preserve the total(events) function and make it work with multiple sales and refunds. No dependencies. Do not run tools outside this directory. Do not make commits. Return one paragraph explaining the change."
+      },
+      "outputs": [
+        "total.py"
+      ],
+      "timeout_s": 180
+    },
+    {
+      "id": "verify",
+      "needs": [
+        "repair"
+      ],
+      "image": "python:3.13-alpine",
+      "command": [
+        "python3",
+        "-c",
+        "import runpy\nm=runpy.run_path('.inputs/repair/artifacts/total.py')\nassert m['total']([('sale',17),('refund',5),('refund',3),('sale',4)])==13\nassert m['total']([])==0\nprint('regressions passed')"
+      ],
+      "expect": "900\nregressions passed"
+    },
+    {
+      "id": "review",
+      "needs": [
+        "verify"
+      ],
+      "question": "Which result should we keep? Answer to retain the candidate or reject to skip it."
+    },
+    {
+      "id": "handoff",
+      "needs": [
+        "review",
+        "repair"
+      ],
+      "image": "alpine:3.22",
+      "command": [
+        "sh",
+        "-ec",
+        "cat .inputs/review/stdout; cp .inputs/repair/artifacts/total.py candidate.py"
+      ],
+      "outputs": [
+        "candidate.py"
+      ]
+    }
+  ]
+}
