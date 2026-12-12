@@ -21,7 +21,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Preview work and permissions | Add `--dry-run` to `repeat` or `recheck` |
 | Check again | `repeat ID` or `recheck ID` |
 | Retry failures and skipped steps | `repeat ID --failed` |
-| Reuse declared files | `pin ID STEP --as candidate` |
+| Reuse files and removals | `pin ID STEP --as candidate` |
 | Inspect a complete file set | `bundle ID STEP` |
 | Copy a single reviewed file | `export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
 | Group runs or export measurements | `stream NAME ID` or `usage NAME` |
@@ -29,7 +29,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 
 ## Limits and exits
 
-A step defaults to 300 seconds. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
+A step defaults to 300 seconds of execution. Set `resource_timeout_s` to 1–86400 seconds for a separate wait limit on a named resource. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
 
 | Exit | Meaning |
 | --- | --- |

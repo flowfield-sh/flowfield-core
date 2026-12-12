@@ -49,7 +49,8 @@ The same selection applies to a [workspace overlay](./review.mdx). A missing sel
 ## Change only what you need
 
 - **Add a repository.** Pass `--repo .` from a trusted Git root. The default is HEAD. Use `--at working` for tracked edits. Untracked files stay out. Resolve merge conflicts first. Pause edits while capturing. Git archives honor export attributes. Symlinks and submodules are unsupported.
-- **Run independent checks.** Steps without dependencies can overlap. Set `parallel` from 1 to 16 on the recipe. Give steps the same `resource` name to serialize access within a store.
+- **Run independent checks.** Steps without dependencies can overlap. Set `parallel` from 1 to 16 on the recipe. Give steps the same `resource` name to serialize access within a store. Set `resource_timeout_s` to limit how long a step can wait for it.
+- **Test a rename.** Declare the new file in `outputs` and the old path in `removals`. A [workspace overlay](./review.mdx) can then test the change on a fresh copy.
 - **Retain failures.** Add `"diagnostics": ["failure.png"]` to a command or worker. Missing diagnostics are optional. Missing declared outputs fail the step.
 - **Skip unnecessary inference.** The [conditional repair example](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/repair.json) uses `unless` to skip a worker when the original answer is correct. Read the recipe before applying it. It can start a paid Codex session.
 

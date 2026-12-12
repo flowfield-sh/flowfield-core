@@ -82,6 +82,10 @@ pub struct Lease {
     record: std::path::PathBuf,
 }
 impl Lease {
+    pub fn holder(home: &Path, key: &str) -> Option<String> {
+        // The lock may have just changed hands while its marker is being written.
+        read::<String>(&home.join("locks").join(format!("{key}.claim"))).ok()
+    }
     pub fn claim(home: &Path, key: &str, owner: &str) -> Result<Option<Self>> {
         name(key)?;
         let Some(f) = lock(&home.join("locks").join(key))? else {
@@ -131,7 +135,13 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
             .results
             .entry(step.id.clone())
             .or_insert_with(|| Outcome::new(State::Skipped));
-        if o.state.active() {
+        if o.state == State::Queued {
+            o.state = State::Skipped;
+            o.note = "Supervisor lost before resource acquisition".into();
+            if let Some(wait) = &mut o.resource_wait {
+                wait.elapsed_ms = now().saturating_sub(wait.since_ms);
+            }
+        } else if o.state.active() {
             o.state = State::Interrupted;
             o.note =
                 "Supervisor lost. Outcome unknown. Inspect side effects before repeating.".into();
@@ -149,10 +159,7 @@ pub fn pin(home: &Path, id: &str, step: &str, alias: Option<&str>) -> Result<Val
     let alias = alias.unwrap_or(step);
     name(alias)?;
     let run = load(home, id)?;
-    let hashes = declared_files(home, &run, step)?
-        .into_iter()
-        .map(|(path, a)| (format!("artifacts/{path}"), a.hash.clone()))
-        .collect();
+    let hashes = declared_files(home, &run, step)?.hashes;
     let saved = Saved {
         run: id.to_string(),
         step: step.to_string(),
@@ -161,11 +168,14 @@ pub fn pin(home: &Path, id: &str, step: &str, alias: Option<&str>) -> Result<Val
     Ok(json!({"id":alias,"saved":saved}))
 }
 
-fn declared_files<'a>(
-    home: &Path,
-    run: &'a Run,
-    step: &str,
-) -> Result<std::collections::BTreeMap<&'a str, &'a Artifact>> {
+#[derive(Default)]
+struct Changes<'a> {
+    files: std::collections::BTreeMap<&'a str, &'a Artifact>,
+    removals: std::collections::BTreeMap<&'a str, String>,
+    hashes: std::collections::BTreeMap<String, String>,
+}
+
+fn declared_files<'a>(home: &Path, run: &'a Run, step: &str) -> Result<Changes<'a>> {
     ensure!(
         run.state == State::Passed,
         "only passed runs can supply a bundle or pin"
@@ -173,21 +183,27 @@ fn declared_files<'a>(
     let outcome = run.results.get(step).context("unknown producer")?;
     ensure!(outcome.state == State::Passed, "step did not pass");
     let dir = directory(home, run);
-    let mut files = std::collections::BTreeMap::new();
+    let mut changes = Changes::default();
     for (key, a) in &outcome.files {
-        if let Some(rel) = key.strip_prefix("artifacts/") {
-            relative(Path::new(rel))?;
-            ensure!(
-                !rel.split('/')
-                    .any(|s| s.eq_ignore_ascii_case(".git") || s.eq_ignore_ascii_case(".inputs")),
-                "reserved path"
-            );
-            artifact_path(&dir, run, step, key)?;
-            files.insert(rel, a);
+        let Some((kind @ ("artifacts" | "removals"), rel)) = key.split_once('/') else {
+            continue;
+        };
+        relative(Path::new(rel))?;
+        ensure!(
+            !rel.split('/')
+                .any(|s| s.eq_ignore_ascii_case(".git") || s.eq_ignore_ascii_case(".inputs")),
+            "reserved path"
+        );
+        let path = artifact_path(&dir, run, step, key)?;
+        if kind == "artifacts" {
+            changes.files.insert(rel, a);
+        } else {
+            changes.removals.insert(rel, fs::read_to_string(path)?);
         }
+        changes.hashes.insert(key.clone(), a.hash.clone());
     }
-    ensure!(!files.is_empty(), "step has no declared files");
-    Ok(files)
+    ensure!(!changes.hashes.is_empty(), "step has no declared changes");
+    Ok(changes)
 }
 
 /// Bind review to the run, producer, file names and contents. Never partially publish a tree.
@@ -200,12 +216,21 @@ pub fn bundle(
 ) -> Result<Value> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     let run = load(home, id)?;
-    let files = declared_files(home, &run, step)?;
+    let Changes {
+        files, removals, ..
+    } = declared_files(home, &run, step)?;
     let dir = directory(home, &run);
-    let digest = blake3::hash(&serde_json::to_vec(&("bundle-v1", id, step, &files))?)
-        .to_hex()
-        .to_string();
+    let reviewed = if removals.is_empty() {
+        serde_json::to_vec(&("bundle-v1", id, step, &files))?
+    } else {
+        serde_json::to_vec(&("bundle-v2", id, step, &files, &removals))?
+    };
+    let digest = blake3::hash(&reviewed).to_hex().to_string();
     if let Some(dest) = to {
+        ensure!(
+            !files.is_empty(),
+            "a removal-only change has no files to copy"
+        );
         ensure!(
             expected == Some(&digest),
             "reviewed bundle hash does not match"
@@ -227,5 +252,5 @@ pub fn bundle(
             .context("bundle needs a new directory on a filesystem supporting exclusive rename")?;
         let _ = stage.keep();
     }
-    Ok(json!({"run":id,"step":step,"files":files,"hash":digest,"directory":to}))
+    Ok(json!({"run":id,"step":step,"files":files,"removals":removals,"hash":digest,"directory":to}))
 }

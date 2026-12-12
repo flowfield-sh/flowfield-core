@@ -86,6 +86,50 @@ fn verify_checkpoint(dir: &Path, r: &Run) -> Result<()> {
     Ok(())
 }
 
+/// Record changes of holder without writing the run on every poll.
+fn queue_for_resource(home: &Path, r: &mut Run, step: &Step, k: &str) -> bool {
+    let holder = crate::maintenance::Lease::holder(home, k);
+    let outcome = r.results.entry(step.id.clone()).or_insert_with(|| {
+        let mut o = Outcome::new(State::Queued);
+        o.worker_started = step.agent.as_ref().map(|_| false);
+        o
+    });
+    if outcome
+        .resource_wait
+        .as_ref()
+        .is_none_or(|w| w.holder != holder)
+    {
+        outcome.note = format!(
+            "Waiting for {k}{}",
+            holder
+                .as_deref()
+                .map(|h| format!(" held by {h}"))
+                .unwrap_or_default()
+        );
+        outcome.resource_wait = Some(ResourceWait {
+            since_ms: outcome.started_ms,
+            holder,
+            elapsed_ms: 0,
+        });
+        return true;
+    }
+
+    false
+}
+
+fn finish_wait(run: &mut Run, step: &Step, state: State, note: String) {
+    let mut result = Outcome::new(state);
+    result.worker_started = step.agent.as_ref().map(|_| false);
+    result.note = note;
+    result.resource_wait = run.results.remove(&step.id).and_then(|o| o.resource_wait);
+    if let Some(wait) = &mut result.resource_wait {
+        wait.elapsed_ms = now().saturating_sub(wait.since_ms);
+        result.elapsed_ms = wait.elapsed_ms;
+        result.started_ms = wait.since_ms;
+    }
+    run.results.insert(step.id.clone(), result);
+}
+
 pub fn drive(home: &Path, key: &str) -> Result<Run> {
     name(key)?;
     let dir = home.join("runs").join(key);
@@ -108,12 +152,33 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         let stopped = cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
         let mut dirty = false;
         for step in &plan.steps {
-            if r.results.contains_key(&step.id) {
+            if r.results
+                .get(&step.id)
+                .is_some_and(|o| o.state != State::Queued)
+            {
                 continue;
             }
             if stopped {
-                r.results
-                    .insert(step.id.clone(), Outcome::new(State::Stopped));
+                finish_wait(&mut r, step, State::Stopped, String::new());
+                dirty = true;
+                continue;
+            }
+            if let Some(wait) = r
+                .results
+                .get(&step.id)
+                .and_then(|o| o.resource_wait.as_ref())
+                && let Some(limit) = step.resource_timeout_s
+                && now().saturating_sub(wait.since_ms) >= limit * 1000
+            {
+                finish_wait(
+                    &mut r,
+                    step,
+                    State::Failed,
+                    format!(
+                        "Timed out waiting for resource {} after {limit}s",
+                        step.resource.as_deref().unwrap_or_default()
+                    ),
+                );
                 dirty = true;
                 continue;
             }
@@ -134,8 +199,13 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 dirty = true;
                 continue;
             }
-            if r.results.values().filter(|o| o.state.active()).count() >= r.plan.parallel {
-                break;
+            if r.results
+                .values()
+                .filter(|o| o.state == State::Running)
+                .count()
+                >= r.plan.parallel
+            {
+                continue;
             }
             if let Some(q) = &step.question {
                 if r.results.values().any(|o| o.state.active()) {
@@ -155,12 +225,12 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             let lease = if let Some(k) = &step.resource {
                 match crate::maintenance::Lease::claim(home, k, key) {
                     Ok(Some(l)) => Some(l),
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        dirty |= queue_for_resource(home, &mut r, step, k);
+                        continue;
+                    }
                     Err(e) => {
-                        let mut blocked = Outcome::new(State::Failed);
-                        blocked.worker_started = step.agent.as_ref().map(|_| false);
-                        blocked.note = e.to_string();
-                        r.results.insert(step.id.clone(), blocked);
+                        finish_wait(&mut r, step, State::Failed, e.to_string());
                         dirty = true;
                         continue;
                     }
@@ -168,8 +238,12 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             } else {
                 None
             };
-            r.results
-                .insert(step.id.clone(), Outcome::new(State::Running));
+            let mut active = Outcome::new(State::Running);
+            active.resource_wait = r.results.remove(&step.id).and_then(|o| o.resource_wait);
+            if let Some(wait) = &mut active.resource_wait {
+                wait.elapsed_ms = now().saturating_sub(wait.since_ms);
+            }
+            r.results.insert(step.id.clone(), active);
             checkpoint(&record, &mut r)?;
             let (step, dir, run, cancel, tx) = (
                 step.clone(),
@@ -192,7 +266,8 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         if r.results.len() == r.plan.steps.len() && !r.results.values().any(|o| o.state.active()) {
             break;
         }
-        if let Ok((k, out)) = rx.recv_timeout(Duration::from_millis(75)) {
+        if let Ok((k, mut out)) = rx.recv_timeout(Duration::from_millis(75)) {
+            out.resource_wait = r.results.remove(&k).and_then(|o| o.resource_wait);
             r.results.insert(k, out);
             checkpoint(&record, &mut r)?;
         }

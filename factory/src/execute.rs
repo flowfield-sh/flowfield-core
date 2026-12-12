@@ -150,17 +150,31 @@ fn stage_inputs(dir: &Path, work: &Path, run: &Run, s: &Step) -> Result<()> {
             fs::copy(src, &dest)?;
             let expected = &run.results[dep].files[key].hash;
             ensure!(hash(&dest)?.hash == *expected, "input changed: {dep}/{key}");
-            if s.workspace_from.as_ref() == Some(dep)
-                && let Some(rel) = key.strip_prefix("artifacts/")
-            {
-                overlay(work, &dest, rel, expected, s.protect_snapshot)?;
-                overlaid = true;
+            if s.workspace_from.as_ref() == Some(dep) {
+                if let Some(rel) = key.strip_prefix("artifacts/") {
+                    overlay(work, &dest, rel, expected, s.protect_snapshot)?;
+                    overlaid = true;
+                } else if let Some(rel) = key.strip_prefix("removals/") {
+                    ensure!(
+                        !s.protect_snapshot,
+                        "protected workspace refuses removal: {rel}"
+                    );
+                    let target = file(work, Path::new(rel))
+                        .with_context(|| format!("missing removal target: {rel}"))?;
+                    ensure!(
+                        hash(&target)?.hash == fs::read_to_string(&dest)?,
+                        "removal target changed: {rel}"
+                    );
+                    // Only the new private copy is modified. Never follow links or remove a directory.
+                    fs::remove_file(target)?;
+                    overlaid = true;
+                }
             }
         }
     }
     ensure!(
         s.workspace_from.is_none() || overlaid,
-        "workspace_from step has no declared artifacts"
+        "workspace_from step has no declared artifacts or removals"
     );
     Ok(())
 }
@@ -220,6 +234,13 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             out.state = State::Passed;
             return Ok(());
         }
+    }
+    // Bind declarations to the frozen source before executing any user code.
+    let mut removals = Vec::new();
+    for path in &s.removals {
+        let original = file(&dir.join("source"), path)
+            .with_context(|| format!("missing removal source: {}", path.display()))?;
+        removals.push((path, hash(&original)?.hash));
     }
     let container = format!("ff-{}-{}", run.id, s.id);
     let mut cmd = command(s, &work, &container)?;
@@ -301,6 +322,18 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             );
         }
         collect(&files, &work, s, out)?;
+        for (path, original) in removals {
+            ensure!(
+                matches!(work.join(path).symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                "declared removal still present or inaccessible: {}",
+                path.display()
+            );
+            let key = format!("removals/{}", path.display());
+            let dest = files.join(&key);
+            fs::create_dir_all(dest.parent().context("removal directory")?)?;
+            atomic(&dest, original.as_bytes())?;
+            out.files.insert(key, hash(&dest)?);
+        }
         out.state = State::Passed;
     } else if out.note.is_empty() {
         out.note = format!("{status}");

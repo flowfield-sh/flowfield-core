@@ -207,7 +207,7 @@ enum Action {
         #[arg(long, default_value = "stdout")]
         file: String,
     },
-    /// Print a reusable JSON recipe step with verified declared artifacts, excluding logs.
+    /// Print a recipe step with verified artifacts and removal records, excluding logs.
     Pin {
         id: String,
         step: String,
@@ -283,8 +283,17 @@ fn summary(home: &Path, r: &Run) -> Value {
                 "resource":s.resource, "image":s.image, "harness":s.agent.as_ref().map(|a|a.harness)
             })
         } else { json!({"state":"pending","note":""}) };
+        if let Some(v) = r.results.get(&s.id) && let Some(wait) = &v.resource_wait {
+            let mut detail = json!(wait);
+            if v.state == State::Queued {
+                detail["elapsed_ms"] = json!(now().saturating_sub(wait.since_ms));
+            }
+            detail["timeout_s"] = json!(s.resource_timeout_s);
+            status["resource_wait"] = detail;
+        }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);
+        if !s.removals.is_empty() { status["removals"] = json!(s.removals); }
         if let Some(inputs) = &s.inputs {
             status["inputs"] = json!(inputs);
         }
@@ -683,6 +692,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 step["state"].as_str().context("invalid response")?,
                 step["note"].as_str().unwrap_or("")
             );
+            if let Some(ms) = step["resource_wait"]["elapsed_ms"].as_u64() {
+                println!("    Resource wait   {ms} ms");
+            }
         }
         if v["usage"]["attempts"].as_u64().unwrap_or(0) > 0 {
             println!(

@@ -2,11 +2,11 @@
 
 Experimental Rust runtime for coding agents on macOS and Linux. The existing Flowfield app and its data stay separate. The CLI runs short commands directly or supervises a recipe of independent, bounded steps. No model call is required.
 
-## Rust preview 0.3.3
+## Rust preview 0.3.4
 
 Start with the [guide for people](../docs/). Your existing agent can call one command or assemble a recipe. It keeps its conversation and model. Native workers are optional.
 
-Use `inputs` to send a check only the files it needs. If a later step fails, inspect `repeat ID --failed --dry-run` before deciding what to run again. A pending question now checks its source and retained evidence before recording an answer.
+Use `inputs` to send a check only the files it needs. If a later step fails, inspect `repeat ID --failed --dry-run` before deciding what to run again. Use `removals` alongside `outputs` when a change moves or deletes a source file.
 
 Build from the repository checkout so the offline viewer can embed the theme and logo from `web/src/theme.css` and `web/public/assets/flowfield.svg`. The resulting binary works by itself.
 
@@ -56,7 +56,8 @@ Use `--json` for structured output. Run IDs point into `~/.flowfield-factory`. S
 
 * `run --repo PATH --at HEAD --image IMAGE --output FILE -- PROGRAM ARG...` exports the specified Git commit and runs the argv in a fresh copy. With no repository, the working directory starts empty. `--at working` copies tracked files present on disk. Resolve unmerged index entries and review dirty inputs first. Pause edits while capturing. Git archive honors export attributes. Symlinks and submodules are unsupported.
 * `plan FILE` validates the JSON schema, IDs, paths and dependency graph. `apply FILE` executes that graph. Each step has its own source copy. Declare dependencies with `needs`. Read private copies of predecessor files from `.inputs/STEP/artifacts/FILE`, or `.inputs/STEP/stdout` and `stderr`. Failure skips dependent work. Independent checks continue. Set `parallel` from 1 to 16 and a step's `resource` string for exclusive use among cooperating processes on this store.
-* Use `"inputs":{"build":["artifacts/app.py"]}` to limit a step to selected evidence from direct dependencies, including the files copied by `workspace_from`. An empty object keeps ordering only. Omitting `inputs` copies all predecessor evidence. See [independent checks](docs/studio.md).
+* A step waiting for a busy `resource` stays queued without occupying a parallel slot. Set `resource_timeout_s` to bound the wait independently of execution. `show ID` includes the wait duration and last observed holder. A timeout fails the step before launch.
+* Use `"inputs":{"build":["artifacts/app.py"]}` to limit a step to selected evidence from direct dependencies, including artifacts and removals applied by `workspace_from`. An empty object keeps ordering only. Omitting `inputs` copies all predecessor evidence. See [independent checks](docs/studio.md).
 * `run` and `apply` support `--detach` when your host allows background processes. Use `wait ID --seconds 30`, `show ID`, `logs ID STEP stderr`, `report ID` and `stop ID`. Detached launch confirms submission only. A step defaults to 300 seconds and checks combined log size against 32 MiB. A requested stop is asynchronous. Wait for the terminal state.
 * `repeat ID` starts a new run on the stored snapshot. `compare A B --step ID --file artifacts/FILE` compares the selected content and shows the first differing line on smaller files. Equality does not imply either command passed. `logs ID STEP artifacts/FILE` reads verified evidence. Use the exact files for binary outputs.
 * Exit code 0 indicates successful execution or inspection. Exit 1 means an unsuccessful run or expired wait. Exit 2 means the request could not be processed. Exit 3 means a decision is pending.

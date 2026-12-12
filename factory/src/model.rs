@@ -69,6 +69,9 @@ pub struct Step {
     pub image: Option<String>,
     #[serde(default)]
     pub outputs: Vec<PathBuf>,
+    /// Source files that must be absent when this step finishes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removals: Vec<PathBuf>,
     /// Optional evidence kept even when a check fails.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<PathBuf>,
@@ -82,6 +85,8 @@ pub struct Step {
     pub timeout_s: u64,
     #[serde(default)]
     pub resource: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_timeout_s: Option<u64>,
     #[serde(default)]
     pub agent: Option<crate::agent::Agent>,
     #[serde(default)]
@@ -119,6 +124,7 @@ impl Step {
             return saved.hashes.contains_key(key);
         }
         match key.split_once('/') {
+            Some(("removals", rel)) => self.removals.iter().any(|p| p.to_str() == Some(rel)),
             Some(("artifacts", rel)) => self.outputs.iter().any(|p| p.to_str() == Some(rel)),
             Some(("diagnostics", rel)) => self.diagnostics.iter().any(|p| p.to_str() == Some(rel)),
             _ => key == "stdout" || (key == "stderr" && self.question.is_none()),
@@ -163,10 +169,10 @@ impl Step {
         }
         if let Some(w) = &self.workspace_from {
             ensure!(
-                inputs
-                    .get(w)
-                    .is_some_and(|keys| keys.iter().any(|k| k.starts_with("artifacts/"))),
-                "workspace_from needs at least one selected artifact"
+                inputs.get(w).is_some_and(|keys| keys
+                    .iter()
+                    .any(|k| k.starts_with("artifacts/") || k.starts_with("removals/"))),
+                "workspace_from needs a selected artifact or removal"
             );
         }
         if let Some(cond) = &self.unless {
@@ -255,7 +261,14 @@ impl Plan {
             if let Some(c) = s.command.first() {
                 ensure!(!c.is_empty(), "empty executable");
             }
+            if let Some(limit) = s.resource_timeout_s {
+                ensure!(
+                    s.resource.is_some() && (1..=86400).contains(&limit),
+                    "resource_timeout_s requires a resource and 1–86400 seconds"
+                );
+            }
             if let Some(r) = &s.resource {
+                ensure!(s.question.is_none(), "questions cannot reserve resources");
                 name(r)?;
             }
             ensure!(
@@ -272,8 +285,13 @@ impl Plan {
                 s.diagnostics.is_empty() || (!s.command.is_empty() || s.agent.is_some()),
                 "diagnostics require an executable step"
             );
+            ensure!(
+                s.removals.is_empty()
+                    || (s.unless.is_none() && (!s.command.is_empty() || s.agent.is_some())),
+                "removals require an unconditional command or worker"
+            );
             let mut outputs = std::collections::HashSet::new();
-            for f in s.outputs.iter().chain(&s.diagnostics) {
+            for f in s.outputs.iter().chain(&s.diagnostics).chain(&s.removals) {
                 ensure!(
                     outputs.insert(f.to_string_lossy().to_ascii_lowercase()),
                     "duplicate output"
@@ -353,7 +371,16 @@ pub struct Artifact {
     pub bytes: u64,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ResourceWait {
+    pub since_ms: u64,
+    pub holder: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Outcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_wait: Option<ResourceWait>,
     pub state: State,
     pub started_ms: u64,
     pub elapsed_ms: u64,
@@ -372,6 +399,7 @@ impl Outcome {
     pub fn new(state: State) -> Self {
         Self {
             state,
+            resource_wait: None,
             started_ms: now(),
             elapsed_ms: 0,
             exit: None,

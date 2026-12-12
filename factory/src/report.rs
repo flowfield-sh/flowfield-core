@@ -354,6 +354,18 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
                 time(ms)
             }
         )?;
+        if let (Some(wait), Some(resource)) = (&out.resource_wait, &step.resource) {
+            write!(
+                html,
+                "<p>Waited {} for <code>{}</code>{}</p>",
+                time(wait.elapsed_ms),
+                escape(resource),
+                wait.holder
+                    .as_deref()
+                    .map(|id| format!(" · Last holder <code>{}</code>", escape(id)))
+                    .unwrap_or_default()
+            )?;
+        }
         if let Some(image) = &step.image {
             write!(html, "<p>Image <code>{}</code></p>", escape(image))?;
         }
@@ -396,10 +408,17 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
                 number(cached)
             )?;
         }
-        if !out.note.is_empty() && out.state != State::Waiting {
+        let shown_above =
+            key.is_some_and(|primary| primary.id == step.id) && out.state != State::Passed;
+        if !out.note.is_empty() && !shown_above && out.state != State::Waiting {
             write!(html, "<p>{}</p>", escape(&out.note))?;
         }
-        for (key, a) in &out.files {
+        // Put removals ahead of potentially long code and image previews.
+        let (removed, evidence): (Vec<_>, Vec<_>) = out
+            .files
+            .iter()
+            .partition(|(key, _)| key.starts_with("removals/"));
+        for (key, a) in removed.into_iter().chain(evidence) {
             if (key.starts_with("artifacts/") || key.starts_with("diagnostics/"))
                 && key.ends_with(".png")
                 && a.bytes <= image_budget
@@ -424,6 +443,14 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
                 }
             }
             let text = preview(dir, r, &step.id, key)?;
+            if let Some(path) = key.strip_prefix("removals/") {
+                write!(
+                    html,
+                    "<h3>Removed <code>{}</code></h3><small>Original BLAKE3 · <code>{text}</code></small>",
+                    escape(path)
+                )?;
+                continue;
+            }
             if a.bytes == 0 {
                 continue;
             }

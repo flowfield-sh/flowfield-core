@@ -1,3 +1,5 @@
+#[path = "runtime/continuity.rs"]
+mod continuity;
 #[path = "runtime/recovery.rs"]
 mod recovery;
 use serde_json::{Value, json};

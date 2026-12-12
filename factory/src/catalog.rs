@@ -17,6 +17,15 @@ struct Workflow {
     next_ms: u64,
     remaining: u32,
     last: Option<String>,
+    // Persist the latest key and reservation in the same atomic replacement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_request: Option<String>,
+}
+impl Workflow {
+    fn summary(mut self) -> Value {
+        self.last_request = None;
+        json!(self)
+    }
 }
 fn record(home: &Path, k: &str) -> Result<PathBuf> {
     name(k)?;
@@ -65,10 +74,11 @@ pub fn register(
         next_ms: now(),
         remaining: limit.unwrap_or(0),
         last: None,
+        last_request: None,
         paused: false,
     };
     save(&path, &w)?;
-    Ok(json!(w))
+    Ok(w.summary())
 }
 pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
     let _l = locked(home, k)?;
@@ -77,7 +87,7 @@ pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
     ensure!(w.name == k, "workflow name must match case");
     w.paused = paused;
     save(&path, &w)?;
-    Ok(json!(w))
+    Ok(w.summary())
 }
 pub fn list(home: &Path) -> Result<Value> {
     let mut out = vec![];
@@ -88,7 +98,20 @@ pub fn list(home: &Path) -> Result<Value> {
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(json!(out))
+    Ok(Value::Array(
+        out.into_iter().map(Workflow::summary).collect(),
+    ))
+}
+fn retain_receipt(path: &Path, id: &str) -> Result<()> {
+    if path.try_exists()? {
+        ensure!(
+            read::<String>(path)? == id,
+            "dispatch receipt disagrees with workflow reservation"
+        );
+    } else {
+        save(path, &id)?;
+    }
+    Ok(())
 }
 fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<(Run, bool)>> {
     let _l = locked(home, k)?;
@@ -108,7 +131,13 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
         .to_hex()
         .to_string();
     let receipt = home.join("requests").join(&req_id);
-    if receipt.exists() {
+    if w.last_request.as_ref() == Some(&req_id) {
+        let prior = w.last.as_deref().context("missing dispatch reservation")?;
+        let run = load(home, prior)?;
+        retain_receipt(&receipt, prior)?;
+        return Ok(Some((run, false)));
+    }
+    if receipt.try_exists()? {
         let prior: String = read(&receipt)?;
         return Ok(Some((load(home, &prior)?, false)));
     }
@@ -125,6 +154,12 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
             }
             anyhow::bail!("previous dispatch {prev} still needs attention")
         }
+    }
+    // Don't replace the only remaining copy of the previous reservation.
+    if let (Some(last), Some(request)) = (&w.last, &w.last_request) {
+        name(request)?;
+        let previous = home.join("requests").join(request);
+        retain_receipt(&previous, last)?;
     }
     let src = load(home, &w.origin)?;
     ensure!(
@@ -146,6 +181,7 @@ fn claim(home: &Path, k: &str, actor: &str, key: Option<&str>) -> Result<Option<
     }
     save(&engine::directory(home, &r).join("run.json"), &r)?;
     w.last = Some(r.id.clone());
+    w.last_request = Some(req_id);
     if key.is_none() {
         w.remaining -= 1;
         w.next_ms = now() + w.interval_s.context("interval")? * 1000;

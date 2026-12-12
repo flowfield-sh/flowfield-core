@@ -17,6 +17,8 @@ An **environment** determines where the program runs. A fresh directory keeps ed
 
 An **artifact** is a declared output, such as a changed source file. A **diagnostic** is supporting evidence, such as a screenshot from a failed test. Keeping them separate lets you hand off the file without packaging test logs or screenshots with it.
 
+A **removal** records the path and original contents’ digest when a source file disappears. A rename combines a removal at the old path with an artifact at the new one.
+
 A **pin** names the producing run, step and content hashes. A later recipe can verify those bytes and try a different test. A **bundle** copies a reviewed set of artifacts to a new directory.
 
 ## What needs a person?

@@ -11,6 +11,12 @@ Use `flowfield-factory list`, then `show RUN_ID` and `events RUN_ID`. A waiting 
 
 Read `logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
 
+## A step is queued
+
+Run `show RUN_ID`. If another job holds a resource, look for its ID and the elapsed wait. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout_s": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+
+After a controller interruption, a stale reservation needs [supervisor recovery](#the-supervisor-disappeared). Retrying a dispatch key returns the original run, even if that run never started.
+
 ## An input is missing
 
 Inspect `--json show RUN_ID`. Compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved a needed diagnostic, retrying the consumer alone cannot restore it. Request the file as an output and rerun the producer.

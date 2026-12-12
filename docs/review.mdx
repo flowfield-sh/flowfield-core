@@ -51,6 +51,12 @@ Add `--dry-run` to either form of `repeat` or to `recheck` to see the steps, wor
 
 Selective retry requires a failed run with no decision already made. It can still reach a new question. Use a full repeat when a passed step needs a fresh result. For changed source, start a new run.
 
-For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/cents.txt`. A pin checks file hashes and needs the original store. It excludes logs and diagnostics.
+For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/cents.txt`. A pin checks file hashes and needs the original store. It carries declared files and removal records and excludes logs and diagnostics.
 
 For tools that need files at the project root, set `"workspace_from": "candidate"` on the test. This overlays files onto its snapshot. Add `"protect_snapshot": true` to fail if a candidate file would overwrite an existing file, such as the test script. That protects preparation only. You still need to isolate code when it runs.
+
+## Review moved or deleted files
+
+If `app.js` moved to `assets/app.js`, check both `artifacts/assets/app.js` and `removals/app.js`. Include both in an explicit input selection to reproduce the move. An overlay removes the old file only in the private copy after checking the original bytes. A missing or changed target stops the check. Protected overlays refuse removals.
+
+`bundle` shows the removal list and binds it to the review hash. Delivery copies declared files into a new directory. It leaves your checkout untouched.
