@@ -24,7 +24,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Inspect the executed step | `flowfield show ID --step STEP` |
 | [Connect an MCP client](./mcp-integration.mdx) | `flowfield mcp` or `flowfield mcp ID` |
 | Export a summary or private history | `flowfield report ID --summary` or `flowfield dashboard --export --projects` |
-| Find runs | `flowfield list` or `flowfield show ID` |
+| Find runs | `flowfield list` (50 per page), `flowfield list --page 2` or `flowfield show ID` |
 | Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
 | Respond to a question | `flowfield answer ID STEP "TEXT"` |
@@ -50,6 +50,7 @@ Use `--project NAME` to select a project in the current store. For remote operat
 | --- | --- |
 | Inspect project settings | `flowfield project` |
 | Limit execution to container commands | `flowfield project --containers-only true` |
+| Serve requests over SSH | `flowfield gateway` |
 | Browse a controller | `flowfield remote HOST recipes` or `flowfield remote HOST streams` |
 | Check available runners | `flowfield capabilities` or `flowfield remote HOST capabilities` |
 | Use shared settings | `flowfield plan FILE --settings FILE` |

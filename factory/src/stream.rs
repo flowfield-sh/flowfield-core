@@ -42,6 +42,7 @@ pub fn group(home: &Path, key: &str, add: &[String]) -> Result<Vec<Run>> {
     let mut items: Vec<_> = ids.iter().map(|id| load(home, id)).collect::<Result<_>>()?;
     if !add.is_empty() {
         save(&path, &ids)?;
+        crate::store::changed(home);
     }
     items.sort_by_key(|r| std::cmp::Reverse(r.created_ms));
     Ok(items)

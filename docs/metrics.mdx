@@ -18,13 +18,15 @@ The project selector filters the view. Closing a tab leaves the service up. Stop
 
 ## Find your work
 
+Open tabs follow changes automatically. Filter before paging through results. Usage totals cover the whole selection. If a review changes while you type, check the latest decision before submitting your draft.
+
 | View | What you can do |
 | --- | --- |
 | Inbox | Inspect pending questions, record a decision or put a run on hold. |
 | Runs | Filter by project and status. Open a step for its command, inputs, logs and files. |
 | Recipes | Inspect definitions and earlier versions. Pause or resume a registration. |
 | Workstreams | Follow related runs across sessions. |
-| Usage | Compare worker time, requested and reported models, tokens and reported cost. |
+| Usage | Compare worker time, requested and reported models, tokens, estimated API cost and reported cost. |
 
 ## Take a result with you
 
@@ -52,6 +54,10 @@ flowfield --json usage release > usage.json
 
 Run duration includes waits for decisions. Worker attempts can overlap. Requested model settings can differ from what the harness reports. A dash means the harness supplied no measurement.
 
-Tokens include input and output. Cached input counts once. A reported price can be an estimate. Check the number of measured attempts before comparing totals. These figures cover native workers launched by Flowfield. Your original chat and tools called inside shell commands are outside that count.
+Tokens cover native workers launched by Flowfield. They include input and output. Cached input counts once. Your original chat and tools called inside shell commands are outside that count.
+
+**API estimate** values token counts at standard short-context [OpenAI](https://developers.openai.com/api/docs/pricing) or [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) rates. Flowfield uses the reported model when available and labels estimates based on a requested model. Cache reads use the cached rate. Other inputs use the input rate. Subscription fees, special tiers, cache write premiums and long-context premiums are excluded. The usage export records the rate table version and model for each estimate.
+
+**Reported cost** comes from the harness. Keep the two figures separate. A missing price, incomplete counters or an ambiguous model leaves the API estimate blank. Check coverage before comparing totals.
 
 The usage export contains completed attempts. When combining streams, deduplicate by `id`, a run ID and step name separated by a slash. Preserve missing values. The file omits prompts and contents but includes timing, names and model activity.

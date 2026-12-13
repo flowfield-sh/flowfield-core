@@ -237,12 +237,10 @@ footer {
 #status.lost:before {
   background: var(--state-attention);
 }
-#reload svg,
 #close svg,
 #menu svg {
   margin: auto;
 }
-#reload,
 #close,
 #menu {
   padding: 2px;
@@ -254,7 +252,6 @@ footer {
   line-height: 1;
   flex: none;
 }
-#reload:hover,
 #close:hover,
 #menu:hover {
   background: var(--accent);
@@ -624,5 +621,74 @@ dialog::backdrop,
   }
   dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#app {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+.pager,
+.pager label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pager {
+  justify-content: flex-end;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  gap: 14px;
+}
+.pager button,
+.pager select {
+  padding: 5px;
+}
+.pager .row {
+  gap: 4px;
+}
+.stats small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+@media (max-width: 700px) {
+  .pager {
+    justify-content: space-between;
+    gap: 8px;
+  }
+}
+
+.usage {
+  container-type: inline-size;
+}
+.usage .stats {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 8px;
+}
+.duration {
+  white-space: nowrap;
+}
+@container (width < 840px) {
+  .usage .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (width < 510px) {
+  .usage .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 701px) {
+  .usage td:first-child {
+    width: 29%;
+  }
+  .usage th,
+  .usage td {
+    padding-inline: 9px;
   }
 }

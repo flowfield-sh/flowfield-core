@@ -263,6 +263,7 @@ dependencies = [
  "base64",
  "blake3",
  "clap",
+ "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",

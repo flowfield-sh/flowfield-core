@@ -10,7 +10,7 @@ fn requested_and_reported_settings_are_independent() {
 set -eu
 if [ "$1" = "--version" ]; then echo 'codex-cli 12.3.4';exit 0; fi
 case "$*" in *'model_reasoning_effort="medium"'*'--model planned'*) ;; *) exit 6;; esac
-echo '{"type":"thread.started","model":"selected","reasoning_effort":"low"}'
+echo '{"type":"thread.started","model":"gpt-6.2-sol","reasoning_effort":"low"}'
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"hidden-output","model":"invented"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":170,"cached_input_tokens":155,"output_tokens":31,"reasoning_output_tokens":4,"total_cost_usd":0}}'
 "#).unwrap();
@@ -44,12 +44,17 @@ echo '{"type":"turn.completed","usage":{"input_tokens":170,"cached_input_tokens"
     let s = &r["steps"][0]["session"];
     assert_eq!(s["harness_version"], "12.3.4");
     assert_eq!(s["requested_model"], "planned");
-    assert_eq!(s["reported_models"], json!(["selected"]));
+    assert_eq!(s["reported_models"], json!(["gpt-6.2-sol"]));
     assert_eq!(s["requested_effort"], "medium");
     assert_eq!(s["reported_efforts"], json!(["low"]));
     assert_eq!(s["reasoning_output_tokens"], 4);
     assert_eq!(r["usage"]["tokens"], 201);
     assert_eq!(r["usage"]["reported_usd"], 0.);
+    assert_eq!(s["api_estimate"]["source"], "reported");
+    assert_eq!(s["api_estimate"]["usd"], 0.0003555);
+    assert_eq!(r["usage"]["api_estimate_usd"], s["api_estimate"]["usd"]);
+    assert_eq!(r["usage"]["estimated"], 1);
+    assert!(r["steps"][0]["timeout_s"].is_null());
     let repeated = ff(d, &["recheck", id], 0);
     for name in ["alpha", "beta"] {
         ff(
@@ -61,14 +66,18 @@ echo '{"type":"turn.completed","usage":{"input_tokens":170,"cached_input_tokens"
     let ledger = ff(d, &["usage", "alpha"], 0);
     assert_eq!(ledger["events"].as_array().unwrap().len(), 1);
     assert_eq!(ledger["events"][0]["model"], "planned");
-    assert_eq!(ledger["events"][0]["reported_models"], json!(["selected"]));
+    assert_eq!(ledger["events"][0]["api_estimate"], s["api_estimate"]);
+    assert_eq!(
+        ledger["events"][0]["reported_models"],
+        json!(["gpt-6.2-sol"])
+    );
     let html = fs::read_to_string(
         ff(d, &["dashboard", "--export", "--refresh"], 0)
             .as_str()
             .unwrap(),
     )
     .unwrap();
-    assert!(html.contains("selected") && html.contains("planned"));
+    assert!(html.contains("gpt-6.2-sol") && html.contains("planned"));
     assert_eq!(html.matches("12.3.4").count(), 1);
     assert!(!html.contains("hidden-output") && !html.contains("private-assignment"));
     let p = recipe(

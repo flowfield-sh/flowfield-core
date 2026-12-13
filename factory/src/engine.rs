@@ -217,6 +217,7 @@ fn stage(
         crate::project::reserve(home, key, &r.id, "run")?;
     }
     fs::rename(tmp.path(), home.join("runs").join(&r.id))?;
+    crate::store::changed(home);
     Ok(r)
 }
 pub fn directory(home: &Path, r: &Run) -> PathBuf {

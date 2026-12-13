@@ -1,0 +1,343 @@
+//! Bounded page responses for the live panel. Static exports retain the whole history.
+use crate::{
+    control::{self, Action},
+    dashboard,
+};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
+
+type Index = Option<(SystemTime, Arc<Value>)>;
+#[derive(Default)]
+pub struct Cache(Mutex<(Index, dashboard::Summaries)>);
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Query {
+    view: String,
+    project: String,
+    scope: String,
+    id: String,
+    step: String,
+    q: String,
+    filter: String,
+    page: usize,
+    size: usize,
+    files: usize,
+    steps: usize,
+    usage: usize,
+}
+
+fn project(v: &Value) -> &str {
+    v["project"].as_str().unwrap_or("")
+}
+fn recipe_id(v: &Value) -> String {
+    format!(
+        "{}:{}:{}",
+        v["source"].as_str().unwrap_or_default(),
+        v["name"].as_str().unwrap_or_default(),
+        v["hash"].as_str().unwrap_or_default()
+    )
+}
+fn brief(v: &Value) -> Value {
+    json!({"id":v["id"],"title":v["title"],"state":v["state"],"project":v["project"],"steps":v["steps"],"passed":v["passed"],"created":v["created"],"elapsed":v["elapsed"],"questions":v["questions"],"streams":v["streams"]})
+}
+fn page<T>(items: &[T], number: usize, size: usize, render: impl Fn(&T) -> Value) -> Value {
+    let total = items.len();
+    let n = number.clamp(1, total.div_ceil(size).max(1));
+    let start = (n - 1) * size;
+    let rows: Vec<_> = items[start..].iter().take(size).map(render).collect();
+    json!({"rows":rows,"page":n,"size":size,"total":total})
+}
+fn search(words: &[&str], v: impl FnOnce() -> Value) -> bool {
+    if words.is_empty() {
+        return true;
+    }
+    let text = v().to_string().to_lowercase();
+    words.iter().all(|w| text.contains(w))
+}
+fn label(r: &Value) -> &str {
+    r["project"].as_str().unwrap_or("Default")
+}
+fn usage(runs: &[&Value], n: usize, size: usize) -> Value {
+    let mut attempts = vec![];
+    let (mut tokens, mut measured, mut estimated, mut priced, mut cached) = (0u128, 0, 0, 0, 0u128);
+    let (mut cost, mut api) = (0., 0.);
+    for r in runs {
+        for a in r["attempts"].as_array().into_iter().flatten() {
+            attempts.push((r, a));
+            if let Some(v) = a["usage"]["total"].as_u64() {
+                tokens += u128::from(v);
+                measured += 1;
+            }
+            if let Some(v) = a["usage"]["cached"].as_u64() {
+                cached += u128::from(v);
+            }
+            if let Some(v) = a["session"]["reported_usd"].as_f64() {
+                cost += v;
+                priced += 1;
+            }
+            if let Some(v) = a["session"]["api_estimate"]["usd"].as_f64() {
+                api += v;
+                estimated += 1;
+            }
+        }
+    }
+    let mut data = page(
+        &attempts,
+        n,
+        size,
+        |(r, a)| json!({"run":brief(r),"attempt":a}),
+    );
+    data["stats"] = json!({"runs":runs.len(),"waiting":runs.iter().filter(|r|r["state"]=="waiting").count(),
+        "measured":measured,"tokens":(measured>0).then_some(tokens as f64),"cached":cached as f64,
+        "estimated":estimated,"api":(estimated>0).then_some(api),"priced":priced,"cost":(priced>0).then_some(cost)});
+    data
+}
+
+impl Cache {
+    pub fn query(&self, home: &Path, marker: &File, q: Query) -> Result<Value> {
+        let size = match q.size {
+            0 => 25,
+            10 | 25 | 50 | 100 => q.size,
+            _ => anyhow::bail!("Invalid page size"),
+        };
+        let data = {
+            let mut cache = self
+                .0
+                .lock()
+                .map_err(|_| anyhow::anyhow!("History unavailable"))?;
+            let stamp = marker.metadata()?.modified()?;
+            if cache.0.as_ref().is_none_or(|(time, _)| *time != stamp) {
+                cache.0 = Some((
+                    stamp,
+                    Arc::new(dashboard::data(
+                        home,
+                        true,
+                        false,
+                        None,
+                        None,
+                        Some(&mut cache.1),
+                    )?),
+                ));
+            }
+            Arc::clone(&cache.0.as_ref().unwrap().1)
+        };
+        let all = |r: &&Value| q.project == "*" || project(r) == q.project;
+        let runs: Vec<_> = data["runs"]
+            .as_array()
+            .context("runs")?
+            .iter()
+            .filter(all)
+            .collect();
+        let recipes: Vec<_> = data["recipes"]
+            .as_array()
+            .context("recipes")?
+            .iter()
+            .filter(all)
+            .collect();
+        let mut out = json!({"names":data["names"],"at":data["at"],"count":runs.len(),
+        "recent":runs.iter().take(5).map(|r|brief(r)).collect::<Vec<_>>(),
+        "waiting":runs.iter().filter(|r|r["state"]=="waiting").count()});
+        let lower = q.q.to_lowercase();
+        let words = lower.split_whitespace().collect::<Vec<_>>();
+        if q.id.is_empty() {
+            out["list"] = match q.view.as_str() {
+                "runs" | "inbox" => {
+                    let filter = if q.view == "inbox" {
+                        "waiting"
+                    } else {
+                        &q.filter
+                    };
+                    let rows: Vec<_> = runs
+                        .iter()
+                        .filter(|r| {
+                            (filter.is_empty() || r["state"] == filter)
+                                && search(&words, || {
+                                    json!([
+                                        r["title"],
+                                        r["id"],
+                                        label(r),
+                                        r["questions"],
+                                        r["streams"],
+                                        r["failed"]
+                                    ])
+                                })
+                        })
+                        .collect();
+                    page(&rows, q.page, size, |r| brief(r))
+                }
+                "recipes" => {
+                    let rows: Vec<_> = recipes
+                        .iter()
+                        .filter(|r| {
+                            (q.filter == "history"
+                                || ((q.filter.is_empty() || r["source"] == q.filter)
+                                    && r["current"] != false))
+                                && search(&words, || {
+                                    json!([
+                                        r["name"],
+                                        r["title"],
+                                        r["description"],
+                                        r["tags"],
+                                        r["steps"],
+                                        label(r)
+                                    ])
+                                })
+                        })
+                        .collect();
+                    page(&rows, q.page, size, |r| (**r).clone())
+                }
+                "streams" => {
+                    let mut streams: BTreeMap<(&str, &str), Vec<&Value>> = BTreeMap::new();
+                    for r in runs {
+                        for name in r["streams"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                        {
+                            streams.entry((project(r), name)).or_default().push(r);
+                        }
+                    }
+                    let mut rows: Vec<_> = streams
+                        .into_iter()
+                        .filter(|((_, name), rs)| {
+                            search(&words, || {
+                                json!([
+                                    name,
+                                    label(rs[0]),
+                                    rs.iter().map(|r| &r["title"]).collect::<Vec<_>>()
+                                ])
+                            })
+                        })
+                        .collect();
+                    rows.sort_by_key(|(_, rs)| std::cmp::Reverse(rs[0]["created"].as_u64()));
+                    page(
+                        &rows,
+                        q.page,
+                        size,
+                        |((p, name), rs)| json!({"name":name,"project":p,"count":rs.len(),"waiting":rs.iter().filter(|r|r["state"]=="waiting").count(),"state":rs[0]["state"]}),
+                    )
+                }
+                "usage" => usage(&runs, q.page, size),
+                _ => anyhow::bail!("Unknown view"),
+            };
+            return Ok(out);
+        }
+        ensure!(q.project == "*" || q.project == q.scope, "Wrong project");
+        let dir = control::project(home, (!q.scope.is_empty()).then_some(q.scope.as_str()))?;
+        let scoped: Vec<_> = runs.into_iter().filter(|r| project(r) == q.scope).collect();
+        let recipes: Vec<_> = recipes
+            .into_iter()
+            .filter(|r| project(r) == q.scope)
+            .collect();
+        let mut detail = Value::Null;
+        let plan = match q.view.as_str() {
+            "runs" => {
+                let row = scoped
+                    .iter()
+                    .find(|r| r["id"] == q.id)
+                    .context("Run unavailable")?;
+                out["row"] = brief(row);
+                out["related"] = json!(
+                    recipes
+                        .iter()
+                        .filter(
+                            |t| t["hash"] == row["resolvedHash"] || t["hash"] == row["recipeHash"]
+                        )
+                        .collect::<Vec<_>>()
+                );
+                detail = Action::Detail { id: q.id.clone() }.execute(&dir)?;
+                detail["plan"].take()
+            }
+            "recipes" => {
+                let rec = recipes
+                    .iter()
+                    .find(|r| recipe_id(r) == q.id)
+                    .context("Recipe unavailable")?;
+                out["row"] = json!(rec);
+                out["related"] = json!(
+                    recipes
+                        .iter()
+                        .filter(|t| t["source"] == "store" && t["name"] == rec["name"])
+                        .collect::<Vec<_>>()
+                );
+                let matching: Vec<_> = scoped
+                    .iter()
+                    .filter(|r| rec["hash"] == r["recipeHash"] || rec["hash"] == r["resolvedHash"])
+                    .collect();
+                out["list"] = page(&matching, q.page, size, |r| brief(r));
+                if let Some(id) = rec["origin"].as_str() {
+                    out["origin"] = json!(scoped.iter().find(|r| r["id"] == id).map(|r| brief(r)));
+                    Action::Detail { id: id.into() }.execute(&dir)?["plan"].take()
+                } else {
+                    Action::Plan {
+                        reference: rec["reference"]
+                            .as_str()
+                            .context("Recipe reference")?
+                            .to_owned(),
+                    }
+                    .execute(&dir)?
+                }
+            }
+            "streams" => {
+                let rows: Vec<_> = scoped
+                    .into_iter()
+                    .filter(|r| {
+                        r["streams"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|v| v == &q.id))
+                    })
+                    .collect();
+                out["list"] = page(&rows, q.page, size, |r| brief(r));
+                out["usage"] = usage(&rows, q.usage, size);
+                return Ok(out);
+            }
+            _ => anyhow::bail!("Unknown detail view"),
+        };
+        let defs = plan["steps"].as_array().context("Missing steps")?;
+        let results = detail.get_mut("steps").map(Value::take).unwrap_or_default();
+        let steps: Vec<_> = defs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| q.step.is_empty() || d["id"] == q.step)
+            .collect();
+        ensure!(!steps.is_empty(), "Unknown step");
+        let mut files = vec![];
+        for (i, d) in &steps {
+            if let Some(evidence) = results[*i]["evidence"].as_object() {
+                for (file, f) in evidence {
+                    if !q.step.is_empty() || file.starts_with("artifacts/") {
+                        files.push(
+                            json!({"step":d["id"],"name":file,"bytes":f["bytes"],"hash":f["hash"]}),
+                        );
+                    }
+                }
+            }
+        }
+        out["files"] = page(&files, q.files, size, Clone::clone);
+        out["steps"] = page(&steps, q.steps, size, |(i, d)| {
+            let mut result = results[*i].clone();
+            if let Some(r) = result.as_object_mut() {
+                r.remove("evidence");
+                r.remove("files");
+            }
+            json!({"definition":d,"result":result})
+        });
+        out["question"] = json!(
+            results
+                .as_array()
+                .and_then(|rs| rs.iter().find(|s| s["state"] == "waiting"))
+                .map(|s| json!({"id":s["id"],"question":s["question"]}))
+        );
+        out["run"] = detail;
+        Ok(out)
+    }
+}

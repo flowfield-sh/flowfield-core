@@ -291,7 +291,7 @@ pub fn runs(home: &Path) -> Result<Vec<Run>> {
             out.push(load(home, &e.file_name().to_string_lossy())?);
         }
     }
-    out.sort_by_key(|r| std::cmp::Reverse(r.created_ms));
+    out.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(a.id.cmp(&b.id)));
     Ok(out)
 }
 pub fn lock(p: &Path) -> Result<Option<File>> {
@@ -360,5 +360,34 @@ pub fn checkpoint(path: &Path, r: &mut Run) -> Result<()> {
         record(Some(k.clone()), o.state)
     }
     record(None, r.state);
-    save(path, r)
+    save(path, r)?;
+    if let Some(runs) = path.ancestors().nth(2).filter(|p| p.ends_with("runs"))
+        && let Some(home) = runs.parent()
+    {
+        changed(home);
+    }
+    Ok(())
+}
+
+/// Only touch an existing service marker. A missing service cannot fail a save.
+/// Project supervisors can run as separate processes from the parent service.
+pub fn changed(home: &Path) {
+    use std::os::unix::fs::OpenOptionsExt;
+    let touch = |root: &Path| {
+        if let Ok(f) = File::options()
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(root.join("locks/service"))
+        {
+            let _ = f.set_modified(std::time::SystemTime::now());
+        }
+    };
+    touch(home);
+    if let Some(parent) = home
+        .parent()
+        .filter(|p| p.ends_with("projects"))
+        .and_then(Path::parent)
+    {
+        touch(parent)
+    }
 }

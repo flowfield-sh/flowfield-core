@@ -180,6 +180,7 @@ const details = (r) => {
       ],
       ["Input / output", fmt(u?.input) + " / " + fmt(u?.output)],
       ["Cached input", fmt(u?.cached)],
+      ["API estimate", money(s.api_estimate?.usd ?? null)],
       ["Reported cost", money(s.reported_usd)],
     ];
     if (s.reasoning_output_tokens != null)
@@ -230,6 +231,7 @@ function models(attempts) {
     "Steps passed",
     "Tokens",
     "Cached input",
+    "API estimate",
     "Reported cost",
     "Worker time",
   ];
@@ -252,6 +254,7 @@ function models(attempts) {
       items.filter((a) => a.state === "passed").length + " / " + items.length,
       measure((a) => a.usage?.total, fmt),
       measure((a) => a.usage?.cached, fmt),
+      measure((a) => a.session.api_estimate?.usd ?? null, money),
       measure((a) => a.session.reported_usd, money),
       duration(num(items.map((a) => a.elapsed)).value),
     ];
@@ -343,6 +346,7 @@ function render() {
   }
   const attempts = list.flatMap((r) => r.attempts);
   const measured = num(attempts.map((a) => a.usage?.total)),
+    estimated = num(attempts.map((a) => a.session.api_estimate?.usd ?? null)),
     priced = num(attempts.map((a) => a.session.reported_usd));
   const coverage = (n) =>
     attempts.length
@@ -351,6 +355,7 @@ function render() {
   const times = attempts.map((a) => a.elapsed);
   const stats = [
     ["Tokens", fmt(measured.value), coverage(measured.n)],
+    ["API estimate", money(estimated.value), coverage(estimated.n)],
     ["Reported cost", money(priced.value), coverage(priced.n)],
     [
       "Worker time",

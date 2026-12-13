@@ -95,6 +95,7 @@ def exercise():
         {"id": 3, "method": "tools/call", "params": {"name": "read_output", "arguments": output}},
         {"id": 4, "method": "tools/call", "params": {"name": "list_runs"}},
         {"id": 5, "method": "tools/call", "params": {"name": "list_recipes"}},
+        {"id": 7, "method": "tools/call", "params": {"name": "list_runs", "arguments": {"page": 2}}},
         {"id": 6, "method": "tools/call", "params": {"name": "run_status", "arguments": {"id": rid}}},
     ]
     wire = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages)
@@ -104,7 +105,8 @@ def exercise():
     assert replies[2]["content"][0]["text"] == "chapter 1"
     assert json.loads(replies[3]["content"][0]["text"])[0]["id"] == rid
     assert json.loads(replies[4]["content"][0]["text"])[0]["name"] == "edition"
-    assert json.loads(replies[5]["content"][0]["text"])["steps"][0]["timeout_s"] is None
+    assert json.loads(replies[5]["content"][0]["text"]) == cli(*scope, "list", "--page", "2") == []
+    assert json.loads(replies[6]["content"][0]["text"])["steps"][0]["timeout_s"] is None
     answer = dict(id=rid, step="editor", reason="private editorial note", revision=detail["revision"])
     browser("answer", decision="hold", **answer)
     browser("answer", 409, decision="approve", **answer)

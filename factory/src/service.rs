@@ -23,6 +23,9 @@ struct Server {
     home: PathBuf,
     ep: Endpoint,
     shutdown: Arc<tokio::sync::Notify>,
+    stopped: std::sync::atomic::AtomicBool,
+    marker: fs::File,
+    cache: crate::panel::Cache,
 }
 fn error(code: StatusCode, message: &str) -> Response {
     (code, Json(json!({"error":message}))).into_response()
@@ -45,6 +48,8 @@ impl Server {
                 json!({"running":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"url":format!("http://127.0.0.1:{}/",self.ep.port)})
             }
             Action::Shutdown => {
+                self.stopped
+                    .store(true, std::sync::atomic::Ordering::Release);
                 self.shutdown.notify_one();
                 json!(true)
             }
@@ -75,6 +80,45 @@ impl Server {
         Ok(Json(v).into_response())
     }
 }
+async fn panel(State(s): State<Arc<Server>>, Json(q): Json<crate::panel::Query>) -> Response {
+    match tokio::task::spawn_blocking(move || s.cache.query(&s.home, &s.marker, q)).await {
+        Ok(Ok(page)) => Json(page).into_response(),
+        Ok(Err(e)) => error(StatusCode::CONFLICT, &format!("{e:#}")),
+        Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Page unavailable"),
+    }
+}
+
+// Stream invalidations only. Independent CLI processes and detached supervisors
+// advance the same marker on commit. Idle views never reread the run store.
+async fn changes(State(s): State<Arc<Server>>) -> Response {
+    use axum::response::{
+        Sse,
+        sse::{Event, KeepAlive},
+    };
+    let stream = futures_util::stream::unfold((s, None), |(s, last)| async move {
+        loop {
+            if s.stopped.load(std::sync::atomic::Ordering::Acquire) {
+                return None;
+            }
+            let stamp = s.marker.metadata().and_then(|m| m.modified()).ok()?;
+            if last != Some(stamp) {
+                return Some((
+                    Ok::<_, std::convert::Infallible>(
+                        Event::default()
+                            .data("changed")
+                            .retry(std::time::Duration::from_secs(1)),
+                    ),
+                    (s, Some(stamp)),
+                ));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        }
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
 async fn api(State(s): State<Arc<Server>>, headers: HeaderMap, Json(q): Json<Request>) -> Response {
     // Web pages only use dashboard operations. Other commands belong to the CLI.
     if (headers.contains_key(header::ORIGIN) || headers.contains_key("sec-fetch-mode"))
@@ -113,7 +157,7 @@ async fn guard(
     r
 }
 pub fn serve(root: &Path, port: u16) -> Result<()> {
-    let _owner = lock(&root.join("locks/service"))?.context("service already running")?;
+    let owner = lock(&root.join("locks/service"))?.context("service already running")?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -126,6 +170,9 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
             home: root.into(),
             ep: Endpoint { port },
             shutdown: shutdown.clone(),
+            cache: Default::default(),
+            stopped: false.into(),
+            marker: owner,
         });
         let app = Router::new()
             .route(
@@ -160,6 +207,8 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
                 }),
             )
             .route("/api", post(api))
+            .route("/panel", post(panel))
+            .route("/changes", get(changes))
             .layer(DefaultBodyLimit::max(128 * 1024))
             .layer(axum::middleware::from_fn_with_state(s.clone(), guard))
             .with_state(s.clone());

@@ -8,9 +8,11 @@
     "node": ">=24"
   },
   "scripts": {
+    "build:panel": "node panel/build.mjs",
+    "check:panel": "node panel/build.mjs --check",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && eslint . && prettier --check .",
+    "check": "tsc --noEmit && eslint . && prettier --check . && pnpm check:panel",
     "format": "prettier --write .",
     "test:e2e": "playwright test",
     "test:fixtures": "node --test e2e/service-lifecycle.test.mjs"

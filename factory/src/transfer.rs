@@ -187,6 +187,7 @@ pub fn delivery(home: &Path, a: Delivery) -> Result<Value> {
             );
             receipt["result"] = json!(note);
             save(&path, &receipt)?;
+            crate::store::changed(home);
         }
         return Ok(json!({"reserved":false,"receipt":receipt}));
     }
@@ -216,6 +217,7 @@ pub fn delivery(home: &Path, a: Delivery) -> Result<Value> {
     );
     let receipt = json!({"binding":binding,"at_ms":now(),"result":null});
     save(&path, &receipt)?;
+    crate::store::changed(home);
     Ok(json!({"reserved":true,"receipt":receipt}))
 }
 

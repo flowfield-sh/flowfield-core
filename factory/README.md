@@ -92,3 +92,7 @@ Use `flowfield recipes --examples` to browse built-in plans. Save a reviewed fil
 A command step can run any existing executable in the chosen environment. Keep dependencies in a locally provisioned image. Declare the executable and argv, named input steps, and relative output files. Set a resource, timeout or expected stdout if needed. The consumer gets a private copy of each verified file. Inputs may contain untrusted text. Never evaluate them as shell commands. The examples use Python and shell programs through the same interface as a compiler or project test suite.
 
 The implementation separates the versioned plan and run model, orchestration, command environments, native agent adapters, snapshot store, read projections and transport. Scheduling reuses the same run engine. The service handles live inspection, launch and decisions. The CLI also works directly on a local store. MCP exposes read-only tools for a project or run. Replacing an adapter does not require a new planner, account or chat client.
+
+## Dashboard development
+
+The local service embeds the React client in the executable. Edit `web/panel/` from the repository root, run `pnpm --dir web build:panel` and commit the generated `factory/src/admin.js` with its source. Run `pnpm --dir web check:panel` to check the bundle. The service streams change notifications to connected tabs. The standalone HTML export has its own read-only viewer.

@@ -15,6 +15,8 @@ mod maintenance;
 mod matrix;
 mod mcp;
 mod model;
+mod panel;
+mod pricing;
 mod project;
 mod queue;
 mod recipe;
@@ -313,8 +315,11 @@ enum Action {
         #[arg(long)]
         repair_receipts: bool,
     },
-    /// Show the last 50 runs.
-    List,
+    /// List runs, newest first, 50 per page.
+    List {
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        page: Option<u32>,
+    },
     /// Durable state changes, oldest first.
     Events { id: String },
     /// Inspect one run or step.
@@ -884,7 +889,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1,"update":update::cached()})
         }
         Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
-        Action::List => client::request(home, Op::List)?,
+        Action::List { page } => client::request(home, Op::List { page })?,
         Action::Events { id } => json!(load(home, &id)?.events),
         Action::Show { id, step: None } => client::request(home, Op::Show { id })?,
         Action::Show {
@@ -1030,7 +1035,7 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         && matches!(
             cli.action,
             Action::Doctor
-                | Action::List
+                | Action::List { .. }
                 | Action::Board { .. }
                 | Action::Show { .. }
                 | Action::Run { .. }
@@ -1138,15 +1143,26 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         }
         _ => {}
     }
-    let list = matches!(cli.action, Action::List);
+    let list = if let Action::List { page } = cli.action {
+        Some(page.unwrap_or(1))
+    } else {
+        None
+    };
     let recipes = matches!(cli.action, Action::Recipes(_));
     let (v, ok) = act(&home, cli.action)?;
     if cli.json {
         println!("{v}")
-    } else if list {
+    } else if let Some(page) = list {
         let rows = v.as_array().context("runs")?;
         if rows.is_empty() {
-            println!("No runs yet.")
+            println!(
+                "{}",
+                if page == 1 {
+                    "No runs yet."
+                } else {
+                    "No more runs."
+                }
+            )
         }
         for row in rows {
             println!(
@@ -1155,6 +1171,12 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
                 row["state"].as_str().unwrap_or_default(),
                 row["title"].as_str().unwrap_or_default().escape_debug()
             )
+        }
+        if rows.len() == 50 {
+            eprintln!(
+                "Next page: flowfield list --page {}",
+                page.saturating_add(1)
+            );
         }
     } else if recipes {
         let rows = v.as_array().context("recipe list")?;

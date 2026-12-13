@@ -91,6 +91,7 @@ pub fn register(
         paused: false,
     };
     save(&path, &w)?;
+    crate::store::changed(home);
     Ok(w.summary())
 }
 pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
@@ -100,6 +101,7 @@ pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
     ensure!(w.name == k, "workflow name must match case");
     w.paused = paused;
     save(&path, &w)?;
+    crate::store::changed(home);
     Ok(w.summary())
 }
 pub fn list(home: &Path) -> Result<Value> {
@@ -223,6 +225,7 @@ fn claim(
         event.actor = actor.to_owned();
     }
     save(&engine::directory(home, &r).join("run.json"), &r)?;
+    crate::store::changed(home);
     w.last = Some(r.id.clone());
     w.last_request = Some(req_id);
     if key.is_none() {
@@ -231,6 +234,7 @@ fn claim(
     }
     // Persist the reservation before starting any work. A lost start stays queued.
     save(&path, &w)?;
+    crate::store::changed(home);
     save(&receipt, &r.id)?;
     Ok(Some((r, true)))
 }

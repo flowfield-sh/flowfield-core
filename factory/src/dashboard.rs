@@ -8,7 +8,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -> Result<()> {
+// Only the service keeps summaries between requests. Check the atomic file
+// identity and timestamp before reusing a row. Stream memberships and deliveries
+// are joined afresh, even when the run itself has not changed.
+#[derive(Default)]
+pub struct Summaries {
+    rows: HashMap<PathBuf, (u64, std::time::SystemTime, Value)>,
+}
+
+fn collect(
+    root: &Path,
+    project: Option<&str>,
+    rows: &mut Vec<Value>,
+    at: u64,
+    mut cache: Option<&mut Summaries>,
+) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
     let prefix = project
         .map(|n| format!("projects/{n}/"))
         .unwrap_or_default();
@@ -22,7 +37,38 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
         }
     }
     let deliveries = stream::deliveries(root)?;
-    for r in runs(root)? {
+    for entry in fs::read_dir(root.join("runs"))? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let path = entry.path().join("run.json");
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        ensure!(meta.is_file(), "Invalid run record");
+        let key = entry.file_name();
+        let id = key.to_str().context("run ID")?;
+        let stamp = meta.modified()?;
+        if let Some((inode, modified, summary)) = cache.as_ref().and_then(|c| c.rows.get(&path))
+            && *inode == meta.ino()
+            && *modified == stamp
+        {
+            let mut row = summary.clone();
+            row["streams"] = json!(streams.remove(id).unwrap_or_default());
+            row["deliveries"] = json!(deliveries.get(id));
+            if matches!(
+                row["state"].as_str(),
+                Some("running" | "queued" | "waiting")
+            ) {
+                row["elapsed"] = json!(at.saturating_sub(row["created"].as_u64().unwrap_or(at)));
+            }
+            rows.push(row);
+            continue;
+        }
+        let r = load(root, id)?;
         name(&r.id)?;
         let attempts:Vec<_>=agent::attempts(&r).map(|(s,o)|{
             let facts=session::fields(s.agent.as_ref().unwrap(),o);
@@ -69,8 +115,9 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
             }
         }
         let dir = crate::engine::directory(root, &r);
-        let has_report = !r.state.active() && dir.join("report.html").try_exists()?;
-        rows.push(json!({"project":project,"id":r.id,"parent":r.parent,"streams":streams.remove(&r.id).unwrap_or_default(),
+        let has_report =
+            cache.is_none() && !r.state.active() && dir.join("report.html").try_exists()?;
+        let row = json!({"project":project,"id":r.id,"parent":r.parent,"streams":streams.remove(&r.id).unwrap_or_default(),
             "deliveries":deliveries.get(&r.id),"reviewMs":stream::review_ms(&r,at),
             "approvalMs":stream::approval_ms(&r),"decision":stream::decision(&r).map(|d|d.verdict.label()),
             "recipeHash":r.recipe_hash,"resolvedHash":crate::library::hash_plan(&r.plan)?,
@@ -78,7 +125,11 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
             "answerOnly":answer_only && checks==0 && !r.plan.steps.iter().any(|s|s.question.is_some()),"state":r.state,"steps":r.plan.steps.len(),"passed":passed,"files":files,"reused":reused,"commands":checks,
             "activeWorkers":r.plan.steps.iter().any(|s|s.agent.is_some() && r.results.get(&s.id).is_some_and(|o|o.state==State::Running)),"failed":failed,"questions":questions,"attempts":attempts,
             "report":has_report.then(||format!("{prefix}runs/{}/report.html",r.id))
-        }));
+        });
+        if let Some(c) = cache.as_deref_mut() {
+            c.rows.insert(path, (meta.ino(), stamp, row.clone()));
+        }
+        rows.push(row);
     }
     Ok(())
 }
@@ -107,6 +158,7 @@ pub fn data(
     refresh: bool,
     repo: Option<&Path>,
     scope: Option<&str>,
+    mut cache: Option<&mut Summaries>,
 ) -> Result<Value> {
     let mut names = vec![];
     let mut library = vec![];
@@ -116,7 +168,7 @@ pub fn data(
     if refresh {
         report::board(home, true)?;
     }
-    collect(home, None, &mut rows, at)?;
+    collect(home, None, &mut rows, at, cache.as_deref_mut())?;
     let projects_dir = home.join("projects");
     if projects && projects_dir.try_exists()? {
         ensure!(
@@ -144,10 +196,20 @@ pub fn data(
                 report::board(&p, true)?;
             }
             recipes(&p, Some(k), None, &mut library)?;
-            collect(&p, Some(k), &mut rows, at)?;
+            collect(&p, Some(k), &mut rows, at, cache.as_deref_mut())?;
         }
     }
-    rows.sort_by_key(|r| std::cmp::Reverse(r["created"].as_u64()));
+    if let Some(cache) = cache
+        && cache.rows.len() > rows.len()
+    {
+        cache.rows.retain(|p, _| p.exists());
+    }
+    rows.sort_by(|a, b| {
+        b["created"]
+            .as_u64()
+            .cmp(&a["created"].as_u64())
+            .then(a["id"].as_str().cmp(&b["id"].as_str()))
+    });
     names.sort();
     Ok(
         json!({"names":names,"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some(),"scope":scope}),
@@ -160,13 +222,13 @@ pub fn build(
     repo: Option<&Path>,
     scope: Option<&str>,
 ) -> Result<PathBuf> {
-    let data = data(home, projects, refresh, repo, scope)?;
+    let data = data(home, projects, refresh, repo, scope, None)?;
     let at = now();
     let mut html = report::start("Work history", &format!("Snapshot · {}", report::date(at)));
     // One fixed program. The only variable input is HTML-escaped text inside a template.
     html = html.replacen(
         "default-src 'none';",
-        "default-src 'none';script-src 'sha256-G2rW58ElWqKv9mzL6bN4Ie50y1UygwZQxFNtNnP6xvw=';",
+        "default-src 'none';script-src 'sha256-pRJVJ7nCw/UU5ZW7xYs2ZBOhi5+8Yiq1o5Iqm+yYo1c=';",
         1,
     );
     html.push_str(include_str!("dashboard.html"));

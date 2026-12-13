@@ -311,7 +311,17 @@ pub fn aggregate<'a>(runs: impl Iterator<Item = &'a crate::model::Run>) -> Value
     let (mut count, mut measured, mut priced) = (0usize, 0usize, 0usize);
     let mut tokens = Some(0u64);
     let mut cost = 0.0;
-    for (_, outcome) in runs.flat_map(attempts) {
+    let mut estimated = 0;
+    let mut api = 0.;
+    for (step, outcome) in runs.flat_map(attempts) {
+        if let Some(estimate) = step
+            .agent
+            .as_ref()
+            .and_then(|a| crate::pricing::estimate(a, outcome))
+        {
+            api += estimate.usd;
+            estimated += 1;
+        }
         count += 1;
         if let Some(u) = &outcome.usage {
             measured += 1;
@@ -323,6 +333,7 @@ pub fn aggregate<'a>(runs: impl Iterator<Item = &'a crate::model::Run>) -> Value
         }
     }
     json!({"attempts":count,"measured":measured,"tokens":tokens.filter(|_| measured > 0),
+           "estimated":estimated,"api_estimate_usd":(estimated>0).then_some(api),
            "priced":priced,"reported_usd":(priced > 0 && cost.is_finite()).then_some(cost)})
 }
 #[cfg(test)]

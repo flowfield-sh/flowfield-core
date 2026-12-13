@@ -253,6 +253,19 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         )?;
     }
     if usage["attempts"] != 0 {
+        let estimated = usage["api_estimate_usd"]
+            .as_f64()
+            .map(|usd| {
+                format!(
+                    "${usd:.4}{}",
+                    if usage["estimated"] == usage["attempts"] {
+                        ""
+                    } else {
+                        " partial"
+                    }
+                )
+            })
+            .unwrap_or_else(|| "Unknown".into());
         let mut cost = usage["reported_usd"]
             .as_f64()
             .map(|v| format!("${v:.4}"))
@@ -262,7 +275,7 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         }
         write!(
             html,
-            "<div>Agent tokens<strong>{}</strong></div><div>Reported cost<strong>{cost}</strong></div>",
+            "<div>Agent tokens<strong>{}</strong></div><div>API estimate<strong>{estimated}</strong></div><div>Reported cost<strong>{cost}</strong></div>",
             tokens(r)
         )?;
     }

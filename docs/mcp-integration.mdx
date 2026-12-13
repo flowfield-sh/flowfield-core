@@ -17,10 +17,10 @@ args = ["--project", "web", "mcp"]
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_runs` | None | Up to 50 recent runs |
+| `list_runs` | Optional `page`, starting at 1 | 50 runs per page, newest first |
 | `list_recipes` | None | Saved recipes and registrations |
 | `list_streams` | None | Workstream summaries |
-| `run_status` | `id` | Steps, decisions and output names |
+| `run_status` | `id` | Steps, timeouts, usage, decisions and output names |
 | `read_output` | `id`, `step`, `file` | Up to 8,192 bytes of verified output |
 
 Omit `--project web` for the default store. Use `--home DIR` before `mcp` for a different home.

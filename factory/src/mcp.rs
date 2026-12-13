@@ -18,7 +18,7 @@ fn tools(key: Option<&str>) -> Value {
     let scoped = key.is_some();
     add(
         "run_status",
-        "Read run state, dependencies, questions and output names.",
+        "Read run state, step timeouts, worker usage, questions and output names.",
         if scoped { &[] } else { &["id"] },
     );
     add(
@@ -31,13 +31,21 @@ fn tools(key: Option<&str>) -> Value {
         },
     );
     if !scoped {
-        add("list_runs", "List the 50 most recent runs.", &[]);
+        add(
+            "list_runs",
+            "List 50 runs per page, newest first. Page numbers start at 1.",
+            &[],
+        );
         add("list_recipes", "List saved recipes and registrations.", &[]);
         add(
             "list_streams",
             "Summarize related runs and deliveries.",
             &[],
         );
+    }
+    if let Some(tool) = items.iter_mut().find(|item| item["name"] == "list_runs") {
+        tool["inputSchema"]["properties"]["page"] =
+            json!({"type":"integer","minimum":1,"maximum":u32::MAX});
     }
     json!({"tools":items})
 }
@@ -50,10 +58,22 @@ fn call(home: &Path, key: Option<&str>, p: &Value) -> Result<String> {
         .find(|t| t["name"] == p["name"])
         .context("unknown tool")?;
     let args = &p["arguments"];
+    let page = if p["name"] == "list_runs" && args.get("page").is_some() {
+        Some(
+            args["page"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .context("invalid page")?,
+        )
+    } else {
+        None
+    };
     let required = tool["inputSchema"]["required"].as_array().unwrap();
     ensure!(
         (args.is_null() && required.is_empty())
-            || args.as_object().is_some_and(|a| a.len() == required.len()
+            || args.as_object().is_some_and(|a| a.len()
+                == required.len() + usize::from(page.is_some())
                 && required
                     .iter()
                     .all(|k| args[k.as_str().unwrap()].is_string())),
@@ -65,7 +85,7 @@ fn call(home: &Path, key: Option<&str>, p: &Value) -> Result<String> {
             .to_string()
     };
     let op = match p["name"].as_str() {
-        Some("list_runs") => Op::List,
+        Some("list_runs") => Op::List { page },
         Some("list_recipes") => Op::Recipes {
             find: Find {
                 query: None,

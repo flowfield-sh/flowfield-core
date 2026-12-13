@@ -163,7 +163,8 @@ pub fn cost(o: &Outcome) -> Option<f64> {
 }
 pub fn fields(a: &Agent, o: &Outcome) -> Value {
     let s = o.session.as_ref();
-    json!({"harness":a.harness,"harness_version":s.and_then(|v|v.version.as_ref()),
+    let estimate = crate::pricing::estimate(a, o);
+    json!({"api_estimate":estimate,"harness":a.harness,"harness_version":s.and_then(|v|v.version.as_ref()),
         "requested_model":a.model,"requested_effort":a.effort,
         "reported_models":s.map(|v|&v.models).filter(|v|!v.is_empty()),
         "reported_efforts":s.map(|v|&v.efforts).filter(|v|!v.is_empty()),

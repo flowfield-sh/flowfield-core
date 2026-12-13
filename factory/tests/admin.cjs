@@ -14,14 +14,21 @@ const home = fs.mkdtempSync(join(tmpdir(), "flowfield-panel-"));
 function cli(args, code = 0) {
   const r = spawnSync(bin, ["--home", home, "--json", ...args], {
     encoding: "utf8",
+    input: args[0] === "capture" ? "sample" : undefined,
     timeout: 15000,
     env: { ...process.env, FLOWFIELD_UPDATE_CHECKS: "0" },
   });
-  assert.equal(r.status, code, r.stderr);
+  assert.equal(
+    r.status,
+    code,
+    [args, r.stderr, r.stdout.slice(0, 360)].join(" "),
+  );
   return JSON.parse(r.stdout);
 }
 async function exercise(browser) {
   const errors = [];
+  let pages = 0;
+  let changes = 0;
   const first = await browser.newPage({
     viewport: { width: 1180, height: 780 },
   });
@@ -33,7 +40,17 @@ async function exercise(browser) {
     p.setDefaultTimeout(10000);
     p.on("pageerror", (e) => errors.push(e.message));
   }
-  await first.goto(cli(["service", "start"]).url);
+  first.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path === "/panel") pages++;
+    if (path === "/changes") changes++;
+    if (path === "/api")
+      assert.notEqual(req.postDataJSON()?.action?.op, "overview");
+  });
+  const url = cli(["service", "start"]).url;
+  await first.goto(url);
+  await first.locator("#status.ok").waitFor();
+  assert.equal(await first.getByRole("button", { name: "Refresh" }).count(), 0);
   await first
     .getByRole("link", { name: "Documentation" })
     .locator("svg")
@@ -75,15 +92,21 @@ async function exercise(browser) {
   await second.locator("textarea").fill("Looks good");
   assert.equal(second.url(), cli(["dashboard", "--run", id]));
   assert(await second.evaluate(() => document.body.scrollWidth <= innerWidth));
+  const connections = changes;
+  cli(["service", "stop"]);
+  await first.locator("#status.lost").waitFor();
+  cli(["service", "start", "--port", new URL(url).port]);
+  await first.locator("#status.ok").waitFor();
+  await second.locator("#status.ok").waitFor({ state: "attached" });
+  assert(changes > connections);
+  assert.equal(await second.locator("textarea").inputValue(), "Looks good");
   await first.locator("textarea").fill("Check the date");
   await first.getByText("Hold", { exact: true }).click();
   await first.locator("#content p").getByText("Check the date").waitFor();
-  await second.getByRole("button", { name: "Approve" }).click();
-  await second.locator("#accept").click();
   await second.getByText(/review changed/).waitFor();
+  assert(await second.getByRole("button", { name: "Approve" }).isDisabled());
   assert.equal(await second.locator("textarea").inputValue(), "Looks good");
-  second.on("dialog", (d) => d.accept());
-  await second.reload();
+  await second.getByRole("button", { name: "Use latest review" }).click();
   await second.locator("textarea").fill("Date confirmed");
   await second.getByRole("button", { name: "Approve" }).click();
   await second.locator("#accept").click();
@@ -93,9 +116,60 @@ async function exercise(browser) {
   await first.locator("td a").filter({ hasText: "Release notes" }).click();
   await first.locator("td a").filter({ hasText: "prepare" }).click();
   await first.getByRole("heading", { name: "Command" }).waitFor();
+  const names = Array.from(
+    { length: 28 },
+    (_, n) => "item-" + String(n).padStart(2, "0") + ".txt",
+  );
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      title: "Many outputs",
+      steps: [
+        {
+          id: "generate",
+          command: ["touch", ...names],
+          outputs: names,
+        },
+      ],
+    }),
+  );
+  const many = cli(["apply", file, "--allow-local"]);
+  await first.goto(cli(["dashboard", "--run", many.id]));
+  const files = first.getByRole("group", { name: "Outputs pagination" });
+  await files.getByText("1–25 of 28").waitFor();
+  assert.equal(
+    await first.locator("summary").filter({ hasText: "item-" }).count(),
+    25,
+  );
+  await files.getByRole("button", { name: "Next page" }).click();
+  await files.getByText("26–28 of 28").waitFor();
+  await first
+    .locator("summary")
+    .filter({ hasText: names.at(-1) })
+    .click();
+  await first.getByText("Empty file", { exact: true }).waitFor();
+  await first.goBack();
+  await files.getByText("1–25 of 28").waitFor();
+  await first.locator("#nav").getByText("Runs").click();
+  for (let i = 0; i < 51; i++) cli(["capture", "message-" + i + ".txt"]);
+  const runs = first.getByRole("group", { name: "Runs pagination" });
+  await runs.getByText("1–25 of 53").waitFor();
+  assert.equal(cli(["list", "--page", "2"]).length, 3);
+  await runs.getByRole("button", { name: "Last page" }).click();
+  await runs.getByText("51–53 of 53").waitFor();
+  await first.reload();
+  await runs.getByText("51–53 of 53").waitFor();
+  await first.locator("td a").filter({ hasText: "Many outputs" }).click();
+  await files.getByText("1–25 of 28").waitFor();
+  await first.goBack();
+  await runs.getByText("51–53 of 53").waitFor();
+  await first.locator("#search").fill("message-1");
+  await runs.getByText("1–11 of 11").waitFor();
+  assert(pages > 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Live dashboard, step inspection, downloads and concurrent decisions passed",
+    "Live updates, reconnect, draft safety, page navigation, downloads and decisions passed",
   );
 }
 async function run() {
@@ -110,6 +184,6 @@ async function run() {
   }
 }
 run().catch((e) => {
-  console.error(e.message);
+  console.error(e.stack);
   process.exitCode = 1;
 });

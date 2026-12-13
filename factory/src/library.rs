@@ -205,6 +205,7 @@ pub fn preserve(home: &Path, a: Save) -> Result<Value> {
     e.revisions.push(Revision { hash, plan });
     fs::create_dir_all(home.join("recipes"))?;
     save(&path, &e)?;
+    crate::store::changed(home);
     stored(&e, e.revisions.len() - 1)
 }
 

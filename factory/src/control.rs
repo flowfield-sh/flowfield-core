@@ -18,7 +18,10 @@ pub enum Action {
     Status,
     Shutdown,
     Overview,
-    List,
+    List {
+        #[serde(default)]
+        page: Option<u32>,
+    },
     Streams,
     Show {
         id: String,
@@ -112,14 +115,19 @@ impl Action {
     }
     pub fn execute(self, home: &Path) -> Result<Value> {
         Ok(match self {
-            Self::Overview => crate::dashboard::data(home, true, false, None, None)?,
-            Self::List => Value::Array(
-                runs(home)?
-                    .iter()
-                    .take(50)
-                    .map(|r| summary(home, r))
-                    .collect(),
-            ),
+            Self::Overview => crate::dashboard::data(home, true, false, None, None, None)?,
+            Self::List { page } => {
+                let page = page.unwrap_or(1);
+                ensure!(page > 0, "page must be positive");
+                Value::Array(
+                    runs(home)?
+                        .iter()
+                        .skip(((page - 1) as usize).saturating_mul(50))
+                        .take(50)
+                        .map(|r| summary(home, r))
+                        .collect(),
+                )
+            }
             Self::Streams => crate::stream::summaries(home)?,
             Self::Show { id } => summary(home, &load(home, &id)?),
             Self::Detail { id } => {

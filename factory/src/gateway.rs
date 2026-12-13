@@ -77,7 +77,7 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
             repo: None,
             at: "HEAD".into(),
         }),
-        Request::List => Action::List,
+        Request::List => Action::List { page: None },
         Request::Events { id } => Action::Events { id },
         Request::Show { id } => Action::Show { id, step: None },
         Request::Logs { id, step, file } => Action::Logs {
