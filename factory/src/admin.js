@@ -113,36 +113,9 @@ const views = {
   streams: "Workstreams",
   usage: "Usage",
 };
-const icons = {
-  inbox: "M3 13 7 4h10l4 9v6H3zM3 13h5l2 3h4l2-3h5",
-  runs: "M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M10 8l6 4-6 4z",
-  recipes: "M5 4h14v16H5zM9 8h6M9 12h6M9 16h3",
-  streams:
-    "M6 3v13a4 4 0 1 0 4 4M18 3v3c0 6-12 3-12 10M4 3a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 3a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
-  usage: "M4 20h16M6 16V9m6 7V4m6 12v-5",
-};
-function icon(k) {
-  const ns = "http://www.w3.org/2000/svg",
-    svg = document.createElementNS(ns, "svg"),
-    p = document.createElementNS(ns, "path");
-  for (const [a, b] of Object.entries({
-    viewBox: "0 0 24 24",
-    width: 17,
-    height: 17,
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-linejoin": "round",
-    "stroke-linecap": "round",
-    "stroke-width": 1.7,
-    "aria-hidden": true,
-  }))
-    svg.setAttribute(a, b);
-  p.setAttribute("d", icons[k]);
-  svg.append(p);
-  return svg;
-}
-let cred = sessionStorage.getItem("session"),
-  data,
+const icon = (name) =>
+  $("icon-" + name).content.firstElementChild.cloneNode(true);
+let data,
   route,
   version = 0,
   shown = "",
@@ -179,7 +152,6 @@ async function post(path, body, raw = false) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(cred ? { Authorization: "Bearer " + cred } : {}),
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
@@ -848,17 +820,6 @@ function recipePage(recipe, plan, runs) {
 }
 async function refresh(force = false) {
   const token = ++version;
-  if (!cred) {
-    $("status").textContent = "Sign in required";
-    $("content").replaceChildren(
-      stack(
-        title("Open the dashboard"),
-        el("p", null, "Run this command and open the private link it prints."),
-        block("flowfield dashboard"),
-      ),
-    );
-    return;
-  }
   try {
     const next = await api({ op: "overview" }, "");
     if (token !== version) return;
@@ -951,13 +912,13 @@ function menu(open) {
   if (open) $("project").focus();
   else $("menu").focus();
 }
-let previous = "";
+let previous = null;
 function navigate() {
   if (dirty && !window.confirm("Discard the unsent review?")) {
     history.replaceState(null, "", previous);
     return;
   }
-  if (previous) positions.set(previous, $("pane").scrollTop);
+  if (previous !== null) positions.set(previous, $("pane").scrollTop);
   previous = location.hash;
   dirty = editing = false;
   route = { project: "*", view: "runs", ...read() };
@@ -1005,17 +966,8 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = true;
   }
 });
-async function start() {
-  const { ticket, ...destination } = read();
-  if (ticket) {
-    history.replaceState(null, "", href("runs", destination));
-    cred = await post("/login", ticket);
-    sessionStorage.setItem("session", cred);
-  }
-  window.addEventListener("hashchange", navigate);
-  navigate();
-  setInterval(() => {
-    if (!document.hidden && cred) refresh();
-  }, 3500);
-}
-start().catch((e) => problem(e));
+window.addEventListener("hashchange", navigate);
+navigate();
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 3500);

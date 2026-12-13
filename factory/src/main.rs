@@ -386,7 +386,7 @@ enum Action {
         #[command(subcommand)]
         command: client::Service,
     },
-    /// Print a private link to the live panel. Starts the service if needed.
+    /// Print the local dashboard URL. Starts the service if needed.
     Dashboard {
         /// Write a static HTML history instead.
         #[arg(long)]
@@ -1088,7 +1088,7 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
                 println!("{v}")
             } else if v["running"] == true {
                 println!(
-                    "Running  {}   PID {}\nUse flowfield dashboard for a private link.",
+                    "Running  {}   PID {}",
                     v["url"].as_str().unwrap_or_default(),
                     v["pid"]
                 )
@@ -1111,13 +1111,11 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             if let Some(id) = run {
                 load(&home, id)?;
             }
-            let mut link = client::dashboard(&root.canonicalize()?, cli.project.as_deref())?;
-            if let Some(id) = run {
-                link.push_str(&format!(
-                    "&id={id}&scope={}",
-                    cli.project.as_deref().unwrap_or_default()
-                ))
-            }
+            let link = client::dashboard(
+                &root.canonicalize()?,
+                cli.project.as_deref(),
+                run.as_deref(),
+            )?;
             if cli.json {
                 println!("{}", json!(link))
             } else {

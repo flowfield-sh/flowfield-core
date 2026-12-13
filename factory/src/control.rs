@@ -17,7 +17,6 @@ pub struct Request {
 pub enum Action {
     Status,
     Shutdown,
-    Ticket,
     Overview,
     List,
     Streams,

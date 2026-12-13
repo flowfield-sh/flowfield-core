@@ -1,9 +1,7 @@
-//! One loopback listener per home. Browsers exchange a short-lived, single-use
-//! ticket for a session with fewer operations than the local CLI.
+//! One local service per home. Dashboard links open directly on loopback.
 use crate::{
     client::Endpoint,
     control::{self, Action, Request},
-    model::*,
     store::*,
 };
 use anyhow::{Context, Result, ensure};
@@ -16,18 +14,14 @@ use axum::{
 };
 use serde_json::json;
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    sync::Arc,
 };
 
 struct Server {
     home: PathBuf,
     ep: Endpoint,
-    browser: String,
-    tickets: Mutex<HashMap<String, Instant>>,
     shutdown: Arc<tokio::sync::Notify>,
 }
 fn error(code: StatusCode, message: &str) -> Response {
@@ -53,14 +47,6 @@ impl Server {
             Action::Shutdown => {
                 self.shutdown.notify_one();
                 json!(true)
-            }
-            Action::Ticket => {
-                let mut tickets = self.tickets.lock().unwrap();
-                tickets.retain(|_, t| t.elapsed() < Duration::from_secs(600));
-                ensure!(tickets.len() < 256, "too many outstanding dashboard links");
-                let key = id();
-                tickets.insert(key.clone(), Instant::now());
-                json!(key)
             }
             Action::Download { id, step, file } => {
                 let p = control::output(&home, &id, &step, &file)?;
@@ -89,32 +75,12 @@ impl Server {
         Ok(Json(v).into_response())
     }
 }
-async fn login(State(s): State<Arc<Server>>, Json(ticket): Json<String>) -> Response {
-    if s.tickets
-        .lock()
-        .unwrap()
-        .remove(&ticket)
-        .is_some_and(|t| t.elapsed() < Duration::from_secs(600))
-    {
-        Json(s.browser.clone()).into_response()
-    } else {
-        error(
-            StatusCode::UNAUTHORIZED,
-            "Open a fresh link from flowfield dashboard",
-        )
-    }
-}
 async fn api(State(s): State<Arc<Server>>, headers: HeaderMap, Json(q): Json<Request>) -> Response {
-    let key = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .unwrap_or_default();
-    if key != s.ep.secret && !(key == s.browser && q.action.browser()) {
-        return error(
-            StatusCode::UNAUTHORIZED,
-            "Open a fresh link from flowfield dashboard",
-        );
+    // Web pages only use dashboard operations. Other commands belong to the CLI.
+    if (headers.contains_key(header::ORIGIN) || headers.contains_key("sec-fetch-mode"))
+        && !q.action.browser()
+    {
+        return error(StatusCode::FORBIDDEN, "Use the CLI for this operation");
     }
     match tokio::task::spawn_blocking(move || s.handle(q)).await {
         Ok(Ok(r)) => r,
@@ -158,9 +124,7 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
         let shutdown = Arc::new(tokio::sync::Notify::new());
         let s = Arc::new(Server {
             home: root.into(),
-            ep: Endpoint { port, secret: id() },
-            browser: id(),
-            tickets: Mutex::new(HashMap::new()),
+            ep: Endpoint { port },
             shutdown: shutdown.clone(),
         });
         let app = Router::new()
@@ -195,7 +159,6 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
                     )
                 }),
             )
-            .route("/login", post(login))
             .route("/api", post(api))
             .layer(DefaultBodyLimit::max(128 * 1024))
             .layer(axum::middleware::from_fn_with_state(s.clone(), guard))

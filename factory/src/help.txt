@@ -1,6 +1,6 @@
 Flowfield · A framework for building software factories with coding agents
 
-  flowfield                          Get a private link to the dashboard
+  flowfield                          Get the local dashboard URL
   flowfield [OPTIONS] COMMAND        Run a command
   flowfield COMMAND --help           See command arguments and options
 

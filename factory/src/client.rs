@@ -32,7 +32,6 @@ pub fn scope(root: &Path, name: &str, home: &Path) -> Result<()> {
 #[derive(Serialize, Deserialize)]
 pub struct Endpoint {
     pub port: u16,
-    pub secret: String,
 }
 impl Endpoint {
     fn url(&self) -> String {
@@ -46,7 +45,6 @@ impl Endpoint {
         let body = Full::new(Bytes::from(serde_json::to_vec(&req)?));
         let request = Http::post("/api")
             .header("host", format!("127.0.0.1:{}", self.port))
-            .header("authorization", format!("Bearer {}", self.secret))
             .header("content-type", "application/json")
             .body(body)?;
         let result = tx.send_request(request).await?;
@@ -162,18 +160,18 @@ fn start(root: &Path, port: u16) -> Result<Endpoint> {
     }
     anyhow::bail!("service busy")
 }
-pub fn dashboard(root: &Path, project: Option<&str>) -> Result<String> {
+pub fn dashboard(root: &Path, project: Option<&str>, run: Option<&str>) -> Result<String> {
     for dir in ["locks", "runs", "streams", "catalog", "requests"] {
         fs::create_dir_all(root.join(dir))?
     }
-    let ep = start(root, 0)?;
-    let grant = ep.call(None, Action::Ticket)?;
-    Ok(format!(
-        "{}#ticket={}&project={}",
-        ep.url(),
-        grant.as_str().context("login ticket")?,
-        project.unwrap_or("*")
-    ))
+    let mut url = start(root, 0)?.url();
+    if project.is_some() || run.is_some() {
+        url.push_str(&format!("#view=runs&project={}", project.unwrap_or("*")));
+    }
+    if let Some(id) = run {
+        url.push_str(&format!("&id={id}&scope={}", project.unwrap_or_default()));
+    }
+    Ok(url)
 }
 pub fn manage(root: &Path, action: &Service) -> Result<Value> {
     match *action {

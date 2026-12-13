@@ -15,11 +15,11 @@ def cli(*args, code=0):
     return json.loads(p.stdout)
 
 
-def post(body, bearer="", status=200, path="/api", raw=False, **headers):
+def post(body, status=200, raw=False, **headers):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        conn.request("POST", path, json.dumps(body), {
-            "Content-Type": "application/json", "Authorization": "Bearer " + bearer, **headers
+        conn.request("POST", "/api", json.dumps(body), {
+            "Content-Type": "application/json", **headers
         })
         res = conn.getresponse()
         payload = res.read()
@@ -32,30 +32,29 @@ def post(body, bearer="", status=200, path="/api", raw=False, **headers):
 
 
 def browser(op, status=200, raw=False, **args):
-    return post({"project": "books", "action": {"op": op, **args}}, token, status, raw=raw)
+    return post({"project": "books", "action": {"op": op, **args}}, status, raw=raw, Origin=f"http://127.0.0.1:{port}")
 
 
 def exercise():
-    global port, token
+    global port
     scope = ["--project", "books"]
     # A fresh home can be opened directly on a project.
     link = urlsplit(cli(*scope, "dashboard"))
     port = link.port
-    ticket = parse_qs(link.fragment)["ticket"][0]
-    assert cli("service", "status")["running"]
+    assert parse_qs(link.fragment) == {"view":["runs"], "project":["books"]}
+    assert urlsplit(cli(*scope,"dashboard")) == link
+    assert cli("service","status")["url"] == cli("dashboard")
+    assert set(json.loads((home/"service.json").read_text())) == {"port"}
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         assert len(set(pool.map(lambda _: cli("service", "start")["pid"], range(4)))) == 1
-    token = post(ticket, path="/login")
-    post(ticket, status=401, path="/login")
     req = {"action": {"op": "overview"}}
-    post(req, status=401)
-    post(req, token, 403, Origin="https://example.invalid")
-    post(req, token, 403, Host="example.invalid")
-    assert post(req, token)["runs"] == []
-    browser("shutdown", 401)
-    browser("launch", 401, id="a")
+    post(req, 403, Origin="https://example.invalid")
+    post(req, 403, Host="example.invalid")
+    assert post(req)["runs"] == []
+    browser("shutdown", 403)
+    browser("launch", 403, id="a")
     browser("plan", 409, reference="/etc/hosts")
-    post({"project": "../", "action": {"op": "overview"}}, token, 409)
+    post({"project": "../", "action": {"op": "overview"}}, 409)
     settings = home / "settings.json"
     settings.write_text(json.dumps({"steps": {"publish": {
         "command": ["sh", "-c", "printf 'chapter 1' > book.txt"],
@@ -80,7 +79,7 @@ def exercise():
     assert cli(*scope, "show", rid, "--step", "compose")["definition"]["outputs"] == ["book.txt"]
     assert parse_qs(urlsplit(cli(*scope, "dashboard", "--run", rid)).fragment)["id"] == [rid]
     assert cli("list") == []
-    assert post(req, token)["runs"][0]["id"] == rid
+    assert post(req)["runs"][0]["id"] == rid
     assert cli(*scope, "list")[0]["id"] == rid
     detail = browser("detail", id=rid)
     def stable(steps):
@@ -121,7 +120,7 @@ def exercise():
     assert not cli("service", "status")["running"]
     assert cli(*scope, "wait", pending["id"], "--seconds", "5")["state"] == "passed"
     port = urlsplit(cli("dashboard")).port
-    post(req, token, 401)
+    assert post(req)["runs"][-1]["id"] == rid
     assert cli(*scope, "show", pending["id"])["state"] == "passed"
     print("Service, project scope, recipes, MCP, review races, exports and restart verified")
 

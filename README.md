@@ -15,7 +15,7 @@ cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch 
 flowfield
 ```
 
-Open the private dashboard link. In your usual coding agent, ask it to read `flowfield skill` and use Flowfield for the next task that benefits from background work, isolation or review.
+Open the local dashboard link. In your usual coding agent, ask it to read `flowfield skill` and use Flowfield for the next task that benefits from background work, isolation or review.
 
 [Getting started](docs/getting-started.mdx) · [Dashboard](docs/metrics.mdx) · [Define your own steps](docs/extensions.mdx)
 

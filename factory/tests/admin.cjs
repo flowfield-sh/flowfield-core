@@ -33,7 +33,12 @@ async function exercise(browser) {
     p.setDefaultTimeout(10000);
     p.on("pageerror", (e) => errors.push(e.message));
   }
-  await first.goto(cli(["dashboard"]));
+  await first.goto(cli(["service", "start"]).url);
+  await first
+    .getByRole("link", { name: "Documentation" })
+    .locator("svg")
+    .waitFor();
+  await first.reload();
   await first.getByText("No runs yet").waitFor();
   const file = join(home, "plan.json");
   fs.writeFileSync(
@@ -67,7 +72,7 @@ async function exercise(browser) {
   await first.goBack();
   await second.goto(cli(["dashboard", "--run", id]));
   await second.locator("textarea").fill("Looks good");
-  assert(!second.url().includes("ticket="));
+  assert.equal(second.url(), cli(["dashboard", "--run", id]));
   assert(await second.evaluate(() => document.body.scrollWidth <= innerWidth));
   await first.locator("textarea").fill("Check the date");
   await first.getByText("Hold", { exact: true }).click();
@@ -104,6 +109,6 @@ async function run() {
   }
 }
 run().catch((e) => {
-  console.error(e.message.replace(/#ticket=\S+/g, ""));
+  console.error(e.message);
   process.exitCode = 1;
 });

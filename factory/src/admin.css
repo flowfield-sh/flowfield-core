@@ -113,7 +113,22 @@ footer {
 aside header {
   padding: 6px 4px 0;
 }
+#docs {
+  margin-left: auto;
+}
 #docs,
+#home {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  color: var(--foreground);
+}
+#docs:hover,
+#docs:focus-visible {
+  background: var(--accent);
+}
 footer,
 small,
 .sub,
@@ -221,6 +236,11 @@ footer {
 .declined,
 #status.lost:before {
   background: var(--state-attention);
+}
+#reload svg,
+#close svg,
+#menu svg {
+  margin: auto;
 }
 #reload,
 #close,
