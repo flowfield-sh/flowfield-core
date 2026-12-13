@@ -8,6 +8,8 @@ mod continuity;
 mod recovery;
 #[path = "runtime/shared.rs"]
 mod shared;
+#[path = "runtime/usage.rs"]
+mod usage;
 #[path = "runtime/workflows.rs"]
 mod workflows;
 use serde_json::{Value, json};

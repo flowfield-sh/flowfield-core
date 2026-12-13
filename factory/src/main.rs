@@ -1,6 +1,7 @@
 mod agent;
 mod catalog;
 mod context;
+mod dashboard;
 mod engine;
 mod execute;
 mod gateway;
@@ -15,6 +16,7 @@ mod recipe;
 mod replay;
 mod report;
 mod runner;
+mod session;
 mod store;
 mod stream;
 mod transfer;
@@ -159,6 +161,9 @@ enum Action {
         write: bool,
         #[arg(long)]
         model: Option<String>,
+        /// Reasoning effort requested from Codex, when supported by the selected model.
+        #[arg(long)]
+        effort: Option<String>,
         /// Trusted instructions in the source snapshot, in reading order.
         #[arg(long)]
         guidance: Vec<PathBuf>,
@@ -357,6 +362,15 @@ enum Action {
         #[arg(long)]
         confirm_clean: bool,
     },
+    /// Build an offline dashboard of outcomes, reviews and worker usage.
+    Dashboard {
+        /// Include named project stores under this home.
+        #[arg(long)]
+        projects: bool,
+        /// Rebuild inactive reports before collecting history.
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Build a local HTML index of all runs in this store.
     Board {
         /// Rebuild inactive reports from verified evidence before indexing them.
@@ -404,6 +418,10 @@ fn summary(home: &Path, r: &Run) -> Value {
             }
             detail["timeout_s"] = json!(s.resource_timeout_s);
             status["resource_wait"] = detail;
+        }
+        if let (Some(a),Some(o))=(&s.agent,r.results.get(&s.id)){
+            status["session"]=session::fields(a,o);
+            status["usage"]=json!(o.usage);
         }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);
@@ -593,6 +611,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             prompt,
             write,
             model,
+            effort,
             outputs,
             timeout,
         } => {
@@ -608,6 +627,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                         references,
                         prompt,
                         model,
+                        effort,
                         write,
                     }),
                     timeout_s: timeout,
@@ -787,7 +807,11 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         }
         Action::Pin { id, step, alias } => maintenance::pin(home, &id, &step, alias.as_deref())?,
         Action::Bundle { id, step, to, hash } => {
-            maintenance::bundle(home, &id, &step, to.as_deref(), hash.as_deref())?
+            if to.is_none() {
+                maintenance::inspect(home, &id, &step)?
+            } else {
+                maintenance::bundle(home, &id, &step, to.as_deref(), hash.as_deref())?
+            }
         }
         Action::Export {
             id,
@@ -797,6 +821,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             hash,
         } => maintenance::export(home, &id, &step, &file, &hash, &destination)?,
         Action::Clean { id } => maintenance::clean(home, &id)?,
+        Action::Dashboard { projects, refresh } => {
+            json!(dashboard::build(home, projects, refresh)?)
+        }
         Action::Board { refresh } => json!(report::board(home, refresh)?),
         Action::Usage { stream } => stream::ledger(home, &stream)?,
         Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
@@ -876,6 +903,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         bail!("empty home")
     }
     if let Some(project) = cli.project {
+        anyhow::ensure!(
+            !matches!(cli.action, Action::Dashboard { projects: true, .. }),
+            "choose --project NAME or --projects"
+        );
         anyhow::ensure!(
             !matches!(cli.action, Action::Remote { .. }),
             "select the team project through its SSH alias"

@@ -24,6 +24,8 @@ pub struct Agent {
     pub prompt: String,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default)]
     pub write: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -104,6 +106,9 @@ pub fn command(a: &Agent, work: &Path) -> Command {
             p
         }
     };
+    if let Some(e) = &a.effort {
+        c.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
+    }
     if let Some(m) = &a.model {
         c.args(["--model", m]);
     }
@@ -153,7 +158,15 @@ fn usage(h: Harness, u: &Value, price: Option<f64>) -> Option<Usage> {
         invalid_fields: valid_cached != cached || valid_price != price,
     })
 }
+#[cfg(test)]
 fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
+    parse_session(h, stream, &mut Default::default())
+}
+fn parse_session(
+    h: Harness,
+    stream: impl BufRead,
+    session: &mut crate::session::Session,
+) -> Result<(String, Option<Usage>)> {
     let (mut text, mut done, mut tokens) = (String::new(), false, None);
     let mut pi_parts = vec![];
     let mut pi_seen = std::collections::HashSet::new();
@@ -163,6 +176,7 @@ fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
             continue;
         }
         let v: Value = serde_json::from_str(&l).context("unexpected harness response")?;
+        session.record(h, &v);
         let kind = v["type"].as_str().unwrap_or("");
         match h {
             Harness::Codex => match kind {
@@ -171,7 +185,7 @@ fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
                 }
                 "turn.completed" => {
                     done = true;
-                    tokens = usage(h, &v["usage"], None);
+                    tokens = usage(h, &v["usage"], session.cost);
                 }
                 "turn.failed" => bail!("Codex turn failed"),
                 _ => {}
@@ -246,8 +260,13 @@ fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
     );
     Ok((text, tokens))
 }
-pub fn finish(h: Harness, wire: &Path, stdout: &Path) -> Result<Option<Usage>> {
-    let result = parse(h, BufReader::new(fs::File::open(wire)?));
+pub fn finish(
+    h: Harness,
+    wire: &Path,
+    stdout: &Path,
+    session: &mut crate::session::Session,
+) -> Result<Option<Usage>> {
+    let result = parse_session(h, BufReader::new(fs::File::open(wire)?), session);
     fs::remove_file(wire)?;
     let (text, tokens) = result?;
     fs::write(stdout, text)?;
@@ -277,6 +296,7 @@ pub fn attempts(
         .filter_map(|s| r.results.get(&s.id).map(|o| (s, o)))
         .filter(|(_, o)| {
             !o.reused
+                && !(o.worker_started.is_none() && o.state.active())
                 && o.worker_started != Some(false)
                 && o.state != crate::model::State::Skipped
                 && !(o.state == crate::model::State::Stopped && o.files.is_empty())
@@ -296,10 +316,10 @@ pub fn aggregate<'a>(runs: impl Iterator<Item = &'a crate::model::Run>) -> Value
         if let Some(u) = &outcome.usage {
             measured += 1;
             tokens = tokens.and_then(|n| n.checked_add(u.total));
-            if let Some(usd) = u.reported_usd {
-                cost += usd;
-                priced += 1;
-            }
+        }
+        if let Some(usd) = crate::session::cost(outcome) {
+            cost += usd;
+            priced += 1;
         }
     }
     json!({"attempts":count,"measured":measured,"tokens":tokens.filter(|_| measured > 0),

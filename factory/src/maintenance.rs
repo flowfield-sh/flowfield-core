@@ -167,7 +167,7 @@ pub fn pin(home: &Path, id: &str, step: &str, alias: Option<&str>) -> Result<Val
     let alias = alias.unwrap_or(step);
     name(alias)?;
     let run = load(home, id)?;
-    let hashes = declared_files(home, &run, step)?.hashes;
+    let hashes = declared_files(home, &run, step, false)?.hashes;
     let saved = Saved {
         run: id.to_string(),
         step: step.to_string(),
@@ -183,9 +183,9 @@ struct Changes<'a> {
     hashes: std::collections::BTreeMap<String, String>,
 }
 
-fn declared_files<'a>(home: &Path, run: &'a Run, step: &str) -> Result<Changes<'a>> {
+fn declared_files<'a>(home: &Path, run: &'a Run, step: &str, review: bool) -> Result<Changes<'a>> {
     ensure!(
-        run.state == State::Passed,
+        run.state == State::Passed || (review && run.state == State::Waiting),
         "only passed runs can supply a bundle or pin"
     );
     let outcome = run.results.get(step).context("unknown producer")?;
@@ -222,11 +222,26 @@ pub fn bundle(
     to: Option<&Path>,
     expected: Option<&str>,
 ) -> Result<Value> {
+    manifest(home, id, step, to, expected, false)
+}
+
+/// Read-only review can precede an answer. All transfer paths still require a passed run.
+pub fn inspect(home: &Path, id: &str, step: &str) -> Result<Value> {
+    manifest(home, id, step, None, None, true)
+}
+fn manifest(
+    home: &Path,
+    id: &str,
+    step: &str,
+    to: Option<&Path>,
+    expected: Option<&str>,
+    review: bool,
+) -> Result<Value> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     let run = load(home, id)?;
     let Changes {
         files, removals, ..
-    } = declared_files(home, &run, step)?;
+    } = declared_files(home, &run, step, review && to.is_none())?;
     let dir = directory(home, &run);
     let reviewed = if removals.is_empty() {
         serde_json::to_vec(&("bundle-v1", id, step, &files))?
@@ -266,6 +281,6 @@ pub fn bundle(
         let _ = stage.keep();
     }
     Ok(
-        json!({"run":id,"step":step,"files":files,"removals":removals,"hash":digest,"content_hash":content_hash,"directory":to}),
+        json!({"run":id,"step":step,"files":files,"removals":removals,"hash":digest,"content_hash":content_hash,"directory":to,"state":run.state}),
     )
 }

@@ -1,0 +1,395 @@
+<style>
+  header div,
+  main {
+    max-width: 1136px;
+  }
+  #results summary .state:before {
+    background: var(--tone);
+  }
+  #results summary .state {
+    text-transform: none;
+  }
+  #filters {
+    display: flex;
+    gap: 12px;
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  label,
+  .hint {
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  label {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  label:first-child {
+    flex: 2 1 180px;
+  }
+  input,
+  select,
+  button {
+    color: var(--foreground);
+    background: var(--card);
+    min-width: 0;
+    font: inherit;
+    font-size: 14px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    min-height: 36px;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+  button:hover {
+    background: var(--muted);
+  }
+  [hidden] {
+    display: none !important;
+  }
+  #decision {
+    padding: 0;
+  }
+  .call {
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+  .call b {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .call span {
+    font-size: 14px;
+    white-space: pre-line;
+  }
+  #overview {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 28px 0;
+  }
+  #overview div {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: grid;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  #overview b {
+    font-size: clamp(18px, 2.6vw, 25px);
+    font-weight: 570;
+    letter-spacing: -0.03em;
+    line-height: 1.25;
+  }
+  #overview small {
+    display: block;
+  }
+  #activity {
+    display: flex;
+    gap: 3px;
+    min-height: 28px;
+    margin: 4px 0 12px;
+  }
+  #activity button {
+    border: 0;
+    background: transparent;
+    padding: 5px 0;
+    flex: 1;
+    max-width: 46px;
+    min-height: 24px;
+    display: flex;
+    align-items: end;
+  }
+  #activity button:after {
+    content: "";
+    width: 100%;
+    height: 100%;
+    background: var(--tone);
+    border-radius: 3px;
+  }
+  #activity button:hover:after,
+  #activity button:focus-visible:after {
+    outline: 2px solid var(--foreground);
+    outline-offset: 1px;
+  }
+  #activity button:hover {
+    background: transparent;
+  }
+  .outcomes {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .outcomes span,
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .outcomes span:before,
+  .state:before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tone);
+    flex: none;
+  }
+  [data-state] {
+    --tone: var(--state-idle);
+  }
+  [data-state="answered"] {
+    --tone: var(--primary);
+  }
+  [data-state="passed"] {
+    --tone: var(--success-foreground);
+  }
+  [data-state="waiting"] {
+    --tone: var(--state-waiting);
+  }
+  [data-state="failed"],
+  [data-state="interrupted"] {
+    --tone: var(--destructive);
+  }
+  [data-state="running"],
+  [data-state="queued"] {
+    --tone: var(--state-active);
+  }
+  #results {
+    margin-top: 14px;
+  }
+  #results summary {
+    grid-template-columns: 12px minmax(0, 1fr) 105px 100px 84px;
+    gap: 12px;
+    min-height: 62px;
+  }
+  #results summary:hover {
+    background: var(--muted);
+  }
+  #results summary small {
+    display: block;
+    font-weight: 400;
+  }
+  #results .state {
+    font-weight: 500;
+  }
+  #results details[open] {
+    background: var(--chrome);
+  }
+  #results details[open] summary {
+    padding-inline: 8px;
+  }
+  #results .detail {
+    padding: 0 12px 17px 32px;
+  }
+  .detail p {
+    margin: 6px 0;
+  }
+  .detail a {
+    display: inline-block;
+    margin-top: 8px;
+  }
+  .worker {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 8px;
+    margin: 10px 0;
+    padding: 10px 0;
+    border-block: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  .worker small {
+    display: block;
+  }
+  #models {
+    margin-top: 28px;
+  }
+  #models table {
+    border-collapse: collapse;
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+  }
+  th,
+  td {
+    padding: 10px 6px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  th:first-child,
+  td:first-child {
+    text-align: left;
+    padding-left: 0;
+  }
+  td small {
+    display: block;
+  }
+  th {
+    font-weight: 550;
+  }
+  .gauge {
+    display: block;
+    width: 100%;
+    height: 6px;
+    background: var(--muted);
+    border: 0;
+    appearance: none;
+    margin-top: 6px;
+    accent-color: var(--primary);
+  }
+  .gauge::-webkit-progress-bar {
+    background: var(--border);
+    border-radius: 4px;
+  }
+  .gauge::-webkit-progress-value {
+    background: var(--primary);
+    border-radius: 4px;
+  }
+  #more {
+    margin: 16px 0;
+  }
+  footer {
+    padding: 12px 0;
+  }
+  #empty {
+    padding: 28px 0;
+  }
+  @media (max-width: 720px) {
+    #filters {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    label:first-child {
+      grid-column: 1/-1;
+    }
+    #overview {
+      gap: 6px;
+      margin: 20px 0;
+    }
+    #overview div {
+      padding: 9px 6px;
+    }
+    #overview b {
+      font-size: 16px;
+    }
+    #overview small {
+      font-size: 11px;
+    }
+    #results summary {
+      grid-template-columns: 12px minmax(0, 1fr) auto;
+      gap: 4px 8px;
+    }
+    #results summary .state {
+      grid-row: 1;
+      grid-column: 3;
+    }
+    #results summary > small {
+      grid-column: 2;
+    }
+    #results .detail {
+      padding: 0 10px 16px 20px;
+    }
+    .call {
+      grid-template-columns: 1fr;
+    }
+    #models table,
+    #models tbody,
+    #models tr {
+      display: block;
+    }
+    #models thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    #models tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 12px;
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+    #models td {
+      display: block;
+      padding: 3px 0;
+      border: 0;
+      text-align: left;
+    }
+    #models td:first-child {
+      grid-column: 1/-1;
+      font-weight: 600;
+    }
+    #models td:not(:first-child):before {
+      content: attr(data-heading);
+      display: block;
+      color: var(--muted-foreground);
+      font-size: 12px;
+    }
+  }
+</style>
+<noscript
+  >Use the <a href="index.html">run index</a> for a script-free view.</noscript
+>
+<div id="filters">
+  <label
+    >Search work<input
+      id="query"
+      type="search"
+      placeholder="Title, workstream or model"
+  /></label>
+  <label
+    >Project<select id="project">
+      <option value="">All projects</option>
+    </select></label
+  >
+  <label
+    >Workstream<select id="stream">
+      <option value="">All workstreams</option>
+    </select></label
+  >
+  <label
+    >Started<select id="period">
+      <option value="">All time</option>
+      <option value="1">Last 24 hours</option>
+      <option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option>
+    </select></label
+  >
+  <label
+    >Outcome<select id="outcome">
+      <option value="">All outcomes</option>
+    </select></label
+  >
+  <button id="reset" type="button">Reset filters</button>
+</div>
+<div id="empty" hidden></div>
+<div id="content">
+  <div id="decision"></div>
+  <div id="overview"></div>
+  <div id="outcomes" class="outcomes" aria-live="polite"></div>
+  <div id="activity" aria-label="Recent runs, oldest first"></div>
+  <div class="hint" id="selection"></div>
+  <div id="results"></div>
+  <button id="more" type="button">Show more runs</button>
+  <div id="models"></div>
+</div>
+<footer>
+  Saved on this machine. Rebuild with <code id="refresh"></code> to see later
+  activity.
+</footer>

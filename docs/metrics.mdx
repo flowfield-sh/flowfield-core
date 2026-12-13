@@ -3,6 +3,29 @@ title: "Track iterations and usage"
 description: "Group attempts, including failures, and see where worker time and tokens went."
 ---
 
+## See what needs attention
+
+Ask your agent to open the dashboard for your project, or run the command and open the HTML file it prints.
+
+```sh
+flowfield dashboard
+```
+
+Start with unanswered questions and failed checks. Select a mark in the history to jump to that run. Expand a row for the files produced, failed steps and worker settings. **Answer ready** means a worker returned a response. Read its findings before you approve a change.
+
+Filter by project, workstream, start time or outcome. Search by title or model. The totals count each matching run once, even when it belongs to several streams.
+
+```sh
+flowfield --project web dashboard
+flowfield dashboard --projects --refresh
+```
+
+The first command limits history to one project. The second includes the current store and its named projects, rebuilding finished and waiting reports from the retained files. Only use this combined view where everyone can see all included projects. It does not contact other controllers.
+
+The dashboard is a local snapshot. Run the command again to update it. It contains titles, pending questions and worker metadata. Reports can include prompts, logs and files. Use `flowfield board` for a script-free index.
+
+## Group related work
+
 A workstream is a named list of runs in one store. Start one with the IDs of two attempts. You can add a run again without counting it twice.
 
 ```sh
@@ -16,7 +39,8 @@ The board links to each report. Refresh rebuilds inactive reports from retained 
 
 ## Read the numbers
 
-- **Time.** Run duration includes waits. Worker durations can overlap. Adding them won’t give wall time.
+- **Time.** The dashboard adds time spent in worker attempts. Workers can overlap. The time beside each run includes waits for decisions.
+- **Model and effort.** The table groups attempts by what you requested. Expand a run for the harness version and the settings it reported. A missing response means the actual setting is unknown. A reroute can report several models.
 - **Tokens.** Count input plus output. Cached tokens are already included in input. A reused result or a setup failure before worker launch adds no new attempt.
 - **Cost.** A missing price means unknown. A reported price may be an estimate. Check how many attempts have measurements before comparing totals.
 
@@ -27,5 +51,7 @@ These figures cover native workers started by Flowfield. They exclude your ongoi
 ## Combine streams
 
 The JSON file contains finalized attempts. The same run can appear in several streams. Deduplicate events by `id` before adding totals. It’s the run ID and step name separated by a slash. Check `kind` is `flowfield.usage` and `version` is `1`. Preserve null measurements when importing.
+
+Each event keeps the requested model in `model` for compatibility. It also includes `requested_model`, `requested_effort`, `reported_models`, `reported_efforts`, `harness_version` and `reasoning_output_tokens` when available. Reasoning tokens are part of output.
 
 The export omits prompts and file contents. It still reveals names, timing and model activity. Share it only with the intended audience.

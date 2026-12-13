@@ -66,14 +66,20 @@ pub fn ledger(home: &Path, key: &str) -> Result<Value> {
             }
             let u = o.usage.as_ref();
             let agent = s.agent.as_ref().context("unknown agent")?;
-            events.push(json!({
+            let mut event = json!({
                 "id":format!("{}/{}",r.id,s.id), "state":o.state,
                 "started_ms":o.started_ms, "elapsed_ms":o.elapsed_ms,
                 "harness":agent.harness, "model":agent.model,
                 "input_tokens":u.map(|v|v.input), "output_tokens":u.map(|v|v.output),
                 "cached_input_tokens":u.and_then(|v|v.cached),
-                "reported_usd":u.and_then(|v|v.reported_usd)
-            }));
+            });
+            event.as_object_mut().unwrap().extend(
+                crate::session::fields(agent, o)
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            );
+            events.push(event);
         }
     }
     events.sort_by_key(|e| e["started_ms"].as_u64());

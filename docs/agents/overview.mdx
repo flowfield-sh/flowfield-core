@@ -16,7 +16,7 @@ Ask your coding agent to read `flowfield skill`. For recurring use, save the out
 | Source, host access and worker allowance | `--repo`, `--at`, `--allow-local` and `--agents N` when starting a run |
 | Concurrency | `parallel` on the recipe |
 | Command environment, timeout and files | `image`, `timeout_s`, `inputs`, `outputs` and `diagnostics` on a step |
-| Worker | `harness`, `model`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
+| Worker | `harness`, `model`, `effort`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
 
 Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run.
 
@@ -34,6 +34,8 @@ flowfield agent codex "Review the release checklist against the packaging script
 ```
 
 Use `claude` for Claude Code or `pi` for Pi. The direct command starts one signed-in session on the controller and may incur charges. With a recipe, `--agents N` limits declared sessions and defaults to zero. Track token usage and cost separately. Commands can also call external tools.
+
+To select a Codex model and reasoning effort for one worker, use `--model MODEL --effort medium` or add `"model":"MODEL","effort":"medium"` inside its `agent` object. Choose a combination available to your account. Flowfield passes the request to the harness. The worker can fail if the model rejects it. Codex workers run with `--ignore-user-config`, so an omitted setting may differ from the desktop conversation. Other harnesses accept `model` and use their own effort defaults.
 
 Workers start with read-oriented tools. For edits, request `--write` and declare each `--output FILE`. Check results in a separate step. A test container only isolates that test.
 

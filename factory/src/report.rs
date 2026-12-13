@@ -3,7 +3,7 @@ use anyhow::Result;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -19,7 +19,7 @@ fn time(ms: u64) -> String {
         format!("{}m {}s", ms / 60_000, ms / 1000 % 60)
     }
 }
-fn date(ms: u64) -> String {
+pub(crate) fn date(ms: u64) -> String {
     let seconds = (ms / 1000) as libc::time_t;
     let mut out = std::mem::MaybeUninit::<libc::tm>::uninit();
     // The pointer returned by gmtime_r references the output buffer on success.
@@ -35,7 +35,7 @@ fn date(ms: u64) -> String {
         t.tm_min
     )
 }
-fn start(title: &str, badge: &str) -> String {
+pub(crate) fn start(title: &str, badge: &str) -> String {
     // Embed Core's palette and mark at build time. Reports never fetch assets or run JS.
     let theme = include_str!("../../web/src/theme.css");
     let (_, light) = theme.split_once(":root {").expect("Core light theme");
@@ -190,6 +190,9 @@ fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> R
                 time(elapsed(r))
             )?;
         }
+    }
+    if home.join("dashboard.html").is_file() {
+        html.push_str("<p><a href='dashboard.html'>Work history and usage</a></p>");
     }
     html.push_str("<footer>Local snapshot. Run <code>flowfield board</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
     let path = home.join(
@@ -399,6 +402,32 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
             html.push_str("<p>The next step will wait for an answer. No worker is running.</p>");
         } else {
             write!(html, "<code>{}</code>", escape(&command))?;
+        }
+        if let Some(a) = &step.agent {
+            let session = out.session.as_ref();
+            let join = |v: &Vec<String>| escape(&v.join(", "));
+            let reported = session
+                .map(|s| &s.models)
+                .filter(|m| !m.is_empty())
+                .map(join)
+                .unwrap_or_else(|| "Unknown".into());
+            let effort = session
+                .map(|s| &s.efforts)
+                .filter(|m| !m.is_empty())
+                .map(join)
+                .unwrap_or_else(|| "Unknown".into());
+            write!(
+                html,
+                "<p>{:?} {} · Requested model {} · Effort {}</p><p>Reported model {reported} · Effort {effort}</p>",
+                a.harness,
+                escape(
+                    session
+                        .and_then(|s| s.version.as_deref())
+                        .unwrap_or("(version unknown)")
+                ),
+                escape(a.model.as_deref().unwrap_or("Default")),
+                escape(a.effort.as_deref().unwrap_or("Default"))
+            )?;
         }
         if let Some(u) = &out.usage {
             write!(

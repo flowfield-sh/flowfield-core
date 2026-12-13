@@ -289,6 +289,32 @@ impl Plan {
             }
             if let Some(a) = &s.agent {
                 a.validate_context()?;
+                if let Some(e) = &a.effort {
+                    ensure!(
+                        matches!(a.harness, crate::agent::Harness::Codex)
+                            && matches!(
+                                e.as_str(),
+                                "none"
+                                    | "minimal"
+                                    | "low"
+                                    | "medium"
+                                    | "high"
+                                    | "xhigh"
+                                    | "max"
+                                    | "ultra"
+                            ),
+                        "choose a supported Codex reasoning effort"
+                    );
+                }
+                if let Some(m) = &a.model {
+                    ensure!(
+                        !m.trim().is_empty()
+                            && m.len() <= 256
+                            && !m.starts_with('-')
+                            && !m.chars().any(char::is_control),
+                        "invalid model"
+                    );
+                }
                 ensure!(
                     !a.prompt.trim().is_empty() && s.image.is_none(),
                     "agents use the local harness and require a prompt"
@@ -469,6 +495,8 @@ pub struct Outcome {
     /// Absent on older records and non-worker steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_started: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::session::Session>,
     pub files: BTreeMap<String, Artifact>,
 }
 impl Outcome {
@@ -483,6 +511,7 @@ impl Outcome {
             usage: None,
             reused: false,
             worker_started: None,
+            session: None,
             files: BTreeMap::new(),
         }
     }

@@ -334,6 +334,7 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     let container = format!("ff-{}-{}", run.id, s.id);
     if let Some(agent) = &s.agent {
         agent.verify_context(&dir.join("source"), Some(&work))?;
+        out.session = Some(crate::session::Session::probe(agent.harness));
     }
     let mut cmd = command(s, &work, &container)?;
     let answer = files.join("stdout");
@@ -390,7 +391,12 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             fs::remove_file(&stdout)?;
             anyhow::bail!("output limit exceeded")
         }
-        let result = crate::agent::finish(a.harness, &stdout, &answer);
+        let result = crate::agent::finish(
+            a.harness,
+            &stdout,
+            &answer,
+            out.session.as_mut().context("worker session")?,
+        );
         if status.success() && out.note.is_empty() {
             out.usage = result?;
         } else if let Ok(u) = result {

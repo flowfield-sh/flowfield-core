@@ -51,6 +51,7 @@ jobs:
           bin="target/$TARGET/release/flowfield"
           python3 tests/install.py "$bin"
           python3 tests/github_issue.py "$bin"
+          python3 tests/dashboard.py "$bin"
           mkdir dist
           cp "$bin" "dist/flowfield-$ASSET"
           "$bin" --version | cut -d' ' -f2 > "dist/$ASSET.version"
