@@ -5,17 +5,20 @@ description: "Check the inputs, evidence and files before you decide what happen
 
 ## Read the run
 
-Open the HTML report or ask your agent for the source revision, failed checks and changed files. Look for skipped steps and missing measurements. A passing run only proves the checks it actually performed. Read the output before trusting a generated test.
+Open **Runs** and choose a run. Select a step to see the command or assignment, dependencies, files and logs. Look for skipped steps and missing measurements. A passing run only proves the checks it actually performed. Read the output before trusting a generated test.
 
 For the [site archive recipe](./tasks.mdx), replace `RUN_ID` with the ID printed by `apply`.
 
 ```sh
-flowfield show RUN_ID
+flowfield dashboard --run RUN_ID
+flowfield show RUN_ID --step verify
 flowfield logs RUN_ID verify
 flowfield logs RUN_ID build stderr
 ```
 
 ## Answer a question
+
+Open **Inbox**, choose the run and enter a reason for the decision. If someone else has answered, reload and check their decision first.
 
 While the run waits, `flowfield bundle RUN_ID build` shows the exact files and review hash. You can copy, pin or transfer them once the run passes.
 

@@ -15,23 +15,24 @@
           "getting-started",
           "installation",
           "concepts",
-          "introduction"
-        ]
-      },
-      {
-        "group": "Run and review work",
-        "pages": [
-          "agents/overview",
-          "execution",
-          "tasks",
-          "recipes",
-          "review",
           "metrics"
         ]
       },
       {
-        "group": "Automate a workflow",
+        "group": "Build your factory",
         "pages": [
+          "agents/overview",
+          "execution",
+          "recipes",
+          "extensions",
+          "review"
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "introduction",
+          "tasks",
           "integrations",
           "automation",
           "matrix"

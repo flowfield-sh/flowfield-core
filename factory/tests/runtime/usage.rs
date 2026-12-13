@@ -62,7 +62,12 @@ echo '{"type":"turn.completed","usage":{"input_tokens":170,"cached_input_tokens"
     assert_eq!(ledger["events"].as_array().unwrap().len(), 1);
     assert_eq!(ledger["events"][0]["model"], "planned");
     assert_eq!(ledger["events"][0]["reported_models"], json!(["selected"]));
-    let html = fs::read_to_string(ff(d, &["dashboard", "--refresh"], 0).as_str().unwrap()).unwrap();
+    let html = fs::read_to_string(
+        ff(d, &["dashboard", "--export", "--refresh"], 0)
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
     assert!(html.contains("selected") && html.contains("planned"));
     assert_eq!(html.matches("12.3.4").count(), 1);
     assert!(!html.contains("hidden-output") && !html.contains("private-assignment"));
@@ -88,16 +93,20 @@ fn dashboard_escapes_history_and_keeps_projects_separate() {
     );
     let r = ff(d, &["--project", "demo", "apply", &p], 3);
     let id = r["id"].as_str().unwrap();
-    let path = ff(d, &["dashboard"], 0);
+    let path = ff(d, &["dashboard", "--export"], 0);
     let html = || fs::read_to_string(path.as_str().unwrap()).unwrap();
     assert!(!html().contains(id));
-    ff(d, &["dashboard", "--projects", "--refresh"], 0);
+    ff(d, &["dashboard", "--export", "--projects", "--refresh"], 0);
     let page = html();
     assert!(page.contains(&format!("projects/demo/runs/{id}/report.html")));
     assert!(page.contains("Should we keep this?") && page.contains("&lt;/template&gt;"));
     assert_eq!(page.matches("<script>").count(), 1);
     assert!(!page.contains("<script>untrusted"));
-    ff(d, &["--project", "demo", "dashboard", "--projects"], 2);
+    ff(
+        d,
+        &["--project", "demo", "dashboard", "--export", "--projects"],
+        2,
+    );
 }
 
 #[test]

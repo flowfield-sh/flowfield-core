@@ -1,63 +1,57 @@
 ---
-title: "Track iterations and usage"
-description: "Group attempts, including failures, and see where worker time and tokens went."
+title: "Dashboard and usage"
+description: "Follow runs across projects, answer questions and inspect the steps behind a result."
 ---
 
-## See what needs attention
+## Open the dashboard
 
-Ask your agent to open the dashboard for your project, or run the command and open the HTML file it prints.
-
-```sh
-flowfield dashboard
-```
-
-Start with unanswered questions and failed checks. Select a mark in the history to jump to that run. Expand a row for the files produced, failed steps and worker settings. **Answer ready** means a worker returned a response. Read its findings before you approve a change.
-
-Filter by project, workstream, start time or outcome. Search by title or model. The totals count each matching run once, even when it belongs to several streams.
+Run `flowfield` and open the link in a browser on the same machine. It starts a background service if needed. Each link signs in one tab and expires after ten minutes if unused. Keep it private. A signed-in tab can inspect every project in this home and make review decisions.
 
 ```sh
+flowfield dashboard --run RUN_ID
 flowfield --project web dashboard
-flowfield dashboard --projects --refresh
+flowfield service status
+flowfield service stop
 ```
 
-The first command limits history to one project. The second includes the current store and its named projects, rebuilding finished and waiting reports from the retained files. Only use this combined view where everyone can see all included projects. It does not contact other controllers.
+The project selector filters the view. Closing a tab leaves the service up. Stopping the service signs out the panel. Existing run supervisors continue independently. Run `flowfield` for a fresh link. To manage the process yourself, use `flowfield service serve --port 7410` in the foreground.
 
-The dashboard is a local snapshot. Run the command again to update it. It contains titles, pending questions and worker metadata. Reports can include prompts, logs and files. Use `flowfield board` for a script-free index.
+## Find your work
 
-## Browse recipes and workstreams
+| View | What you can do |
+| --- | --- |
+| Inbox | Inspect pending questions, record a decision or put a run on hold. |
+| Runs | Filter by project and status. Open a step for its command, inputs, logs and files. |
+| Recipes | Inspect definitions and earlier versions. Pause or resume a registration. |
+| Workstreams | Follow related runs across sessions. |
+| Usage | Compare worker time, requested and reported models, tokens and reported cost. |
 
-**Recipes** shows saved versions, built-in examples and registered workflows. Add `--repo .` when building the dashboard to include [team recipes](./recipes.mdx#standardize-a-team-check) committed at HEAD. The dashboard includes titles, descriptions, step names, image names and event schemas. Use `plan` to inspect the full instructions.
+## Take a result with you
 
-**Workstreams** groups related runs by project. Look for decisions still waiting and deliveries still missing confirmation, even if a newer run passed. Review time adds the time spent at each question, including open ones. Parallel runs can overlap. For a passed run with an explicit approval, the summary also shows how long it took from starting that run to the approval. Use `flowfield streams` for a summary in the terminal.
+- **Outputs** are the files produced by the run. Open a file to read its last 8 KiB or download the verified file. Use [export](./review.mdx#take-a-copy) for files over 32 MiB.
+- **Export summary** saves the result as HTML. It includes the run title, identifiers, step states and output names. Review these before sharing. Commands, prompts, answers, logs and file contents stay out of the summary.
+- **Private reports** include detailed evidence. Keep them with the project. `flowfield dashboard --export` writes an offline history in the store. Its report links depend on that directory.
+
+```sh
+flowfield report RUN_ID --summary
+flowfield report RUN_ID
+```
 
 ## Group related work
 
-A workstream is a named list of runs in one store. Start one with the IDs of two attempts. You can add a run again without counting it twice.
+A workstream groups runs in one project. The same run can belong to several streams. Adding it again to the same stream has no effect.
 
 ```sh
-flowfield stream Site FIRST_ID SECOND_ID
-flowfield stream Site
-flowfield board --refresh
-flowfield --json usage Site > site-usage.json
+flowfield stream release FIRST_ID SECOND_ID
+flowfield stream release
+flowfield streams
+flowfield --json usage release > usage.json
 ```
-
-The board links to each report. Refresh rebuilds inactive reports from retained files. For a running job use `flowfield show RUN_ID`. The HTML stays unchanged until regenerated.
 
 ## Read the numbers
 
-- **Time.** The dashboard adds time spent in worker attempts. Workers can overlap. The time beside each run includes waits for decisions.
-- **Model and effort.** The table groups attempts by what you requested. Expand a run for the harness version and the settings it reported. A missing response means the actual setting is unknown. A reroute can report several models.
-- **Tokens.** Count input plus output. Cached tokens are already included in input. A reused result or a setup failure before worker launch adds no new attempt.
-- **Cost.** A missing price means unknown. A reported price may be an estimate. Check how many attempts have measurements before comparing totals.
+Run duration includes waits for decisions. Worker attempts can overlap. Requested model settings can differ from what the harness reports. A dash means the harness supplied no measurement.
 
-A worker can report a cache count larger than its input or a negative price. Flowfield flags the step and leaves the invalid field unknown. A reported zero stays zero.
+Tokens include input and output. Cached input counts once. A reported price can be an estimate. Check the number of measured attempts before comparing totals. These figures cover native workers launched by Flowfield. Your original chat and tools called inside shell commands are outside that count.
 
-These figures cover native workers started by Flowfield. They exclude your ongoing chat and models called from inside arbitrary commands.
-
-## Combine streams
-
-The JSON file contains finalized attempts. The same run can appear in several streams. Deduplicate events by `id` before adding totals. It’s the run ID and step name separated by a slash. Check `kind` is `flowfield.usage` and `version` is `1`. Preserve null measurements when importing.
-
-Each event keeps the requested model in `model` for compatibility. It also includes `requested_model`, `requested_effort`, `reported_models`, `reported_efforts`, `harness_version` and `reasoning_output_tokens` when available. Reasoning tokens are part of output.
-
-The export omits prompts and file contents. It still reveals names, timing and model activity. Share it only with the intended audience.
+The usage export contains completed attempts. When combining streams, deduplicate by `id`, a run ID and step name separated by a slash. Preserve missing values. The file omits prompts and contents but includes timing, names and model activity.

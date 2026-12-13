@@ -34,7 +34,7 @@ class Viewer(HTMLParser):
 
 
 with tempfile.TemporaryDirectory() as home:
-    subprocess.run([sys.argv[1], "--home", home, "dashboard"], check=True, capture_output=True)
+    subprocess.run([sys.argv[1], "--home", home, "dashboard", "--export"], check=True, capture_output=True)
     viewer = Viewer()
     viewer.feed((Path(home) / "dashboard.html").read_text(encoding="utf-8"))
     (program,) = viewer.programs

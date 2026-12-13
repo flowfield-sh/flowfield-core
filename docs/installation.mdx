@@ -39,9 +39,11 @@ curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/downlo
 "$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-Flowfield 0.14.0 uses a separate run store. Existing 0.13.0 workspaces stay in place. See [storage and shared machines](./workspaces.mdx).
+Flowfield 0.14.0 stores runs under `~/.flowfield`. If that directory contains a 0.13.0 workspace database, the CLI leaves it untouched. Set `FLOWFIELD_HOME` to another private directory before starting the service. See [storage and shared machines](./workspaces.mdx).
 
 ## Updates
+
+Stop a running dashboard service with `flowfield service stop` before replacing the executable. Run `flowfield` again after installation.
 
 ```sh
 flowfield update --check
@@ -62,4 +64,4 @@ FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
 
 ## Uninstall
 
-For a standalone install, remove the `flowfield` executable and its adjacent `.flowfield-install` receipt from the installation directory. For Cargo, use `cargo uninstall flowfield`. Both leave run records intact.
+Stop the service with `flowfield service stop`. For a standalone install, remove the `flowfield` executable and its adjacent `.flowfield-install` receipt from the installation directory. For Cargo, use `cargo uninstall flowfield`. Both leave run records intact.

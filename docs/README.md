@@ -1,23 +1,26 @@
 # Flowfield guide
 
-Your coding agent can use Flowfield to work on a separate copy of your project and keep results for later review. Start with a test suite you already use.
+Flowfield is a framework for building software factories. Your agent chooses how to run the work. Flowfield keeps the results available across sessions.
 
 ## Get started
 
 - [Getting started](getting-started.mdx)
 - [Installation and updates](installation.mdx)
 - [How Flowfield works](concepts.mdx)
-- [Choose a workflow](introduction.mdx)
+- [Dashboard and usage](metrics.mdx)
 
-## Run and review work
+## Build your factory
 
 - [Configure your agent](agents/overview.mdx)
 - [Choose where work runs](execution.mdx)
-- [Connect steps](tasks.mdx)
+- [Save and share recipes](recipes.mdx)
+- [Define reusable steps](extensions.mdx)
 - [Review and keep a result](review.mdx)
-- [Track iterations and usage](metrics.mdx)
 
-## Automate a workflow
+## Guides
+
+- [Choose a workflow](introduction.mdx)
+- [Package a site](tasks.mdx)
 
 - [GitHub and other inputs](integrations.mdx)
 - [Trigger a workflow](automation.mdx)
@@ -27,7 +30,7 @@ Your coding agent can use Flowfield to work on a separate copy of your project a
 
 - [Share a controller](workspaces.mdx)
 - [Move files between stores](transfer.mdx)
-- [Share one run with an agent](mcp-integration.mdx)
+- [Connect an MCP client](mcp-integration.mdx)
 
 ## Reference
 

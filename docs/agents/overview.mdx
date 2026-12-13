@@ -10,8 +10,8 @@ Ask your coding agent to read `flowfield skill`. For recurring use, save the out
 | Scope | Set it here |
 | --- | --- |
 | Project conventions and when to use Flowfield | Your agent’s instructions and skills |
-| Storage and project | `--home DIR` or `FLOWFIELD_FACTORY_HOME`, then optional `--project NAME` |
-| Shared execution settings | `--settings FILE` for named environments and worker reading lists |
+| Storage and project | `--home DIR` or `FLOWFIELD_HOME`, then optional `--project NAME` |
+| Shared execution settings | `--settings FILE` for [step templates](../extensions.mdx), environments and worker reading lists |
 | Attempt limit | `--budget NAME` links runs to a shared [budget](../automation.mdx#attempt-budgets) |
 | Source, host access and worker allowance | `--repo`, `--at`, `--allow-local` and `--agents N` when starting a run |
 | Concurrency | `parallel` on the recipe |
@@ -20,7 +20,7 @@ Ask your coding agent to read `flowfield skill`. For recurring use, save the out
 
 A project skill can tell the agent when to check a release and what to look for. Keep the repeatable steps in a [saved recipe](../recipes.mdx). Ask the agent to search with `flowfield --json recipes --repo .` before writing a new one.
 
-Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run.
+Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can read one project or a single run.
 
 ## Share guidance across workers
 

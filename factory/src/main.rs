@@ -1,5 +1,9 @@
 mod agent;
 mod catalog;
+mod client;
+mod control;
+mod service;
+use control::Action as Op;
 mod context;
 mod dashboard;
 mod engine;
@@ -36,13 +40,16 @@ use std::{
 use store::*;
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(version, about, override_help=include_str!("help.txt"))]
 struct Cli {
-    #[arg(long, global = true, env = "FLOWFIELD_FACTORY_HOME")]
+    #[arg(long, global = true, env = "FLOWFIELD_HOME")]
+    /// State directory (default ~/.flowfield).
     home: Option<PathBuf>,
     #[arg(long, global = true)]
+    /// Emit structured output.
     json: bool,
     #[arg(long, global = true)]
+    /// Select a named project.
     project: Option<String>,
     #[command(subcommand)]
     action: Action,
@@ -103,14 +110,9 @@ enum Action {
     /// Find supervised, queued and interrupted work.
     Queue,
     /// Resume a queued run under the exclusive supervisor lock.
-    ResumeQueued {
-        id: String,
-    },
+    ResumeQueued { id: String },
     /// Record observed external effects before repeating interrupted work.
-    Reconcile {
-        id: String,
-        note: String,
-    },
+    Reconcile { id: String, note: String },
     /// Test a recipe across Git revisions and group the results.
     Matrix(matrix::Matrix),
     /// Export a reviewed file set for another store.
@@ -252,10 +254,8 @@ enum Action {
         #[arg(long)]
         detach: bool,
     },
-    /// Start a read-only MCP server for one run on stdin/stdout.
-    Mcp {
-        id: String,
-    },
+    /// Read a project or one run over MCP on stdin/stdout.
+    Mcp { id: Option<String> },
     /// Serve one request on an SSH channel. Configure a forced command per key.
     Gateway {
         #[arg(long, value_enum, default_value = "viewer")]
@@ -280,13 +280,12 @@ enum Action {
         #[arg(long)]
         count: Option<u32>,
     },
+    /// List registered recipes and schedules.
     Catalog,
-    Pause {
-        workflow: String,
-    },
-    Resume {
-        workflow: String,
-    },
+    /// Pause a registration.
+    Pause { workflow: String },
+    /// Enable a paused registration.
+    Resume { workflow: String },
     /// Claim a named job once per request key.
     Dispatch {
         workflow: String,
@@ -312,22 +311,25 @@ enum Action {
         #[arg(long)]
         repair_receipts: bool,
     },
+    /// Show the last 50 runs.
     List,
     /// Durable state changes, oldest first.
-    Events {
-        id: String,
-    },
+    Events { id: String },
+    /// Inspect one run or step.
     Show {
         id: String,
+        #[arg(long)]
+        step: Option<String>,
     },
+    /// Wait for a result or a decision.
     Wait {
         id: String,
         #[arg(long, default_value_t = 60)]
         seconds: u64,
     },
-    Stop {
-        id: String,
-    },
+    /// Request cancellation.
+    Stop { id: String },
+    /// Read a step output or log.
     Logs {
         id: String,
         step: String,
@@ -336,6 +338,7 @@ enum Action {
         #[arg(long, default_value_t = 8192)]
         bytes: u64,
     },
+    /// Compare two runs by file or stdout.
     Compare {
         left: String,
         right: String,
@@ -371,17 +374,26 @@ enum Action {
         hash: String,
     },
     /// Remove only step working copies and scratch directories for a finished run.
-    Clean {
-        id: String,
-    },
+    Clean { id: String },
     /// Close a lost supervisor record without retrying any steps.
     Recover {
         id: String,
         #[arg(long)]
         confirm_clean: bool,
     },
-    /// Build an offline dashboard of outcomes, reviews and worker usage.
+    /// Manage this home's background service.
+    Service {
+        #[command(subcommand)]
+        command: client::Service,
+    },
+    /// Print a private link to the live panel. Starts the service if needed.
     Dashboard {
+        /// Write a static HTML history instead.
+        #[arg(long)]
+        export: bool,
+        /// Link directly to a run.
+        #[arg(long, conflicts_with = "export")]
+        run: Option<String>,
         #[arg(skip)]
         scope: Option<String>,
         /// Also show team recipes committed under .flowfield/recipes at HEAD.
@@ -401,23 +413,19 @@ enum Action {
         refresh: bool,
     },
     /// Export completed native attempts for a workstream, without prompts, paths or logs.
-    Usage {
-        stream: String,
-    },
+    Usage { stream: String },
     /// Summarize current work, review time and delivery status by workstream.
     Streams,
     /// Group runs across revisions. Supply no IDs to read a workstream.
-    Stream {
-        name: String,
-        ids: Vec<String>,
-    },
+    Stream { name: String, ids: Vec<String> },
+    /// Write the private run report, or a compact summary for handoff.
     Report {
         id: String,
+        #[arg(long)]
+        summary: bool,
     },
     #[command(hide = true)]
-    Drive {
-        id: String,
-    },
+    Drive { id: String },
 }
 fn summary(home: &Path, r: &Run) -> Value {
     let steps: Vec<_> = r.plan.steps.iter().map(|s| {
@@ -507,6 +515,11 @@ fn shared_status(mut v: Value) -> Value {
 }
 
 fn launch(home: &Path, r: Run, detach: bool) -> Result<(Value, bool)> {
+    if client::connected(home)? {
+        let v = client::request(home, Op::Launch { id: r.id.clone() })
+            .with_context(|| format!("check run {} before retrying", r.id))?;
+        return client::finish(home, v, detach);
+    }
     if detach {
         engine::spawn(home, &r)?;
         Ok((summary(home, &r), true))
@@ -693,6 +706,23 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             reject,
             detach,
         } => {
+            if client::connected(home)? {
+                let v = client::request(
+                    home,
+                    Op::Answer {
+                        id,
+                        step,
+                        reason: answer,
+                        decision: if reject {
+                            Some(Verdict::Decline)
+                        } else {
+                            decision
+                        },
+                        revision: None,
+                    },
+                )?;
+                return client::finish(home, v, detach);
+            }
             let r = engine::answer(
                 home,
                 &id,
@@ -703,12 +733,14 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 } else {
                     decision
                 },
+                None,
             )?;
             if r.state == State::Waiting {
                 return Ok((summary(home, &r), false));
             }
             return launch(home, r, detach);
         }
+        Action::Recipes(f) if f.repo.is_none() => client::request(home, Op::Recipes { find: f })?,
         Action::Recipes(f) => json!(library::find(home, &f)?),
         Action::Save(a) => library::preserve(home, a)?,
         Action::Plan {
@@ -801,15 +833,28 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             workflow,
             key,
             event,
-        } => catalog::dispatch(
+        } => client::request(
             home,
-            &workflow,
-            "local",
-            &key,
-            intake::read(event.as_deref())?,
+            Op::Dispatch {
+                name: workflow,
+                key,
+                event: intake::read(event.as_deref())?,
+            },
         )?,
-        Action::Pause { workflow } => catalog::pause(home, &workflow, true)?,
-        Action::Resume { workflow } => catalog::pause(home, &workflow, false)?,
+        Action::Pause { workflow } => client::request(
+            home,
+            Op::Pause {
+                name: workflow,
+                paused: true,
+            },
+        )?,
+        Action::Resume { workflow } => client::request(
+            home,
+            Op::Pause {
+                name: workflow,
+                paused: false,
+            },
+        )?,
         Action::Tick => catalog::tick(home)?,
         Action::Remote {
             host,
@@ -834,15 +879,22 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1,"update":update::cached()})
         }
         Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
-        Action::List => Value::Array(
-            runs(home)?
-                .iter()
-                .take(50)
-                .map(|r| summary(home, r))
-                .collect(),
-        ),
+        Action::List => client::request(home, Op::List)?,
         Action::Events { id } => json!(load(home, &id)?.events),
-        Action::Show { id } => summary(home, &load(home, &id)?),
+        Action::Show { id, step: None } => client::request(home, Op::Show { id })?,
+        Action::Show {
+            id,
+            step: Some(step),
+        } => {
+            let detail = client::request(home, Op::Detail { id: id.clone() })?;
+            let i = detail["steps"]
+                .as_array()
+                .context("steps")?
+                .iter()
+                .position(|s| s["id"] == step)
+                .context("unknown step")?;
+            json!({"run":id,"definition":detail["plan"]["steps"][i],"result":detail["steps"][i]})
+        }
         Action::Wait { id, seconds } => {
             let started = Instant::now();
             loop {
@@ -853,11 +905,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 std::thread::sleep(Duration::from_millis(120));
             }
         }
-        Action::Stop { id } => engine::stop(
-            home,
-            &id,
-            &std::env::var("USER").unwrap_or_else(|_| "local".into()),
-        )?,
+        Action::Stop { id } => client::request(home, Op::Stop { id })?,
         Action::Logs {
             id,
             step,
@@ -893,7 +941,10 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             hash,
         } => maintenance::export(home, &id, &step, &file, &hash, &destination)?,
         Action::Clean { id } => maintenance::clean(home, &id)?,
+        Action::Service { .. } => unreachable!(),
         Action::Dashboard {
+            export: _,
+            run: _,
             projects,
             refresh,
             repo,
@@ -909,14 +960,20 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         }
         Action::Board { refresh } => json!(report::board(home, refresh)?),
         Action::Usage { stream } => stream::ledger(home, &stream)?,
-        Action::Streams => stream::summaries(home)?,
+        Action::Streams => client::request(home, Op::Streams)?,
         Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
-        Action::Report { id } => {
+        Action::Report { id, summary: brief } => {
             let r = load(home, &id)?;
             let d = engine::directory(home, &r);
             let _guard = lock(&d.join("owner"))?.context("use show for live runs")?;
-            report::render(&d, &load(home, &id)?)?;
-            json!(d.join("report.html"))
+            if brief {
+                let dest = d.join("summary.html");
+                atomic(&dest, report::brief(&load(home, &id)?).as_bytes())?;
+                json!(dest)
+            } else {
+                report::render(&d, &load(home, &id)?)?;
+                json!(d.join("report.html"))
+            }
         }
         Action::Compare {
             left,
@@ -980,13 +1037,17 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
     }
     let mut home = match cli.home {
         Some(p) => p,
-        None => PathBuf::from(std::env::var_os("HOME").context("set --home")?)
-            .join(".flowfield-factory"),
+        None => PathBuf::from(std::env::var_os("HOME").context("set --home")?).join(".flowfield"),
     };
     if home.as_os_str().is_empty() {
         bail!("empty home")
     }
-    if let Some(project) = cli.project {
+    anyhow::ensure!(
+        !home.join("workspace.sqlite3").try_exists()?,
+        "earlier Flowfield workspace detected. Keep it intact and choose another directory with FLOWFIELD_HOME or --home"
+    );
+    let root = home.clone();
+    if let Some(project) = cli.project.clone() {
         anyhow::ensure!(
             !matches!(cli.action, Action::Dashboard { projects: true, .. }),
             "choose --project NAME or --projects"
@@ -1011,21 +1072,87 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         }
     }
     let home = home.canonicalize()?;
+    if let Some(project) = cli.project.as_deref()
+        && !matches!(cli.action, Action::VerifyStore { .. })
+    {
+        client::scope(&root, project, &home)?;
+    }
     match &cli.action {
+        Action::Service { command } => {
+            anyhow::ensure!(
+                cli.project.is_none(),
+                "the service manages the whole home. Omit --project"
+            );
+            let v = client::manage(&home, command)?;
+            if cli.json {
+                println!("{v}")
+            } else if v["running"] == true {
+                println!(
+                    "Running  {}   PID {}\nUse flowfield dashboard for a private link.",
+                    v["url"].as_str().unwrap_or_default(),
+                    v["pid"]
+                )
+            } else if !v.is_null() {
+                println!("Stopped")
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        Action::Dashboard {
+            export: false,
+            run,
+            refresh,
+            repo,
+            ..
+        } => {
+            anyhow::ensure!(
+                !*refresh && repo.is_none(),
+                "--refresh and --repo require dashboard --export"
+            );
+            if let Some(id) = run {
+                load(&home, id)?;
+            }
+            let mut link = client::dashboard(&root.canonicalize()?, cli.project.as_deref())?;
+            if let Some(id) = run {
+                link.push_str(&format!(
+                    "&id={id}&scope={}",
+                    cli.project.as_deref().unwrap_or_default()
+                ))
+            }
+            if cli.json {
+                println!("{}", json!(link))
+            } else {
+                println!("{link}")
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         Action::Gateway { role, actor } => {
             gateway::serve(&home, *role, actor)?;
             return Ok(ExitCode::SUCCESS);
         }
         Action::Mcp { id } => {
-            mcp::serve(&home, id)?;
+            mcp::serve(&home, id.as_deref())?;
             return Ok(ExitCode::SUCCESS);
         }
         _ => {}
     }
+    let list = matches!(cli.action, Action::List);
     let recipes = matches!(cli.action, Action::Recipes(_));
     let (v, ok) = act(&home, cli.action)?;
     if cli.json {
         println!("{v}")
+    } else if list {
+        let rows = v.as_array().context("runs")?;
+        if rows.is_empty() {
+            println!("No runs yet.")
+        }
+        for row in rows {
+            println!(
+                "{}  {:11}  {}",
+                row["id"].as_str().unwrap_or_default(),
+                row["state"].as_str().unwrap_or_default(),
+                row["title"].as_str().unwrap_or_default().escape_debug()
+            )
+        }
     } else if recipes {
         let rows = v.as_array().context("recipe list")?;
         if rows.is_empty() {
@@ -1114,7 +1241,11 @@ fn main() -> ExitCode {
     unsafe {
         libc::umask(0o077);
     }
-    let cli = Cli::parse();
+    let cli = if std::env::args_os().len() == 1 {
+        Cli::parse_from(["flowfield", "dashboard"])
+    } else {
+        Cli::parse()
+    };
     let json = cli.json;
     match run(cli) {
         Ok(code) => code,

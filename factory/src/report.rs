@@ -35,20 +35,23 @@ pub(crate) fn date(ms: u64) -> String {
         t.tm_min
     )
 }
-pub(crate) fn start(title: &str, badge: &str) -> String {
+pub(crate) fn theme() -> String {
     // Embed Core's palette and mark at build time. Reports never fetch assets or run JS.
     let theme = include_str!("../../web/src/theme.css");
     let (_, light) = theme.split_once(":root {").expect("Core light theme");
     let (light, dark) = light.split_once(".dark {").expect("Core dark theme");
     let dark = dark.split_once('}').expect("dark tokens").0;
-    let tokens = format!(":root {{{light} @media(prefers-color-scheme:dark){{:root {{{dark}}}}}");
+    format!(":root {{{light} @media(prefers-color-scheme:dark){{:root {{{dark}}}}}")
+}
+pub(crate) fn start(title: &str, badge: &str) -> String {
+    let tokens = theme();
     let page = include_str!("report.html").replace("/* CORE_THEME */", &tokens);
     let logo = include_str!("../../web/public/assets/flowfield.svg")
         .replace("stroke=\"black\"", "stroke=\"currentColor\"")
         .replace("<svg ", "<svg aria-hidden='true' ");
     let title = escape(title);
     format!(
-        "{page}<title>{title} · Flowfield</title><header><div><b>{logo}Flowfield</b><span>{}</span></div></header><main><h1>{title}</h1>",
+        "{page}<title>{title} · Flowfield</title><header><div><b>{logo}</b><span>{}</span></div></header><main><h1>{title}</h1>",
         escape(badge)
     )
 }
@@ -520,4 +523,42 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         r.id
     )?;
     atomic(&dir.join("report.html"), html.as_bytes())
+}
+
+/// A portable outcome, generated from the same run as the live view. Keep
+/// commands, prompts, logs, personal identities and answers in private evidence.
+pub fn brief(r: &Run) -> String {
+    let mut s = start(&r.plan.title, &date(r.created_ms));
+    let _ = write!(
+        s,
+        "<p>{} · {} · Run <code>{}</code></p><p>Snapshot <code>{}</code></p><table><thead><tr><th>Step</th><th>State</th><th>Time</th><th>Outputs</th></tr></thead><tbody>",
+        r.state,
+        time(elapsed(r)),
+        escape(&r.id),
+        escape(&r.snapshot)
+    );
+    for step in &r.plan.steps {
+        let _ = write!(s, "<tr><td>{}</td>", escape(&step.id));
+        if let Some(o) = r.results.get(&step.id) {
+            let files = o
+                .files
+                .iter()
+                .filter_map(|(k, a)| {
+                    k.strip_prefix("artifacts/")
+                        .map(|p| format!("{} ({} bytes)", escape(p), a.bytes))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = write!(
+                s,
+                "<td>{}</td><td>{}</td><td>{files}</td></tr>",
+                o.state,
+                time(o.elapsed_ms)
+            );
+        } else {
+            s.push_str("<td>Pending</td><td></td><td></td></tr>")
+        }
+    }
+    s.push_str("</tbody></table></main></html>");
+    s
 }

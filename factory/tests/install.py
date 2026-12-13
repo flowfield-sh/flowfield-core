@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="flowfield install ") as tmp:
     env = dict(os.environ, HOME=tmp, FLOWFIELD_DIST_DIR=tmp,
                FLOWFIELD_INSTALL_DIR=str(binary.parent), XDG_CACHE_HOME=tmp,
                FLOWFIELD_UPDATE_CHECKS="0", PATH="/usr/bin:/bin")
-    env.pop("FLOWFIELD_FACTORY_HOME", None)
+    env.pop("FLOWFIELD_HOME", None)
 
     def run(*args, ok=True):
         result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=10)
@@ -53,6 +53,14 @@ with tempfile.TemporaryDirectory(prefix="flowfield install ") as tmp:
     run("sh", script)
     assert run(binary, "--version") == f"flowfield {version}"
     assert digest(binary) == digest(source)
+    previous = root / ".flowfield"
+    previous.mkdir()
+    db = previous / "workspace.sqlite3"
+    db.write_bytes(b"old")
+    run(binary, "doctor", ok=False)
+    assert list(previous.iterdir()) == [db] and db.read_bytes() == b"old"
+    db.rename(root / "workspace.sqlite3")
+    assert Path(json.loads(run(binary, "--json", "doctor"))["home"]) == previous.resolve()
     run("sh", script)
     run(binary, "run", "--allow-local", "--expect", "ok", "--", "printf", "ok")
     assert json.loads(run(binary, "--json", "update", "--check"))["available"] is False

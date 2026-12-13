@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flowfield</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/admin.css" />
+    <script src="/admin.js" defer></script>
+  </head>
+  <body>
+    <aside id="sidebar" aria-label="Flowfield">
+      <header>
+        <a href="#view=runs" id="home" aria-label="Flowfield"
+          ><img alt="" width="32" height="32" src="/mark.svg"
+        /></a>
+        <a
+          id="docs"
+          rel="noreferrer"
+          href="https://docs.flowfield.sh"
+          target="_blank"
+          >Documentation ↗</a
+        >
+        <button id="close" aria-label="Close navigation">×</button>
+      </header>
+      <select aria-label="Project" id="project">
+        <option value="*">All projects</option>
+      </select>
+      <nav id="nav" aria-label="Main"></nav>
+      <div id="recent"></div>
+      <footer>
+        <span id="status" role="status">Connecting…</span
+        ><button id="reload" title="Refresh" aria-label="Refresh">↻</button>
+      </footer>
+    </aside>
+    <button id="shade" aria-label="Dismiss navigation" tabindex="-1"></button>
+    <main>
+      <header>
+        <button
+          id="menu"
+          aria-controls="sidebar"
+          aria-expanded="false"
+          aria-label="Navigation"
+        >
+          ☰
+        </button>
+        <div id="crumbs"></div>
+        <div id="actions"></div>
+      </header>
+      <div role="alert" id="problem"></div>
+      <div id="filters" hidden>
+        <input type="search" id="search" aria-label="Search" /><select
+          id="filter"
+          aria-label="Filter"
+        ></select>
+      </div>
+      <div id="pane" tabindex="-1"><div id="content"></div></div>
+    </main>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2 id="prompt"></h2>
+        <div class="row">
+          <button value="cancel" autofocus>Cancel</button
+          ><button id="accept" class="primary" value="ok">Confirm</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

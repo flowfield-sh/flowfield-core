@@ -19,7 +19,7 @@ with TemporaryDirectory() as tmp:
                     title="An issue", body="$(touch unexpected)", labels=[{"name": "ready"}],
                     updatedAt="2026-01-01T12:00:00Z", state="OPEN", privateField="omit")
     env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
-               FLOWFIELD_FACTORY_HOME=str(root / "store"), ISSUE=str(event), STATUS="0")
+               FLOWFIELD_HOME=str(root / "store"), ISSUE=str(event), STATUS="0")
 
     def intake(*args, status="0", ok=True, **overrides):
         event.write_text(json.dumps({**original, **overrides}))

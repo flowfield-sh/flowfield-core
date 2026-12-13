@@ -11,6 +11,7 @@ use std::{
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct Settings {
+    steps: BTreeMap<String, serde_json::Map<String, Value>>,
     environments: BTreeMap<String, Environment>,
     guidance: Vec<PathBuf>,
     references: Vec<PathBuf>,
@@ -51,6 +52,37 @@ pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
         .context("expected recipe steps")?;
     for step in steps {
         let obj = step.as_object_mut().context("expected a step object")?;
+        if let Some(k) = obj.remove("uses") {
+            let key = k.as_str().context("expected a step name")?;
+            name(key)?;
+            let template = shared
+                .steps
+                .get(key)
+                .with_context(|| format!("unknown step {key}. Check --settings"))?;
+            ensure!(
+                obj.keys().all(|s| matches!(
+                    s.as_str(),
+                    "id" | "needs" | "inputs" | "workspace_from" | "protect_snapshot" | "unless"
+                )),
+                "only step identity, dependencies and input selection can accompany uses"
+            );
+            for (field, value) in template {
+                ensure!(
+                    !matches!(
+                        field.as_str(),
+                        "uses"
+                            | "id"
+                            | "needs"
+                            | "inputs"
+                            | "workspace_from"
+                            | "protect_snapshot"
+                            | "unless"
+                    ),
+                    "invalid field {field} in step template {key}"
+                );
+                obj.insert(field.clone(), value.clone());
+            }
+        }
         if let Some(k) = obj.remove("environment") {
             let key = k.as_str().context("expected environment name")?;
             let env = shared

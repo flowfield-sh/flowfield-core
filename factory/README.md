@@ -21,7 +21,7 @@ target/release/flowfield plan examples/site.json
 
 See [repeatable checks](docs/trials.md) and [sharing one controller](docs/controller.md).
 
-Use `--json` for structured output. Run IDs point into `~/.flowfield-factory`. Set `--home DIR` or `FLOWFIELD_FACTORY_HOME` for a separate store. Keep the store private and on a local filesystem. Only use trusted recipes. Artifacts, commands and local logs can contain sensitive material. Never pass secrets as command arguments or include sensitive files in snapshots.
+Use `--json` for structured output. Run IDs point into `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` for a separate store. Keep the store private and on a local filesystem. Only use trusted recipes. Artifacts, commands and local logs can contain sensitive material. Never pass secrets as command arguments or include sensitive files in snapshots.
 
 ## Operations
 
@@ -44,7 +44,7 @@ Host commands require `--allow-local`. They receive an isolated working copy and
 
 ## Development
 
-Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. Ordinary tests run offline after fetching dependencies and make no model calls. The [Flowfield skill](skills/flowfield/SKILL.md) documents the contract for a host agent.
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. Run `python3 tests/service.py target/release/flowfield` for the loopback service and MCP checks. With Chromium and the Playwright dependency from `web/` installed, `node tests/admin.cjs target/release/flowfield` checks the live panel in two browser sessions. Ordinary tests run offline after fetching dependencies and make no model calls. The [Flowfield skill](skills/flowfield/SKILL.md) documents the contract for a host agent.
 
 ## Native agents and questions
 
@@ -77,7 +77,7 @@ Each native step must report a completed answer. Captured token usage belongs to
 * If the supervisor is lost, inspect the run, its logs, the host workers and any containers named `ff-ID-STEP`. Verify they have exited and check for external effects. Only then use `recover ID --confirm-clean`. This refuses a live owner, closes the run as interrupted, preserves completed results and releases stale reservations. It neither kills nor retries a possibly live worker. `repeat` starts from the beginning. Only use it when replay is safe.
 * `repeat ID --failed` verifies and reuses passed steps from a failed run, then retries failures and their skipped dependents. It refuses runs with an answered or declined question. An unreached question can still pause the new run. Add `--dry-run` to either form of `repeat` or to `recheck` for planned actions and required permissions. A dry run starts no workers.
 * `recheck ID` constructs a new recipe from the original run, replacing every successful native step with its recorded output names and BLAKE3 hashes. It requires all native steps to have passed. No additional native calls are allowed. All other commands and questions run again on the same snapshot. Check for external side effects and pass `--allow-local` again if needed. Preserve the original evidence in this store. A `saved` recipe step can also explicitly reference a previously passed step by `run`, `step` and a `hashes` map of retained names to reviewed digests.
-* `dashboard` writes an offline history with pending decisions, outcomes and measured worker usage. Add `--projects` to include named projects in the same store. Keep this file private. [Read the dashboard](../docs/metrics.mdx).
+* `flowfield` prints a private [dashboard link](../docs/metrics.mdx). `service status` checks the background process. `report ID --summary` exports one outcome. `dashboard --export` writes a static history.
 * `board` writes the local run index. `report ID` rebuilds an individual static report with verified evidence. Use `show` for live state. Report contents include command arguments, prompts and file excerpts. Treat the entire store as private.
 * Review a passed run with `--json show ID`. Use the full BLAKE3 hash under the chosen step's `evidence` for `export ID STEP artifacts/FILE NEW_FILE --hash HASH`. Delivery requires an exact match and a new path. For example, export `handoff artifacts/candidate.py` from the repair exercise to a separate file for code review. No automatic commits or deployment.
 * `clean ID` removes scratch and working copies after completion. Check for undeclared changes first. Frozen source, retained artifacts, logs and reports remain. There is no automatic expiry or disk quota.
@@ -91,4 +91,4 @@ Use `flowfield recipes --examples` to browse built-in plans. Save a reviewed fil
 
 A command step can run any existing executable in the chosen environment. Keep dependencies in a locally provisioned image. Declare the executable and argv, named input steps, relative output files, resource, timeout and optional expected stdout. The consumer gets a private copy of each verified file. Inputs may contain untrusted text. Never evaluate them as shell commands. The examples use Python and shell programs through the same interface as a compiler or project test suite.
 
-The implementation separates the versioned plan and run model, orchestration, command environments, native agent adapters, snapshot store, read projections and transport. Scheduling reuses the same run engine. The CLI is the control interface. The MCP server is a narrow projection. Replacing an adapter does not require a new planner, account or chat client.
+The implementation separates the versioned plan and run model, orchestration, command environments, native agent adapters, snapshot store, read projections and transport. Scheduling reuses the same run engine. The service handles live inspection, launch and decisions. The CLI also works directly on a local store. MCP exposes read-only tools for a project or run. Replacing an adapter does not require a new planner, account or chat client.

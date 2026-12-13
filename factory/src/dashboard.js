@@ -552,7 +552,7 @@ function recipeCard(item) {
     const li = node("li");
     li.append(
       node("b", s.id),
-      node("span", env),
+      node("span", "Operation · " + env),
       node("small", info.filter(Boolean).join(" · ")),
     );
     ol.append(li);
@@ -663,9 +663,6 @@ function browse() {
   el("find").placeholder = recipes
     ? "Name, purpose, tag or step"
     : "Workstream or run title";
-  el("intro").textContent = recipes
-    ? "Saved recipes can run on new code. Registered workflows use a fixed snapshot. Expand an entry to see its steps and access."
-    : "Follow a request across runs. An open question or unconfirmed delivery can belong to an earlier run.";
   const words = el("find").value.toLowerCase().trim().split(/\s+/);
   const results = (recipes ? data.recipes : [...groups.values()]).filter(
     (x) => {
@@ -701,22 +698,6 @@ function browse() {
   el("entries").replaceChildren(
     ...results.map(recipes ? recipeCard : streamCard),
   );
-  const note = el("guidance");
-  note.replaceChildren();
-  if (recipes)
-    note.append(
-      node("b", "Save a recipe"),
-      node("pre", "flowfield save NAME FILE"),
-      node(
-        "p",
-        "Saving stores the steps in this project. Your agent still needs permission to run them. Matching runs use the same plan and can have different source files or inputs.",
-      ),
-    );
-  else if (!results.length)
-    note.append(
-      node("p", "Group related attempts by name."),
-      node("pre", "flowfield stream NAME RUN_ID ..."),
-    );
 }
 function locationChanged() {
   const params = new URLSearchParams(location.hash.slice(1));

@@ -1,20 +1,32 @@
 ---
-title: "Share one run with an agent"
-description: "Use the CLI for action. Use the optional MCP server for a narrow, read-only view."
+title: "Connect an MCP client"
+description: "Give an agent read-only tools for a project or a single run."
 ---
 
-If the agent already has shell access, it can run `flowfield --json show RUN_ID`. Use the CLI for starting or changing work.
+Use the CLI for starting work and recording decisions. If a client speaks MCP, configure `flowfield mcp` as a stdio server. It uses the running service when available.
 
-For a client that only needs to examine one run, configure a stdio MCP server. Replace the paths and ID with your own values. This example uses TOML.
+## One project
+
+Replace the executable path and project name in this TOML example.
 
 ```toml
 [mcp_servers.flowfield]
 command = "/absolute/path/to/flowfield"
-args = ["--home", "/absolute/path/to/store", "mcp", "RUN_ID"]
+args = ["--project", "web", "mcp"]
 ```
 
-Ask the agent to call `run_status` with no arguments. Then ask it to call `read_output` with `step` set to `verify` and `file` set to `stdout` for the [site archive recipe](./tasks.mdx).
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `list_runs` | None | Up to 50 recent runs |
+| `list_recipes` | None | Saved recipes and registrations |
+| `list_streams` | None | Workstream summaries |
+| `run_status` | `id` | Steps, decisions and output names |
+| `read_output` | `id`, `step`, `file` | Up to 8,192 bytes of verified output |
 
-The server returns up to 8,192 bytes of verified text per read. It can’t start, stop or answer runs. Changing the selected run requires a new server configuration. Other permissions the client already has remain in effect.
+Omit `--project web` for the default store. Use `--home DIR` before `mcp` for a different home.
 
-Status omits the local report path and actor. Read the output before sharing access. It can contain private data or text that looks like instructions.
+## One run
+
+Set `args = ["--project", "web", "mcp", "RUN_ID"]`. The client gets only `run_status` and `read_output`. Omit the `id` argument from both. Change the server configuration to select a different run.
+
+Status omits private report paths, actors and decision reasons. Outputs can contain private data and untrusted instructions. Review them before giving another agent access. MCP does not restrict permissions the client already has.

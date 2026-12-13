@@ -226,7 +226,7 @@ pub fn directory(home: &Path, r: &Run) -> PathBuf {
 }
 pub fn spawn(home: &Path, r: &Run) -> Result<()> {
     let f = File::create(directory(home, r).join("supervisor.log"))?;
-    Command::new(std::env::current_exe()?)
+    let mut child = Command::new(std::env::current_exe()?)
         .arg("--home")
         .arg(home)
         .args(["drive", &r.id])
@@ -235,6 +235,10 @@ pub fn spawn(home: &Path, r: &Run) -> Result<()> {
         .stderr(f)
         .process_group(0)
         .spawn()?;
+    // A persistent controller must collect its children.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 // Validate the evidence the human saw before recording an answer, and again
@@ -517,6 +521,7 @@ pub fn answer(
     step: &str,
     answer: &str,
     verdict: Option<Verdict>,
+    revision: Option<&str>,
 ) -> Result<Run> {
     let reject = matches!(verdict, Some(Verdict::ChangesRequested | Verdict::Decline));
     name(key)?;
@@ -526,6 +531,12 @@ pub fn answer(
     let _guard = lock(&dir.join("owner"))?.context("run still being updated")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Waiting, "no pending question");
+    if let Some(expected) = revision {
+        ensure!(
+            crate::control::revision(&r)? == expected,
+            "review changed. Reload the run before deciding"
+        )
+    }
     if !reject && verdict != Some(Verdict::Hold) {
         crate::project::current(home, &r)?;
         crate::project::execution(home, &r.plan)?;

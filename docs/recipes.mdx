@@ -1,9 +1,9 @@
 ---
 title: "Save and share recipes"
-description: "Keep a useful check, give it a name and let another session run it on fresh code."
+description: "Save a procedure for another session, project or team."
 ---
 
-Suppose your team missed a stylesheet when it sent a website archive to a client. Your agent now builds the archive, checks the files inside it and asks someone to review the result. You want the next release to follow the same steps.
+A recipe defines steps, dependencies and outputs. An agent can assemble one for a single run. Give it a name when you want another session to find it.
 
 ## What belongs in a skill?
 
@@ -34,7 +34,7 @@ In a Git project with the three [site files](./tasks.mdx#prepare-the-run) and th
 flowfield apply @handoff --repo .
 ```
 
-Any agent with access to this store can use the same name. By default, Flowfield saves recipes under `~/.flowfield-factory/recipes/`. Use `--project NAME` to keep a separate library for one project. Use the same project when you save, inspect and run a recipe.
+Any agent with access to this store can use the same name. By default, Flowfield saves recipes under `~/.flowfield/recipes/`. Use `--project NAME` to keep a separate library for one project. Use the same project when you save, inspect and run a recipe.
 
 Saving gives a recipe a name. Starting it still requires the usual [execution permissions](./execution.mdx). Review the commands and worker instructions first. A recipe may contain sensitive arguments or prompts.
 
@@ -44,10 +44,10 @@ Ask your agent to find the team's archive check, show the steps and tell you wha
 
 ```sh
 flowfield --json recipes archive --repo .
-flowfield dashboard --repo .
+flowfield dashboard
 ```
 
-Open **Recipes** in the dashboard. Expand a row to see dependencies, event fields, worker access and recent runs with the same plan. A matching plan can run on different code. Check the source in the run report.
+Open **Recipes** and select a name to see its steps, revisions and matching runs. Select a step for its command, inputs or worker instructions. The live panel reads the store. Browse committed recipes with `recipes --repo .` or save a copy to the store.
 
 To improve discovery, add `"description": "Check the archive before handoff"` and `"tags": ["archive", "release"]` alongside the title in your JSON file.
 

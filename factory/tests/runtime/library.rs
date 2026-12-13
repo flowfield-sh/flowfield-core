@@ -75,7 +75,7 @@ fn recipes_are_immutable_and_never_grant_authority() {
             .len(),
         3
     );
-    let page = ff(d, &["dashboard"], 0);
+    let page = ff(d, &["dashboard", "--export"], 0);
     assert!(
         !fs::read_to_string(page.as_str().unwrap())
             .unwrap()
@@ -246,7 +246,7 @@ fn held_reviews_are_auditable_and_workstreams_keep_previous_decisions() {
     let remote = super::wire(d, &["gateway"], &[json!({"action":"streams"})]);
     assert_eq!(remote[0]["result"], s);
     assert!(s[0]["review_ms"].as_u64().unwrap() > 0);
-    let page = ff(d, &["dashboard", "--refresh"], 0);
+    let page = ff(d, &["dashboard", "--export", "--refresh"], 0);
     let html = fs::read_to_string(page.as_str().unwrap()).unwrap();
     assert!(!html.contains("private-note"));
     assert!(html.contains("Changes requested"));

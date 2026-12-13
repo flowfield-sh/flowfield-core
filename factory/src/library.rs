@@ -28,7 +28,7 @@ pub struct Save {
     #[arg(long)]
     replace: Option<String>,
 }
-#[derive(clap::Args)]
+#[derive(clap::Args, Serialize, Deserialize, Clone)]
 pub struct Find {
     /// Search names, titles, descriptions, tags and step IDs.
     pub query: Option<String>,

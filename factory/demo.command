@@ -13,14 +13,14 @@ else
     printf '%s\n' 'Build the factory first with cargo build --release --locked.' >&2
     exit 2
 fi
-export FLOWFIELD_FACTORY_HOME="${FLOWFIELD_FACTORY_HOME:-$here/.flowfield-factory}"
+export FLOWFIELD_HOME="${FLOWFIELD_HOME:-$here/.flowfield}"
 case "${1:-compare}" in
 compare)
     "$ff" apply "$here/examples/compare.json"
     ;;
 repair)
-    mkdir -p "$FLOWFIELD_FACTORY_HOME"
-    fixture=$(mktemp -d "$FLOWFIELD_FACTORY_HOME/fixture-XXXXXXXX")
+    mkdir -p "$FLOWFIELD_HOME"
+    fixture=$(mktemp -d "$FLOWFIELD_HOME/fixture-XXXXXXXX")
     cp "$here/examples/total.py" "$fixture/"
     git -C "$fixture" init -q
     git -C "$fixture" add total.py
@@ -28,17 +28,16 @@ repair)
     status=0
     "$ff" apply "$here/examples/repair.json" --repo "$fixture" --agents 1 || status=$?
     if [ "$status" -ne 3 ]; then exit "$status"; fi
-    printf '%s\n' 'Review the report. Use ./demo.command answer RUN_ID review "Keep this fixture" to finish or add --reject to decline.'
+    printf '%s\n' 'Open Inbox to review the change. Use ./demo.command answer RUN_ID review "Keep this fixture" to finish or add --reject to decline.'
     ;;
 answer|stop|recover|recheck)
     status=0
     "$ff" "$@" || status=$?
-    "$ff" board
+    "$ff" dashboard
     exit "$status"
     ;;
 *)
     exec "$ff" "$@"
     ;;
 esac
-printf 'Results in '
-"$ff" board
+"$ff" dashboard

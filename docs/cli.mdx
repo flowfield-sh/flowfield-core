@@ -19,7 +19,11 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Save a file or completed plan | `flowfield save NAME FILE` or `flowfield save NAME --from ID` |
 | Apply a saved or team recipe | `flowfield apply @NAME --repo .` or `flowfield apply @repo/NAME --repo .` |
 | Validate or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
-| [Open work history](./metrics.mdx) | `flowfield dashboard` or `flowfield dashboard --projects --refresh` |
+| [Open the dashboard](./metrics.mdx) | `flowfield` or `flowfield dashboard --run ID` |
+| Manage the service | `flowfield service start`, `status`, `stop` or `serve --port PORT` |
+| Inspect the executed step | `flowfield show ID --step STEP` |
+| [Connect an MCP client](./mcp-integration.mdx) | `flowfield mcp` or `flowfield mcp ID` |
+| Export a summary or private history | `flowfield report ID --summary` or `flowfield dashboard --export --projects` |
 | Find runs | `flowfield list` or `flowfield show ID` |
 | Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |

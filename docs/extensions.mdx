@@ -1,0 +1,60 @@
+---
+title: "Define reusable steps"
+description: "Give agents access to a project tool through a named step in a settings file."
+---
+
+Use a step template when several recipes call the same tool. An agent can write one alongside your project, inspect the expanded plan and run it with the usual permissions.
+
+## Define a command
+
+Suppose your team keeps release notes in `CHANGELOG.md`. Save this as `settings.json`. The command copies the committed notes into a file that other steps can use.
+
+```json
+{
+  "steps": {
+    "release-notes": {
+      "image": "alpine:3.22",
+      "command": ["cp", "CHANGELOG.md", "notes.txt"],
+      "outputs": ["notes.txt"]
+    }
+  }
+}
+```
+
+## Use it in a recipe
+
+Save this as `release.json`.
+
+```json
+{
+  "version": 1,
+  "title": "Prepare release notes",
+  "steps": [
+    {"id": "notes", "uses": "release-notes"},
+    {"id": "editor", "needs": ["notes"], "question": "Are the release notes ready?"}
+  ]
+}
+```
+
+Inspect the plan first. To execute it, use a Git project with a committed `CHANGELOG.md` and Docker with `alpine:3.22` installed.
+
+```sh
+flowfield plan release.json --settings settings.json
+flowfield apply release.json --settings settings.json --repo .
+```
+
+Open **Runs** and select **notes** to inspect the command and `notes.txt`. The run waits at **editor**. [Review the output](./review.mdx) before deciding.
+
+## What can change
+
+The template supplies the operation. The recipe supplies `id` and may set `needs`, `inputs`, `workspace_from`, `protect_snapshot` or `unless`. It cannot override the template’s command or add another operation. Templates can use [named environments](./execution.mdx#share-settings).
+
+Flowfield reads settings only when you pass `--settings`. A saved recipe keeps the expanded steps. Changing the template leaves earlier runs and saved versions intact.
+
+## When to use a different approach
+
+- Use a project script or installed tool for custom logic. Declare its files and exit criteria in the step.
+- Use an [event adapter](./integrations.mdx) to connect an external system. Keep credentials with the caller and pass data as input.
+- Use a [skill](./agents/overview.mdx) for judgment and conventions.
+
+A template composes supported operations. Adding a new execution environment or native harness requires a runtime adapter.

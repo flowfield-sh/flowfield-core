@@ -7,7 +7,7 @@ A single account owns a private store on local disk. The same executable runs on
 Run this on the controller. Use a dedicated account and an absolute path for the home. Only register work that you authorize future operators to execute on this account. Registration includes any native sessions, charges and permissions in the originating recipe.
 
 ```sh
-export FLOWFIELD_FACTORY_HOME=/srv/factory/data/projects/web
+export FLOWFIELD_HOME=/srv/factory/data/projects/web
 flowfield apply examples/compare.json
 flowfield register comparison RUN_ID
 flowfield dispatch comparison --key check-001

@@ -1,45 +1,99 @@
-//! Read-only stdio projection for one explicitly selected run.
-use crate::{engine, model::*, store::*};
+//! Read-only MCP for an explicitly selected project or a single run.
+use crate::{client::request, control::Action as Op, library::Find, model::*, store::*};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Write},
     path::Path,
 };
-fn tools() -> Value {
-    json!({"tools":[
-     {"name":"run_status","description":"Read the selected Flowfield run, statuses and output names.","annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-     {"name":"read_output","description":"Read a verified output from the selected run, up to 8192 bytes.","annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"step":{"type":"string"},"file":{"type":"string"}},"required":["step","file"],"additionalProperties":false}}
-    ]})
-}
-fn call(home: &Path, key: &str, p: &Value) -> Result<String> {
-    let r = load(home, key)?;
-    let args = &p["arguments"];
-    match p["name"].as_str() {
-        Some("run_status") => {
-            ensure!(
-                args.is_null() || args.as_object().is_some_and(|m| m.is_empty()),
-                "unexpected arguments"
-            );
-            Ok(crate::shared_status(crate::summary(home, &r)).to_string())
+fn tools(key: Option<&str>) -> Value {
+    let mut items = vec![];
+    let mut add = |name: &str, description: &str, params: &[&str]| {
+        let mut props = json!({});
+        for p in params {
+            props[p] = json!({"type":"string"});
         }
-        Some("read_output") => {
-            ensure!(
-                args.as_object().is_some_and(|m| m.len() == 2),
-                "step and file required"
-            );
-            let step = args["step"].as_str().context("step")?;
-            let file = args["file"].as_str().context("file")?;
-            let path = artifact_path(&engine::directory(home, &r), &r, step, file)?;
-            log_text(&path, 8192)
-        }
-        _ => anyhow::bail!("unknown tool"),
+        items.push(json!({"name":name,"description":description,"annotations":{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false},"inputSchema":{"type":"object","properties":props,"required":params,"additionalProperties":false}}));
+    };
+    let scoped = key.is_some();
+    add(
+        "run_status",
+        "Read run state, dependencies, questions and output names.",
+        if scoped { &[] } else { &["id"] },
+    );
+    add(
+        "read_output",
+        "Read up to 8192 bytes of verified output.",
+        if scoped {
+            &["step", "file"]
+        } else {
+            &["id", "step", "file"]
+        },
+    );
+    if !scoped {
+        add("list_runs", "List the 50 most recent runs.", &[]);
+        add("list_recipes", "List saved recipes and registrations.", &[]);
+        add(
+            "list_streams",
+            "Summarize related runs and deliveries.",
+            &[],
+        );
     }
+    json!({"tools":items})
+}
+fn call(home: &Path, key: Option<&str>, p: &Value) -> Result<String> {
+    let list = tools(key);
+    let tool = list["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == p["name"])
+        .context("unknown tool")?;
+    let args = &p["arguments"];
+    let required = tool["inputSchema"]["required"].as_array().unwrap();
+    ensure!(
+        (args.is_null() && required.is_empty())
+            || args.as_object().is_some_and(|a| a.len() == required.len()
+                && required
+                    .iter()
+                    .all(|k| args[k.as_str().unwrap()].is_string())),
+        "invalid arguments"
+    );
+    let id = || {
+        key.or_else(|| args["id"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let op = match p["name"].as_str() {
+        Some("list_runs") => Op::List,
+        Some("list_recipes") => Op::Recipes {
+            find: Find {
+                query: None,
+                repo: None,
+                history: false,
+                examples: false,
+                at: "HEAD".into(),
+            },
+        },
+        Some("list_streams") => Op::Streams,
+        Some("run_status") => Op::Show { id: id() },
+        Some("read_output") => Op::Output {
+            id: id(),
+            step: args["step"].as_str().unwrap().into(),
+            file: args["file"].as_str().unwrap().into(),
+        },
+        _ => anyhow::bail!("unknown tool"),
+    };
+    let v = request(home, op)?;
+    if let Some(s) = v.as_str() {
+        return Ok(s.into());
+    }
+    Ok(crate::shared_status(v).to_string())
 }
 fn error(id: &Value, code: i32, msg: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":msg}})
 }
-fn respond(home: &Path, key: &str, q: Value, state: &mut u8) -> Option<Value> {
+fn respond(home: &Path, key: Option<&str>, q: Value, state: &mut u8) -> Option<Value> {
     let id = &q["id"];
     let method = q["method"].as_str().unwrap_or("");
     if q["jsonrpc"] != "2.0" || method.is_empty() {
@@ -63,7 +117,7 @@ fn respond(home: &Path, key: &str, q: Value, state: &mut u8) -> Option<Value> {
         }
         "ping" => json!({}),
         _ if *state != 2 => return Some(error(id, -32600, "Initialize first")),
-        "tools/list" => tools(),
+        "tools/list" => tools(key),
         "tools/call" => {
             let answer = call(home, key, &q["params"]);
             let bad = answer.is_err();
@@ -73,9 +127,11 @@ fn respond(home: &Path, key: &str, q: Value, state: &mut u8) -> Option<Value> {
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve(home: &Path, key: &str) -> Result<()> {
-    name(key)?;
-    load(home, key)?;
+pub fn serve(home: &Path, key: Option<&str>) -> Result<()> {
+    if let Some(key) = key {
+        name(key)?;
+        load(home, key)?;
+    }
     let mut state = 0;
     let mut stdin = io::stdin().lock();
     loop {

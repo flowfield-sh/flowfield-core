@@ -1,0 +1,135 @@
+"""Exercise the installed CLI, browser transport, supervisors and MCP together."""
+import concurrent.futures
+import http.client
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from urllib.parse import parse_qs, urlsplit
+
+
+def cli(*args, code=0):
+    p = subprocess.run([*cmd, "--json", *args], capture_output=True, text=True, timeout=20)
+    assert p.returncode == code, (args, p.stdout, p.stderr)
+    return json.loads(p.stdout)
+
+
+def post(body, bearer="", status=200, path="/api", raw=False, **headers):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("POST", path, json.dumps(body), {
+            "Content-Type": "application/json", "Authorization": "Bearer " + bearer, **headers
+        })
+        res = conn.getresponse()
+        payload = res.read()
+        assert res.status == status, (res.status, status, payload[:128])
+        if raw or status != 200:
+            return payload
+        return json.loads(payload)
+    finally:
+        conn.close()
+
+
+def browser(op, status=200, raw=False, **args):
+    return post({"project": "books", "action": {"op": op, **args}}, token, status, raw=raw)
+
+
+def exercise():
+    global port, token
+    scope = ["--project", "books"]
+    # A fresh home can be opened directly on a project.
+    link = urlsplit(cli(*scope, "dashboard"))
+    port = link.port
+    ticket = parse_qs(link.fragment)["ticket"][0]
+    assert cli("service", "status")["running"]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        assert len(set(pool.map(lambda _: cli("service", "start")["pid"], range(4)))) == 1
+    token = post(ticket, path="/login")
+    post(ticket, status=401, path="/login")
+    req = {"action": {"op": "overview"}}
+    post(req, status=401)
+    post(req, token, 403, Origin="https://example.invalid")
+    post(req, token, 403, Host="example.invalid")
+    assert post(req, token)["runs"] == []
+    browser("shutdown", 401)
+    browser("launch", 401, id="a")
+    browser("plan", 409, reference="/etc/hosts")
+    post({"project": "../", "action": {"op": "overview"}}, token, 409)
+    settings = home / "settings.json"
+    settings.write_text(json.dumps({"steps": {"publish": {
+        "command": ["sh", "-c", "printf 'chapter 1' > book.txt"],
+        "outputs": ["book.txt"]
+    }}}))
+    plan = home / "book.json"
+    steps = [{"id": "compose", "uses": "publish"},
+             {"id": "editor", "needs": ["compose"], "question": "Keep this edition?"}]
+    spec = {"version": 1, "title": "Edition <one>", "steps": steps}
+    plan.write_text(json.dumps(spec))
+    cli(*scope, "plan", plan, code=2)
+    cli(*scope, "save", "edition", plan, "--settings", settings)
+    steps[0]["command"] = ["false"]
+    plan.write_text(json.dumps(spec))
+    cli(*scope, "plan", plan, "--settings", settings, code=2)
+    settings.unlink()
+    assert browser("plan", reference="@edition")["steps"][0]["command"][0] == "sh"
+    cli(*scope, "apply", "@edition", code=2)
+    run = cli(*scope, "apply", "@edition", "--allow-local", code=3)
+    rid = run["id"]
+    assert run["state"] == "waiting"
+    assert cli(*scope, "show", rid, "--step", "compose")["definition"]["outputs"] == ["book.txt"]
+    assert parse_qs(urlsplit(cli(*scope, "dashboard", "--run", rid)).fragment)["id"] == [rid]
+    assert cli("list") == []
+    assert post(req, token)["runs"][0]["id"] == rid
+    assert cli(*scope, "list")[0]["id"] == rid
+    detail = browser("detail", id=rid)
+    def stable(steps):
+        return [{k: v for k, v in s.items() if k != "elapsed_ms"} for s in steps]
+
+    assert stable(detail["steps"]) == stable(cli(*scope, "show", rid)["steps"])
+    output = dict(id=rid, step="compose", file="artifacts/book.txt")
+    assert browser("download", raw=True, **output) == b"chapter 1"
+    messages = [
+        {"id": 1, "method": "initialize", "params": {}},
+        {"method": "notifications/initialized"},
+        {"id": 2, "method": "tools/list"},
+        {"id": 3, "method": "tools/call", "params": {"name": "read_output", "arguments": output}},
+        {"id": 4, "method": "tools/call", "params": {"name": "list_runs"}},
+        {"id": 5, "method": "tools/call", "params": {"name": "list_recipes"}},
+    ]
+    wire = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages)
+    results = subprocess.check_output([*cmd, *scope, "mcp"], input=wire, text=True, timeout=10)
+    replies = [json.loads(line)["result"] for line in results.splitlines()]
+    assert all(t["annotations"]["readOnlyHint"] for t in replies[1]["tools"])
+    assert replies[2]["content"][0]["text"] == "chapter 1"
+    assert json.loads(replies[3]["content"][0]["text"])[0]["id"] == rid
+    assert json.loads(replies[4]["content"][0]["text"])[0]["name"] == "edition"
+    answer = dict(id=rid, step="editor", reason="private editorial note", revision=detail["revision"])
+    browser("answer", decision="hold", **answer)
+    browser("answer", 409, decision="approve", **answer)
+    answer["revision"] = browser("detail", id=rid)["revision"]
+    browser("answer", decision="approve", **answer)
+    assert cli(*scope, "wait", rid, "--seconds", "4")["state"] == "passed"
+    report = browser("report", raw=True, id=rid)
+    assert report == Path(cli(*scope, "report", rid, "--summary")).read_bytes()
+    assert b"&lt;one&gt;" in report and b"chapter 1" not in report and b"private editorial" not in report
+    evidence = home / "projects/books/runs" / rid / "steps/compose/files/artifacts/book.txt"
+    evidence.write_text("tampered")
+    browser("download", 409, **output)
+    pending = cli(*scope, "run", "--allow-local", "--detach", "--", "sh", "-c", "sleep 1; printf finished")
+    cli("service", "stop")
+    assert not cli("service", "status")["running"]
+    assert cli(*scope, "wait", pending["id"], "--seconds", "5")["state"] == "passed"
+    port = urlsplit(cli("dashboard")).port
+    post(req, token, 401)
+    assert cli(*scope, "show", pending["id"])["state"] == "passed"
+    print("Service, project scope, recipes, MCP, review races, exports and restart verified")
+
+
+with tempfile.TemporaryDirectory() as folder:
+    home = Path(folder)
+    cmd = [str(Path(sys.argv[1]).resolve()), "--home", folder]
+    try:
+        exercise()
+    finally:
+        cli("service", "stop")

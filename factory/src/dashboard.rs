@@ -1,4 +1,4 @@
-//! Offline history. Only summary fields cross the boundary into the dashboard.
+//! Live history and portable exports. Only summary fields cross the boundary into the dashboard.
 use crate::{agent, model::*, report, session, store::*, stream};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -101,13 +101,14 @@ fn recipes(
     }
     Ok(())
 }
-pub fn build(
+pub fn data(
     home: &Path,
     projects: bool,
     refresh: bool,
     repo: Option<&Path>,
     scope: Option<&str>,
-) -> Result<PathBuf> {
+) -> Result<Value> {
+    let mut names = vec![];
     let mut library = vec![];
     recipes(home, None, repo, &mut library)?;
     let at = now();
@@ -138,6 +139,7 @@ pub fn build(
             let k = e.file_name();
             let k = k.to_str().context("project name")?;
             name(k)?;
+            names.push(k.to_string());
             if refresh {
                 report::board(&p, true)?;
             }
@@ -146,12 +148,25 @@ pub fn build(
         }
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r["created"].as_u64()));
-    let data = json!({"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some(),"scope":scope});
+    names.sort();
+    Ok(
+        json!({"names":names,"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some(),"scope":scope}),
+    )
+}
+pub fn build(
+    home: &Path,
+    projects: bool,
+    refresh: bool,
+    repo: Option<&Path>,
+    scope: Option<&str>,
+) -> Result<PathBuf> {
+    let data = data(home, projects, refresh, repo, scope)?;
+    let at = now();
     let mut html = report::start("Work history", &format!("Snapshot · {}", report::date(at)));
     // One fixed program. The only variable input is HTML-escaped text inside a template.
     html = html.replacen(
         "default-src 'none';",
-        "default-src 'none';script-src 'sha256-AYrGOXljg6CFXDnZ8QnVT2VcX9o3C3gHG3Y40BKWQas=';",
+        "default-src 'none';script-src 'sha256-G2rW58ElWqKv9mzL6bN4Ie50y1UygwZQxFNtNnP6xvw=';",
         1,
     );
     html.push_str(include_str!("dashboard.html"));

@@ -79,7 +79,7 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
         }),
         Request::List => Action::List,
         Request::Events { id } => Action::Events { id },
-        Request::Show { id } => Action::Show { id },
+        Request::Show { id } => Action::Show { id, step: None },
         Request::Logs { id, step, file } => Action::Logs {
             id,
             step,

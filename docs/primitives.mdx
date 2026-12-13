@@ -5,7 +5,7 @@ description: "Look up a Flowfield term and see how to use it."
 
 [A](#agent) · [B](#budget) · [C](#capture) · [D](#decision) · [E](#environment) · [G](#guidance) · [H](#harness) · [I](#input) · [L](#lease) · [M](#matrix) · [O](#overlay) · [P](#package) · [Q](#question) · [R](#recipe) · [S](#schedule) · [T](#trigger) · [W](#worker)
 
-For a first read, [follow one run](./concepts.mdx). The JSON examples below are recipe fragments unless they include `version`. Replace uppercase IDs and hashes with the values from your own runs.
+Start with [step](#step), [recipe](#recipe), [run](#run), [snapshot](#snapshot) and [artifact](#artifact). The rest of this reference covers optional controls, integrations and runtime details. The JSON examples below are recipe fragments unless they include `version`. Replace uppercase IDs and hashes with the values from your own runs.
 
 ## Agent
 
@@ -173,6 +173,10 @@ A versioned JSON plan with a title and one or more steps. Dependencies determine
 
 A collection of named plans in a store. Teams can also keep recipes with the code in Git. `flowfield recipes --repo .` lists both sources and registered workflows. [Save and share recipes](./recipes.mdx).
 
+## Registration
+
+Permission to dispatch a successful recipe with its original snapshot. `flowfield register nightly RUN_ID` adds it to the controller’s catalog. The CLI calls the registered job a workflow. [Dispatch and pause](./workspaces.mdx#register-a-workflow).
+
 ## Reconciliation
 
 A record of what happened before an interrupted run lost its supervisor. A repeat requires this record.
@@ -227,9 +231,13 @@ An interval and a maximum number of dispatches for a fixed workflow. An external
 
 `flowfield register nightly RUN_ID --every 86400 --count 7` makes the first check due immediately.
 
+## Service
+
+The background process that serves the [dashboard](./metrics.mdx) and coordinates local clients. `flowfield service status` reports its address and process ID.
+
 ## Settings
 
-Shared defaults for named command environments and worker reading lists. Flowfield expands them when it loads a recipe.
+Shared definitions for [step templates](./extensions.mdx), command environments and worker reading lists. Flowfield expands them when it loads a recipe.
 
 `flowfield plan site.json --settings settings.json` shows the [resolved recipe](./execution.mdx#share-settings).
 
@@ -248,6 +256,10 @@ The saved input tree that each executable step starts from. A commit fixes track
 One command, worker, event, capture, saved result or question in a recipe. Its ID names its outputs.
 
 `{"id":"test","command":["make","test"]}` names the project test step `test`.
+
+## Step template
+
+A reusable operation in a settings file. `{"id":"notes","uses":"release-notes"}` takes its command and outputs from the [named template](./extensions.mdx).
 
 ## Store
 
@@ -275,7 +287,7 @@ A native coding session started by Flowfield with its own model, permissions and
 
 ## Workflow
 
-A passed run that the controller owner registers for future dispatch. It keeps its original code and recipe. Only declared event fields can change.
+The CLI name for a [registered recipe](#registration). It keeps the original source and accepts only the declared event fields.
 
 `flowfield register site-v1 RUN_ID` makes a successful run available under `site-v1`.
 
