@@ -29,6 +29,8 @@ A **step** does one thing. A **recipe** connects steps and states how to check t
 
 This is the build step. The [complete recipe](./tasks.mdx) includes the check and the question.
 
+If you expect to repeat the check, [save the recipe](./recipes.mdx). A skill helps the agent decide when to use it. The recipe specifies the steps to run.
+
 ## Run and snapshot
 
 When the agent starts the recipe, Flowfield creates a **run** and saves a **snapshot** of the source. Each executable step gets a fresh copy. An edit in the build directory won’t change the source that the check starts from.

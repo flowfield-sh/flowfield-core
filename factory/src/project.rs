@@ -15,6 +15,8 @@ struct Project {
     owner: Option<String>,
     keep_days: Option<u64>,
     policy: Option<PathBuf>,
+    #[serde(default)]
+    containers_only: bool,
 }
 
 fn config(home: &Path) -> Result<Project> {
@@ -31,10 +33,14 @@ pub fn configure(
     owner: Option<String>,
     days: Option<u64>,
     policy: Option<PathBuf>,
+    containers_only: Option<bool>,
 ) -> Result<Value> {
     let _guard = lock(&home.join("locks/project.config"))?.context("project busy")?;
     let mut cfg = config(home)?;
-    let update = owner.is_some() || days.is_some() || policy.is_some();
+    let update = owner.is_some() || days.is_some() || policy.is_some() || containers_only.is_some();
+    if let Some(flag) = containers_only {
+        cfg.containers_only = flag;
+    }
     if let Some(o) = owner {
         name(&o)?;
         cfg.owner = Some(o);
@@ -54,8 +60,20 @@ pub fn configure(
         save(&home.join("project.json"), &cfg)?;
     }
     Ok(
-        json!({"owner":cfg.owner,"keep_days":cfg.keep_days,"policy":cfg.policy,"policy_hash":fingerprint(home)?}),
+        json!({"owner":cfg.owner,"containers_only":cfg.containers_only,"keep_days":cfg.keep_days,"policy":cfg.policy,"policy_hash":fingerprint(home)?}),
     )
+}
+
+pub fn execution(home: &Path, plan: &Plan) -> Result<()> {
+    if config(home)?.containers_only {
+        ensure!(
+            plan.steps
+                .iter()
+                .all(|s| s.agent.is_none() && (s.command.is_empty() || s.image.is_some())),
+            "project requires Docker commands only. Host commands and native workers are disabled"
+        );
+    }
+    Ok(())
 }
 
 pub fn fingerprint(home: &Path) -> Result<Option<String>> {

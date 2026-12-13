@@ -22,10 +22,17 @@ While the run waits, `flowfield bundle RUN_ID build` shows the exact files and r
 Check that `verify` listed all three site files. If the run is waiting and the list is correct, record your decision.
 
 ```sh
-flowfield answer RUN_ID review "Keep the archive"
+flowfield answer RUN_ID review "Keep the archive" --decision approve
 ```
 
-To decline instead, use `flowfield answer RUN_ID review "Needs another pass" --reject`. A rejection stops dependent work. An answer can resume commands or workers already authorized in the recipe.
+| Decision | Effect |
+| --- | --- |
+| `hold` | Keep the question open with a reason. Exit code 3 means it is still waiting. |
+| `changes-requested` | Stop dependent work and record what needs another pass. |
+| `decline` | Reject the proposed result. `--reject` also does this. |
+| `approve` | Record approval and continue eligible work. |
+
+A plain answer without a decision resumes the run too. Use `--decision hold` if you want to wait. The run report keeps the decision history and reasons. Approval can resume commands or workers already authorized in the recipe.
 
 Flowfield verifies the snapshot and retained files before recording your reply. If they changed, the question stays open. Investigate the discrepancy or stop the run and start a fresh review.
 

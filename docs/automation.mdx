@@ -49,6 +49,17 @@ Use `flowfield wait RUN_ID --seconds 30` to check completion. For an [SSH contro
 
 Choose a stable key for each issue revision. A retry with the same workflow, key and data returns the original run, even from another team member. A changed event requires a new key. A busy workflow may need time to finish first. Keep the same key when retrying after contention.
 
+## Group revisions of an issue
+
+For a local registered workflow, the adapter can generate a request key and group runs for the same repository and issue.
+
+```sh
+python3 github-issue.py OWNER/REPO 43 --dispatch issues-v1 --require-label investigate
+flowfield streams
+```
+
+The caller chooses the workflow and optional label. An identical event on the same workflow returns the previous run. A changed event gets a new key. If work is still in progress, wait and retry. The adapter reads GitHub and submits work locally. It never posts a reply.
+
 ## Schedules
 
 A timer can invoke `flowfield tick` for [fixed workflows](./workspaces.mdx). For event workflows, run the adapter from an existing scheduler or trusted webhook handler. Fetch the current data each time. Repeating a completed run always uses its original input.

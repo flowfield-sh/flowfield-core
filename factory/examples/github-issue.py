@@ -1,6 +1,7 @@
-"""Read a GitHub.com issue and print a saved step for a local recipe."""
+"""Read a GitHub.com issue for a local recipe or a registered workflow."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -54,6 +55,8 @@ def main():
     parser.add_argument("number", type=int)
     parser.add_argument("--require-label", help="only accept open issues with this label")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dispatch", metavar="WORKFLOW",
+                      help="send the current issue to a registered workflow and group its runs")
     mode.add_argument("--event", action="store_true", help="print a dispatch event and exit")
     mode.add_argument("--triage-with", choices=("codex", "claude", "pi"),
                         help="print a review recipe instead of a saved step")
@@ -64,8 +67,22 @@ def main():
     issue = invoke("gh", "issue", "view", str(args.number), "--repo", "github.com/" + args.repo,
                    "--json", "url,number,title,body,updatedAt,state,labels")
     record = select(args.repo, args.number, issue, args.require_label)
-    if args.event:
+    if args.dispatch is not None or args.event:
         record["body"] = record["body"] or ""
+        record["labels"].sort()
+    if args.dispatch is not None:
+        # Only the caller selects the workflow. No issue content becomes an argument.
+        data = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        key = "gh-" + hashlib.sha256(data).hexdigest()
+        project = hashlib.sha256(args.repo.lower().encode()).hexdigest()[:16]
+        stream = f"issue-{args.number}-{project}"
+        result = invoke("flowfield", "--json", "dispatch", args.dispatch, "--key", key,
+                        "--event", "-", data=data)
+        # Both operations accept a replay after a disconnect between them.
+        invoke("flowfield", "--json", "stream", stream, result["id"])
+        print(json.dumps({"run": result["id"], "key": key, "stream": stream}))
+        return
+    if args.event:
         print(json.dumps(record, ensure_ascii=False))
         return
     result = invoke("flowfield", "--json", "capture", "issue.json", "--check-json",

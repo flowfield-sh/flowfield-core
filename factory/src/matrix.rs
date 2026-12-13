@@ -1,4 +1,4 @@
-use crate::{engine, intake, model::*, recipe, stream};
+use crate::{engine, intake, library, model::*, stream};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -44,7 +44,8 @@ pub fn run(home: &Path, args: Matrix) -> Result<(Value, bool)> {
         (1..=16).contains(&args.at.len()),
         "choose 1 to 16 target revisions"
     );
-    let mut plan = recipe::load(&args.recipe, args.settings.as_deref())?;
+    let (mut plan, _) =
+        library::resolve(home, &args.recipe, args.settings.as_deref(), None, "HEAD")?;
     let event = intake::read(args.event.as_deref())?;
     intake::bind(&plan, event.clone())?;
     plan.check(args.allow_local)?;

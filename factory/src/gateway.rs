@@ -18,6 +18,11 @@ pub enum Role {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Catalog,
+    Streams,
+    /// List reusable plans and workflows without exposing command arguments or prompts.
+    Recipes {
+        query: Option<String>,
+    },
     Capabilities,
     Queue,
     List,
@@ -64,6 +69,14 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
         Request::Capabilities => Action::Capabilities,
         Request::Queue => Action::Queue,
         Request::Catalog => return catalog::list(home),
+        Request::Streams => Action::Streams,
+        Request::Recipes { query } => Action::Recipes(crate::library::Find {
+            query,
+            history: false,
+            examples: false,
+            repo: None,
+            at: "HEAD".into(),
+        }),
         Request::List => Action::List,
         Request::Events { id } => Action::Events { id },
         Request::Show { id } => Action::Show { id },

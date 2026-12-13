@@ -21,6 +21,7 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
             }
         }
     }
+    let deliveries = stream::deliveries(root)?;
     for r in runs(root)? {
         name(&r.id)?;
         let attempts:Vec<_>=agent::attempts(&r).map(|(s,o)|{
@@ -70,6 +71,9 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
         let dir = crate::engine::directory(root, &r);
         let has_report = !r.state.active() && dir.join("report.html").try_exists()?;
         rows.push(json!({"project":project,"id":r.id,"parent":r.parent,"streams":streams.remove(&r.id).unwrap_or_default(),
+            "deliveries":deliveries.get(&r.id),"reviewMs":stream::review_ms(&r,at),
+            "approvalMs":stream::approval_ms(&r),"decision":stream::decision(&r).map(|d|d.verdict.label()),
+            "recipeHash":r.recipe_hash,"resolvedHash":crate::library::hash_plan(&r.plan)?,
             "title":r.plan.title,"created":r.created_ms,"elapsed":r.ended_ms.unwrap_or(at).saturating_sub(r.created_ms),
             "answerOnly":answer_only && checks==0 && !r.plan.steps.iter().any(|s|s.question.is_some()),"state":r.state,"steps":r.plan.steps.len(),"passed":passed,"files":files,"reused":reused,"commands":checks,
             "activeWorkers":r.plan.steps.iter().any(|s|s.agent.is_some() && r.results.get(&s.id).is_some_and(|o|o.state==State::Running)),"failed":failed,"questions":questions,"attempts":attempts,
@@ -78,7 +82,34 @@ fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -
     }
     Ok(())
 }
-pub fn build(home: &Path, projects: bool, refresh: bool) -> Result<PathBuf> {
+fn recipes(
+    home: &Path,
+    project: Option<&str>,
+    repo: Option<&Path>,
+    items: &mut Vec<Value>,
+) -> Result<()> {
+    let search = crate::library::Find {
+        query: None,
+        history: true,
+        examples: project.is_none(),
+        repo: repo.map(Path::to_path_buf),
+        at: "HEAD".into(),
+    };
+    for mut row in crate::library::find(home, &search)? {
+        row["project"] = json!(project);
+        items.push(row);
+    }
+    Ok(())
+}
+pub fn build(
+    home: &Path,
+    projects: bool,
+    refresh: bool,
+    repo: Option<&Path>,
+    scope: Option<&str>,
+) -> Result<PathBuf> {
+    let mut library = vec![];
+    recipes(home, None, repo, &mut library)?;
     let at = now();
     let mut rows = vec![];
     if refresh {
@@ -110,16 +141,17 @@ pub fn build(home: &Path, projects: bool, refresh: bool) -> Result<PathBuf> {
             if refresh {
                 report::board(&p, true)?;
             }
+            recipes(&p, Some(k), None, &mut library)?;
             collect(&p, Some(k), &mut rows, at)?;
         }
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r["created"].as_u64()));
-    let data = json!({"at":at,"runs":rows,"projects":projects});
+    let data = json!({"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some(),"scope":scope});
     let mut html = report::start("Work history", &format!("Snapshot · {}", report::date(at)));
     // One fixed program. The only variable input is HTML-escaped text inside a template.
     html = html.replacen(
         "default-src 'none';",
-        "default-src 'none';script-src 'sha256-AwvP2Vt/O3jGoq8SsA72AsaoulXNTqwN6JcGSPoLirg=';",
+        "default-src 'none';script-src 'sha256-AYrGOXljg6CFXDnZ8QnVT2VcX9o3C3gHG3Y40BKWQas=';",
         1,
     );
     html.push_str(include_str!("dashboard.html"));

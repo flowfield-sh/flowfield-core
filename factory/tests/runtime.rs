@@ -4,6 +4,8 @@ mod capture;
 mod context;
 #[path = "runtime/continuity.rs"]
 mod continuity;
+#[path = "runtime/library.rs"]
+mod library;
 #[path = "runtime/recovery.rs"]
 mod recovery;
 #[path = "runtime/shared.rs"]

@@ -50,4 +50,23 @@ with TemporaryDirectory() as tmp:
         recipe = root / "review.json"
         recipe.write_text(json.dumps(plan))
         subprocess.run([binary, "plan", recipe], env=env, stdout=subprocess.PIPE, check=True)
-    print("Issue intake and triage plans passed")
+    def ff(*args):
+        return json.loads(subprocess.check_output([binary, "--json", *args], env=env, cwd=root))
+
+    recipe = root / "issue.json"
+    issue_step = json.loads((adapter.parent / "issue-review.json").read_text())["steps"][0]
+    recipe.write_text(json.dumps({"version": 1, "title": "Issue intake", "steps": [issue_step]}))
+    event.write_text(json.dumps(event_data))
+    first = ff("apply", recipe, "--event", event)
+    ff("register", "review", first["id"])
+    request = ["--dispatch", "review", "--require-label", "ready"]
+    intake(*request, state="CLOSED", ok=False)
+    one = intake(*request)
+    ff("wait", one["run"], "--seconds", "10")
+    assert one == intake(*request)
+    two = intake(*request, body="Revised")
+    ff("wait", two["run"], "--seconds", "10")
+    assert one["stream"] == two["stream"] and one["run"] != two["run"]
+    assert len(ff("stream", one["stream"])["runs"]) == 2
+    assert not (root / "unexpected").exists()
+    print("Issue selection, triage, dispatch and replay passed")

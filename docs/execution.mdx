@@ -16,6 +16,12 @@ Ask your agent to use an installed Docker image or a shared controller when a pr
 
 A snapshot fixes source files. Tool versions and services may still vary. Use a consistent image for checks you want to compare.
 
+## Keep commands in containers
+
+Use `flowfield --project checks project --containers-only true` on a controller for container checks. This project refuses host commands and native agent sessions, including new dispatches and attempts to resume those steps. Questions and saved inputs still work. Change the setting with `--containers-only false` on the same project.
+
+The setting affects new starts and resumptions. It leaves running processes alone. People with write access to the store can change it. Run native workers on a trusted machine with the access they need.
+
 ## Share settings
 
 Save reusable choices in a JSON file your team reviews. This `settings.json` gives commands a named environment and workers an ordered reading list.

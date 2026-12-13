@@ -10,7 +10,8 @@ const node = (tag, text, cls) => {
   if (cls) n.className = cls;
   return n;
 };
-const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const count = (n, word, plural = word + "s") =>
+  n + " " + (n === 1 ? word : plural);
 const fmt = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
 const money = (n) =>
   n == null ? "—" : n > 0 && n < 0.01 ? "<$0.01" : "$" + n.toFixed(2);
@@ -67,6 +68,7 @@ for (const r of rows) {
 }
 const needs = (r) =>
   r.state === "waiting" ||
+  r.deliveries?.pending ||
   (["failed", "interrupted"].includes(r.state) && !replaced.has(identity(r)));
 const runLink = (r) => {
   if (!r.report) return node("small", "Run " + r.id);
@@ -97,7 +99,11 @@ for (const [id, values] of [
 }
 for (const id of filters) el(id).value = params.get(id) || "";
 el("refresh").textContent =
-  "flowfield dashboard" + (data.projects ? " --projects" : "");
+  "flowfield" +
+  (data.scope ? " --project=" + data.scope : "") +
+  " dashboard" +
+  (data.projects ? " --projects" : "") +
+  (data.repository ? " --repo ." : "");
 const details = (r) => {
   const d = node("details"),
     line = node("summary"),
@@ -132,7 +138,13 @@ const details = (r) => {
   if (r.reused) outcome.push(r.reused + " reused");
   if (replaced.has(identity(r)) && r.state === "failed")
     outcome.push("A later run passed");
+  if (r.reviewMs) outcome.push(duration(r.reviewMs) + " in review");
   body.append(node("p", outcome.join(" · ")));
+  if (r.decision) body.append(node("p", "Decision · " + r.decision));
+  if (r.deliveries)
+    body.append(
+      node("p", deliveryLine(r.deliveries.pending, r.deliveries.confirmed)),
+    );
   if (r.state === "answered")
     body.append(
       node("p", "Read the worker’s answer before deciding whether to proceed."),
@@ -313,6 +325,9 @@ function render() {
         node(
           "span",
           r.questions.join(" · ") ||
+            (r.deliveries?.pending
+              ? "Check the destination before confirming delivery."
+              : "") ||
             (r.state === "interrupted"
               ? "Check external effects before repeating."
               : "Failed steps · " + r.failed.join(", ")),
@@ -407,4 +422,364 @@ el("reset").onclick = () => {
   for (const id of filters) el(id).value = "";
   change();
 };
-render();
+const sourceLabel = {
+  store: "Saved here",
+  example: "Built-in example",
+  repository: "Git repository",
+  workflow: "Registered workflow",
+};
+const shelfFilters = ["find", "scope", "origin"];
+const inStore = (item) => item.project ?? "~";
+const inProject = (item) => item.project || data.scope || "Current store";
+const asLink = (text, values) => {
+  const a = node("a", text);
+  a.href = "#" + new URLSearchParams(values);
+  return a;
+};
+const cell = (label, caption, cls) => {
+  const n = node("div", label, cls);
+  if (caption) n.append(node("small", caption));
+  return n;
+};
+const titleCell = (label, caption) => {
+  const n = node("b", label);
+  n.append(node("small", caption));
+  return n;
+};
+const box = (line, body) => {
+  const d = node("details");
+  d.append(line, body);
+  return d;
+};
+const deliveryLine = (pending, confirmed) =>
+  [
+    pending ? pending + " awaiting delivery confirmation" : "",
+    confirmed
+      ? count(confirmed, "confirmed delivery", "confirmed deliveries")
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+const recipeRows = new Map();
+for (const r of rows) {
+  for (const h of new Set([r.recipeHash, r.resolvedHash].filter(Boolean))) {
+    const key = identity(r, h);
+    if (!recipeRows.has(key)) recipeRows.set(key, []);
+    recipeRows.get(key).push(r);
+  }
+}
+function recipeCard(item) {
+  const workflow = item.source === "workflow";
+  const matching = recipeRows.get(identity(item, item.hash)) || [];
+  const line = node("summary"),
+    body = node("section");
+  const access =
+    [
+      item.host ? "Host commands" : "",
+      item.agents ? count(item.agents, "worker") : "",
+      item.steps.some((s) => s.kind === "container") ? "Docker" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "No commands";
+  const ref = workflow
+    ? item.name
+    : item.source !== "store"
+      ? item.reference
+      : "@" + item.name;
+  const version = workflow
+    ? item.paused
+      ? "Paused"
+      : "Registered"
+    : item.source === "example"
+      ? "Bundled"
+      : item.commit
+        ? "Commit " + item.commit.slice(0, 8)
+        : "Version " + item.revision + (item.current ? "" : " · Earlier");
+  line.append(
+    titleCell(
+      item.title,
+      ref + (item.source === "example" ? "" : " · " + inProject(item)),
+    ),
+    cell(sourceLabel[item.source], version),
+    cell(count(item.steps.length, "step"), access),
+    cell(
+      count(matching.length, "run"),
+      matching.length ? labels[matching[0].state] : "No matches",
+      "status",
+    ),
+  );
+  if (item.description) body.append(node("p", item.description));
+  if (item.tags.length) body.append(node("p", item.tags.join(" · "), "hint"));
+  if (workflow)
+    body.append(
+      node(
+        "p",
+        "Dispatch uses the registered snapshot. " +
+          (item.paused
+            ? "New dispatches are paused."
+            : item.interval_s
+              ? "Scheduled runs remaining · " + item.remaining
+              : "Each dispatch requires a request key."),
+      ),
+    );
+  if (item.event)
+    body.append(
+      node("h3", "Event fields"),
+      node(
+        "p",
+        Object.entries(item.event)
+          .map(([k, v]) => k + " (" + v + ")")
+          .join(", "),
+      ),
+    );
+  const ol = node("ol");
+  for (const s of item.steps) {
+    const env = {
+      event: "Input",
+      review: "Review question",
+      pin: "Saved files",
+      capture: "Capture",
+      worker:
+        (s.harness || "Native") + " · " + (s.write ? "Can edit" : "Read only"),
+      container: "Docker · " + s.image,
+      host: "Host command",
+    }[s.kind];
+    const info = [
+      s.needs.length ? "After " + s.needs.join(", ") : "Ready at start",
+      s.outputs ? count(s.outputs, "output") : "",
+      s.removals ? count(s.removals, "removal") : "",
+    ];
+    const li = node("li");
+    li.append(
+      node("b", s.id),
+      node("span", env),
+      node("small", info.filter(Boolean).join(" · ")),
+    );
+    ol.append(li);
+  }
+  body.append(ol);
+  const selected = item.project || data.scope;
+  const prefix = selected ? "flowfield --project=" + selected : "flowfield";
+  if (!workflow) {
+    body.append(
+      node("h3", "Inspect this version"),
+      node(
+        "pre",
+        prefix +
+          " plan " +
+          item.reference +
+          (item.commit ? " --repo . --at " + item.commit : ""),
+      ),
+    );
+  } else {
+    body.append(node("h3", "Registered snapshot"), node("code", item.snapshot));
+    if (item.origin && byId.has(identity(item, item.origin)))
+      body.append(node("br"), runLink(byId.get(identity(item, item.origin))));
+  }
+  if (matching.length) {
+    body.append(node("h3", "Recent runs with this plan"));
+    for (const r of matching.slice(0, 4)) {
+      const p = node(
+        "p",
+        formatDate(r.created) + " · " + labels[r.state] + " · ",
+      );
+      p.append(runLink(r));
+      body.append(p);
+    }
+  }
+  return box(line, body);
+}
+const groups = new Map();
+for (const r of rows)
+  for (const name of r.streams) {
+    const k = identity(r, name);
+    if (!groups.has(k)) groups.set(k, { name, project: r.project, items: [] });
+    groups.get(k).items.push(r);
+  }
+function streamCard({ name, project, items }) {
+  const r = items[0],
+    line = node("summary"),
+    body = node("section");
+  const waiting = items.filter((x) => x.state === "waiting"),
+    failed = items.filter((x) => ["interrupted", "failed"].includes(x.state));
+  const sum = (fn) => items.reduce((v, x) => v + fn(x), 0);
+  const review = sum((x) => x.reviewMs),
+    pending = sum((x) => x.deliveries?.pending || 0),
+    confirmed = sum((x) => x.deliveries?.confirmed || 0);
+  const actions = [];
+  if (waiting.length) actions.push(count(waiting.length, "open question"));
+  if (pending) actions.push(pending + " to confirm");
+  line.append(
+    titleCell(name, inProject(r) + " · " + r.title),
+    cell(labels[r.state], "Latest run"),
+    cell(count(items.length, "run"), formatDate(r.created)),
+    cell(actions.join(" · ") || r.decision || "View history", null, "status"),
+  );
+  const workers = items.flatMap((x) => x.attempts),
+    tokens = num(workers.map((x) => x.usage?.total));
+  const facts = node("div", null, "worker");
+  facts.append(
+    cell(duration(review), "Time in review"),
+    cell(count(failed.length, "failed or interrupted run"), "Full history"),
+    cell(
+      count(workers.length, "worker attempt"),
+      tokens.n ? fmt(tokens.value) + " tokens · " + tokens.n + " measured" : "",
+    ),
+  );
+  body.append(facts);
+  if (r.approvalMs != null)
+    body.append(
+      node(
+        "p",
+        "Time to approval on the latest run · " + duration(r.approvalMs),
+      ),
+    );
+  if (pending || confirmed)
+    body.append(node("p", deliveryLine(pending, confirmed)));
+  for (const x of waiting.slice(0, 3)) {
+    const p = node("p", x.questions.join(" · ") + " ");
+    p.append(runLink(x));
+    body.append(p);
+  }
+  if (r.decision) body.append(node("p", "Latest run decision · " + r.decision));
+  body.append(
+    asLink("View all runs", { stream: name, project: project ?? "~" }),
+  );
+  return box(line, body);
+}
+const allItems = [...data.recipes, ...groups.values()];
+for (const project of [...new Set(allItems.map(inStore))].sort()) {
+  const opt = node("option", project === "~" ? "Current store" : project);
+  opt.value = project;
+  el("scope").append(opt);
+}
+let view = "runs";
+function browse() {
+  const recipes = view === "recipes";
+  el("originLabel").hidden = el("olderLabel").hidden = !recipes;
+  el("findLabel").textContent = recipes
+    ? "Search recipes"
+    : "Search workstreams";
+  el("find").placeholder = recipes
+    ? "Name, purpose, tag or step"
+    : "Workstream or run title";
+  el("intro").textContent = recipes
+    ? "Saved recipes can run on new code. Registered workflows use a fixed snapshot. Expand an entry to see its steps and access."
+    : "Follow a request across runs. An open question or unconfirmed delivery can belong to an earlier run.";
+  const words = el("find").value.toLowerCase().trim().split(/\s+/);
+  const results = (recipes ? data.recipes : [...groups.values()]).filter(
+    (x) => {
+      if (el("scope").value && el("scope").value !== inStore(x)) return false;
+      if (
+        recipes &&
+        ((el("origin").value && x.source !== el("origin").value) ||
+          (!el("older").checked && x.current === false))
+      )
+        return false;
+      const search = [
+        x.name,
+        inProject(x),
+        ...(recipes
+          ? [
+              x.description,
+              x.title,
+              x.reference,
+              sourceLabel[x.source],
+              ...x.tags,
+              ...x.steps.map((s) => s.id),
+            ]
+          : x.items.map((r) => r.title)),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return words.every((w) => search.includes(w));
+    },
+  );
+  el("match").textContent = recipes
+    ? count(results.length, "entry", "entries")
+    : count(results.length, "workstream");
+  el("entries").replaceChildren(
+    ...results.map(recipes ? recipeCard : streamCard),
+  );
+  const note = el("guidance");
+  note.replaceChildren();
+  if (recipes)
+    note.append(
+      node("b", "Save a recipe"),
+      node("pre", "flowfield save NAME FILE"),
+      node(
+        "p",
+        "Saving stores the steps in this project. Your agent still needs permission to run them. Matching runs use the same plan and can have different source files or inputs.",
+      ),
+    );
+  else if (!results.length)
+    note.append(
+      node("p", "Group related attempts by name."),
+      node("pre", "flowfield stream NAME RUN_ID ..."),
+    );
+}
+function locationChanged() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  view = ["recipes", "streams"].includes(params.get("view"))
+    ? params.get("view")
+    : "runs";
+  for (const a of document.querySelectorAll("#views a")) {
+    if (a.dataset.view === view) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  const runs = view === "runs";
+  el("history").hidden = !runs;
+  el("browse").hidden = runs;
+  if (!runs) {
+    for (const id of shelfFilters) el(id).value = params.get(id) || "";
+    el("older").checked = params.has("older");
+    browse();
+  } else {
+    el("entries").replaceChildren();
+    for (const id of filters) el(id).value = params.get(id) || "";
+    limit = 25;
+    render();
+  }
+}
+function filterShelf() {
+  const params = new URLSearchParams({ view });
+  for (const id of shelfFilters) if (el(id).value) params.set(id, el(id).value);
+  if (el("older").checked) params.set("older", "1");
+  browse();
+  try {
+    history.replaceState(null, "", "#" + params);
+  } catch {}
+}
+for (const id of [...shelfFilters, "older"])
+  el(id).addEventListener("input", filterShelf);
+el("clearShelf").onclick = () => {
+  for (const id of shelfFilters) el(id).value = "";
+  el("older").checked = false;
+  filterShelf();
+};
+// Apply view changes before the next keystroke, including on local file URLs.
+document.addEventListener("click", (e) => {
+  const link = e.target.closest('a[href^="#"]');
+  if (
+    !link ||
+    e.button !== 0 ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey
+  )
+    return;
+  try {
+    history.pushState(null, "", link.hash);
+  } catch {
+    return;
+  }
+  e.preventDefault();
+  locationChanged();
+  if (!link.closest("#views")) {
+    el("query").focus();
+    window.scrollTo(0, 0);
+  }
+});
+window.addEventListener("hashchange", locationChanged);
+locationChanged();

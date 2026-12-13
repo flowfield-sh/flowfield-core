@@ -6,6 +6,7 @@ mod engine;
 mod execute;
 mod gateway;
 mod intake;
+mod library;
 mod maintenance;
 mod matrix;
 mod mcp;
@@ -76,6 +77,9 @@ enum Action {
         keep_days: Option<u64>,
         #[arg(long)]
         policy: Option<PathBuf>,
+        /// Require Docker for commands and disallow native workers in this store.
+        #[arg(long)]
+        containers_only: Option<bool>,
     },
     /// List expired working copies, or discard their scratch space.
     Retention {
@@ -186,14 +190,24 @@ enum Action {
         id: String,
         step: String,
         answer: String,
+        /// Hold keeps the question open. Changes requested and decline stop the run.
+        #[arg(long, conflicts_with = "reject", value_enum)]
+        decision: Option<Verdict>,
         #[arg(long)]
         reject: bool,
         #[arg(long)]
         detach: bool,
     },
-    /// Run a versioned recipe.
+    /// Save a reusable recipe without running or registering it.
+    Save(library::Save),
+    /// Find saved recipes, team recipes and registered workflows.
+    Recipes(library::Find),
+    /// Run a file, @name, @name:HASH or @repo/name.
     Apply {
         recipe: PathBuf,
+        /// Abort before starting if the recipe differs from the reviewed version.
+        #[arg(long)]
+        recipe_hash: Option<String>,
         #[arg(long)]
         settings: Option<PathBuf>,
         #[arg(long)]
@@ -204,6 +218,10 @@ enum Action {
     /// Inspect a recipe without running it.
     Plan {
         recipe: PathBuf,
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        #[arg(long, default_value = "HEAD")]
+        at: String,
         #[arg(long)]
         settings: Option<PathBuf>,
     },
@@ -364,6 +382,11 @@ enum Action {
     },
     /// Build an offline dashboard of outcomes, reviews and worker usage.
     Dashboard {
+        #[arg(skip)]
+        scope: Option<String>,
+        /// Also show team recipes committed under .flowfield/recipes at HEAD.
+        #[arg(long)]
+        repo: Option<PathBuf>,
         /// Include named project stores under this home.
         #[arg(long)]
         projects: bool,
@@ -381,6 +404,8 @@ enum Action {
     Usage {
         stream: String,
     },
+    /// Summarize current work, review time and delivery status by workstream.
+    Streams,
     /// Group runs across revisions. Supply no IDs to read a workstream.
     Stream {
         name: String,
@@ -440,7 +465,7 @@ fn summary(home: &Path, r: &Run) -> Value {
         "id":r.id, "actor":r.actor, "title":r.plan.title, "state":r.state,
         "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
         "elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),
-        "source":r.source, "snapshot":r.snapshot, "steps":steps,
+        "source":r.source, "snapshot":r.snapshot,"recipe_hash":r.recipe_hash, "steps":steps,"decisions":r.decisions,
         "event_hash":r.input.as_ref().map(|v|&v.hash),"budget":r.budget,"policy":r.policy,
         "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
     })
@@ -452,6 +477,12 @@ fn shared_status(mut v: Value) -> Value {
         let Value::Object(obj) = v else { return };
         obj.remove("report");
         obj.remove("actor");
+        if let Some(decisions) = obj.get_mut("decisions").and_then(Value::as_array_mut) {
+            for d in decisions.iter_mut().filter_map(Value::as_object_mut) {
+                d.remove("actor");
+                d.remove("reason");
+            }
+        }
         let Some(Value::Array(steps)) = obj.get_mut("steps") else {
             return;
         };
@@ -524,7 +555,8 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             owner,
             keep_days,
             policy,
-        } => project::configure(home, owner, keep_days, policy)?,
+            containers_only,
+        } => project::configure(home, owner, keep_days, policy, containers_only)?,
         Action::Retention { apply } => project::retention(home, apply)?,
         Action::Budget {
             name,
@@ -576,6 +608,8 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             let plan = Plan {
                 version: 1,
                 title: command[0].clone(),
+                description: Default::default(),
+                tags: vec![],
                 parallel: 1,
                 steps: vec![Step {
                     id: "run".into(),
@@ -618,6 +652,8 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             let plan = Plan {
                 version: 1,
                 title: format!("{harness:?} assignment"),
+                description: Default::default(),
+                tags: vec![],
                 parallel: 1,
                 steps: vec![Step {
                     id: "agent".into(),
@@ -653,28 +689,64 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             id,
             step,
             answer,
+            decision,
             reject,
             detach,
         } => {
-            let r = engine::answer(home, &id, &step, &answer, reject)?;
+            let r = engine::answer(
+                home,
+                &id,
+                &step,
+                &answer,
+                if reject {
+                    Some(Verdict::Decline)
+                } else {
+                    decision
+                },
+            )?;
+            if r.state == State::Waiting {
+                return Ok((summary(home, &r), false));
+            }
             return launch(home, r, detach);
         }
-        Action::Plan { recipe, settings } => {
-            let p = recipe::load(&recipe, settings.as_deref())?;
+        Action::Recipes(f) => json!(library::find(home, &f)?),
+        Action::Save(a) => library::preserve(home, a)?,
+        Action::Plan {
+            recipe,
+            settings,
+            repo,
+            at,
+        } => {
+            let (p, _) =
+                library::resolve(home, &recipe, settings.as_deref(), repo.as_deref(), &at)?;
             json!(p)
         }
         Action::Apply {
             recipe,
+            recipe_hash,
             start,
             settings,
             event,
         } => {
+            let (plan, at) = library::resolve(
+                home,
+                &recipe,
+                settings.as_deref(),
+                start.repo.as_deref(),
+                &start.at,
+            )?;
+            if let Some(expected) = recipe_hash {
+                anyhow::ensure!(
+                    library::hash_plan(&plan)? == expected,
+                    "recipe changed since review"
+                );
+            }
             return launch(
                 home,
                 engine::create(
                     home,
-                    recipe::load(&recipe, settings.as_deref())?,
-                    engine::Source::Git(start.repo.as_deref(), &start.at),
+                    plan,
+                    engine::Source::Git(start.repo.as_deref(), &at),
                     start.allow_local,
                     start.agents,
                     intake::read(event.as_deref())?,
@@ -821,11 +893,23 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             hash,
         } => maintenance::export(home, &id, &step, &file, &hash, &destination)?,
         Action::Clean { id } => maintenance::clean(home, &id)?,
-        Action::Dashboard { projects, refresh } => {
-            json!(dashboard::build(home, projects, refresh)?)
+        Action::Dashboard {
+            projects,
+            refresh,
+            repo,
+            scope,
+        } => {
+            json!(dashboard::build(
+                home,
+                projects,
+                refresh,
+                repo.as_deref(),
+                scope.as_deref()
+            )?)
         }
         Action::Board { refresh } => json!(report::board(home, refresh)?),
         Action::Usage { stream } => stream::ledger(home, &stream)?,
+        Action::Streams => stream::summaries(home)?,
         Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
         Action::Report { id } => {
             let r = load(home, &id)?;
@@ -875,7 +959,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     };
     Ok((value, true))
 }
-fn run(cli: Cli) -> Result<ExitCode> {
+fn run(mut cli: Cli) -> Result<ExitCode> {
     if let Action::Update { check } = cli.action {
         update::run(check, cli.json)?;
         return Ok(ExitCode::SUCCESS);
@@ -916,6 +1000,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             project == project.to_ascii_lowercase(),
             "use a lowercase project name"
         );
+        if let Action::Dashboard { scope, .. } = &mut cli.action {
+            *scope = Some(project.clone());
+        }
         home = home.join("projects").join(project);
     }
     if !matches!(cli.action, Action::VerifyStore { .. }) {
@@ -935,16 +1022,52 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         _ => {}
     }
+    let recipes = matches!(cli.action, Action::Recipes(_));
     let (v, ok) = act(&home, cli.action)?;
     if cli.json {
         println!("{v}")
+    } else if recipes {
+        let rows = v.as_array().context("recipe list")?;
+        if rows.is_empty() {
+            println!("No recipes matched. Try flowfield recipes --examples or add --repo PATH.");
+        }
+        for row in rows {
+            let label = row["reference"]
+                .as_str()
+                .unwrap_or_else(|| row["name"].as_str().unwrap_or_default());
+            let reference = if row["current"] == true {
+                label.split(':').next().unwrap_or(label)
+            } else {
+                label
+            };
+            println!(
+                "{}  {}  {}",
+                reference,
+                row["source"].as_str().unwrap_or_default(),
+                row["title"].as_str().unwrap_or_default().escape_debug()
+            );
+            if let Some(text) = row["description"].as_str().filter(|s| !s.is_empty()) {
+                println!("  {}", text.escape_debug());
+            }
+            println!(
+                "  {} steps · {} workers · {}  {}",
+                row["steps"].as_array().map_or(0, Vec::len),
+                row["agents"],
+                if row["host"] == true {
+                    "host commands"
+                } else {
+                    "no host commands"
+                },
+                row["hash"].as_str().unwrap_or_default()
+            );
+        }
     } else if let Some(s) = v.as_str() {
         if s.ends_with('\n') {
             print!("{s}")
         } else {
             println!("{s}")
         }
-    } else if let Some(state) = v.get("state") {
+    } else if let Some(state) = v.get("state").filter(|_| v.get("steps").is_some()) {
         println!(
             "{}   {}   {} ms",
             v["id"].as_str().context("invalid response")?,

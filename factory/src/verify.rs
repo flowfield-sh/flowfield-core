@@ -22,6 +22,29 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
     audit.runs += 1;
     run.plan.check(true)?;
     crate::project::verify_budget(home, &run)?;
+    for d in &run.decisions {
+        ensure!(
+            run.plan
+                .steps
+                .iter()
+                .any(|s| s.id == d.step && s.question.is_some())
+                && !d.reason.trim().is_empty(),
+            "invalid decision"
+        );
+        if d.verdict != crate::model::Verdict::Hold {
+            let outcome = run.results.get(&d.step).context("missing reviewed step")?;
+            let expected = if d.verdict == crate::model::Verdict::Approve {
+                State::Passed
+            } else {
+                State::Declined
+            };
+            let answer = artifact_path(&dir, &run, &d.step, "stdout")?;
+            ensure!(
+                outcome.state == expected && fs::read(answer)? == d.reason.as_bytes(),
+                "decision disagrees with answer"
+            );
+        }
+    }
     if run.state == State::Passed
         && run.plan.steps.iter().any(|step| {
             run.results
@@ -210,6 +233,9 @@ pub fn store(home: &Path, repair: bool) -> Result<(Value, bool)> {
                     .push(format!("delivery {:?}: {e}", path.file_name()));
             }
         }
+    }
+    if let Err(e) = crate::library::check(home) {
+        audit.issues.push(format!("recipes: {e:#}"));
     }
     audit.issues.sort();
     Ok((json!(audit), audit.issues.is_empty()))

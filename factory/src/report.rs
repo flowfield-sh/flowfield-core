@@ -264,6 +264,20 @@ pub fn render(dir: &Path, r: &Run) -> Result<()> {
         )?;
     }
     html.push_str("</div>");
+    if !r.decisions.is_empty() {
+        html.push_str("<h2>Review history</h2>");
+        for d in &r.decisions {
+            write!(
+                html,
+                "<p><b>{}</b> · {} · {} · {}<br>{}</p>",
+                d.verdict.label(),
+                escape(&d.step),
+                escape(&d.actor),
+                date(d.at_ms),
+                escape(&d.reason)
+            )?;
+        }
+    }
     // Surface the actual assertion or blocker above the timeline.
     let key = r
         .plan

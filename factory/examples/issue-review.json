@@ -1,6 +1,8 @@
 {
   "version": 1,
   "title": "Prepare issue review",
+  "description": "Extract an issue summary from a GitHub event for a reviewer.",
+  "tags": ["github", "triage"],
   "steps": [
     {
       "id": "ticket",

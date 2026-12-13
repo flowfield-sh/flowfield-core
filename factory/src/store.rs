@@ -147,7 +147,7 @@ pub fn tree(base: &Path) -> Result<String> {
     })?;
     Ok(h.finalize().to_hex().to_string())
 }
-fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
+pub fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let r = Command::new("git").current_dir(repo).args(args).output()?;
     ensure!(
         r.status.success(),

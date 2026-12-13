@@ -46,6 +46,10 @@ fn concurrency() -> usize {
 pub struct Plan {
     pub version: u32,
     pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(default = "concurrency")]
     pub parallel: usize,
     pub steps: Vec<Step>,
@@ -205,6 +209,13 @@ impl Plan {
             self.version == 1 && !self.title.trim().is_empty(),
             "expected version 1 and title"
         );
+        ensure!(
+            self.description.len() <= 512 && self.tags.len() <= 24,
+            "use a short recipe description and up to 24 tags"
+        );
+        for tag in &self.tags {
+            name(tag)?;
+        }
         ensure!(
             (1..=128).contains(&self.steps.len()) && (1..=16).contains(&self.parallel),
             "expected 1–128 steps and 1–16 parallel slots"
@@ -518,6 +529,8 @@ impl Outcome {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decisions: Vec<Decision>,
     pub id: String,
     pub actor: String,
     pub created_ms: u64,
@@ -526,6 +539,8 @@ pub struct Run {
     pub source: String,
     pub snapshot: String,
     pub plan: Plan,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_hash: Option<String>,
     pub parent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<crate::intake::Input>,
@@ -536,6 +551,32 @@ pub struct Run {
     pub results: BTreeMap<String, Outcome>,
     #[serde(default)]
     pub events: Vec<Event>,
+}
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, clap::ValueEnum, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Approve,
+    ChangesRequested,
+    Hold,
+    Decline,
+}
+impl Verdict {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Approve => "Approved",
+            Self::ChangesRequested => "Changes requested",
+            Self::Hold => "On hold",
+            Self::Decline => "Declined",
+        }
+    }
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Decision {
+    pub step: String,
+    pub verdict: Verdict,
+    pub at_ms: u64,
+    pub reason: String,
+    pub actor: String,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Event {

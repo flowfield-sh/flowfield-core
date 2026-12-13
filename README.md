@@ -29,7 +29,7 @@ The command runs with your host account’s permissions. For a container, use `-
 ## Explore
 
 - [How Flowfield works](docs/concepts.mdx) · [Choose a workflow](docs/introduction.mdx) · [Primitive reference](docs/primitives.mdx)
-- [Configure an agent](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [GitHub and other inputs](docs/integrations.mdx)
+- [Configure an agent](docs/agents/overview.mdx) · [Connect steps](docs/tasks.mdx) · [Save recipes](docs/recipes.mdx) · [GitHub and other inputs](docs/integrations.mdx)
 - [Environments](docs/execution.mdx) · [Trigger a workflow](docs/automation.mdx) · [Check multiple revisions](docs/matrix.mdx) · [Transfer files](docs/transfer.mdx)
 - [Review files](docs/review.mdx) · [Dashboard and usage](docs/metrics.mdx) · [Share a controller](docs/workspaces.mdx)
 - [Guide](docs/) · [CLI](docs/cli.mdx) · [MCP](docs/mcp-integration.mdx) · [Agent skill](factory/skills/flowfield/SKILL.md)

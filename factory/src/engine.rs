@@ -66,6 +66,8 @@ pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
     let plan = Plan {
         version: 1,
         title: format!("Capture {name}"),
+        description: Default::default(),
+        tags: vec![],
         parallel: 1,
         steps: vec![Step {
             id: "capture".into(),
@@ -92,6 +94,8 @@ pub fn import(
     let plan = Plan {
         version: 1,
         title: "Import reviewed files".into(),
+        description: Default::default(),
+        tags: vec![],
         parallel: 1,
         steps: vec![Step {
             id: "import".into(),
@@ -151,12 +155,20 @@ fn stage(
     } else {
         crate::project::fingerprint(home)?
     };
+    crate::project::execution(home, &plan)?;
     plan.check(local)?;
     crate::runner::preflight(&plan)?;
     ensure!(
         plan.steps.iter().filter(|s| s.agent.is_some()).count() <= agents,
         "agent allowance exceeded. Set --agents N for authorized native sessions"
     );
+    let mut recipe_hash = crate::library::hash_plan(&plan)?;
+    if let Some(prev) = parent
+        && recipe_hash == crate::library::hash_plan(&prev.plan)?
+        && let Some(hash) = &prev.recipe_hash
+    {
+        recipe_hash = hash.clone();
+    }
     execute::resolve_images(&mut plan)?;
     let id = id();
     let tmp = tempfile::Builder::new().prefix("stage-").tempdir_in(home)?;
@@ -185,6 +197,7 @@ fn stage(
         agent.verify_context(&tmp.path().join("source"), None)?;
     }
     let mut r = Run {
+        decisions: vec![],
         id,
         actor: std::env::var("USER").unwrap_or_else(|_| "local".into()),
         created_ms: now(),
@@ -192,6 +205,7 @@ fn stage(
         state: State::Queued,
         source,
         snapshot: digest,
+        recipe_hash: Some(recipe_hash),
         plan,
         parent: parent.map(|p| p.id.clone()),
         input,
@@ -301,7 +315,9 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     crate::project::verify_budget(home, &r)?;
     crate::runner::preflight(&r.plan)?;
     verify_checkpoint(&dir, &r)?;
-    if let Err(error) = crate::project::current(home, &r) {
+    if let Err(error) =
+        crate::project::current(home, &r).and_then(|_| crate::project::execution(home, &r.plan))
+    {
         // A rejection must remain possible after policy drift, but must never
         // resume independent work under the stale policy.
         if !r.results.values().any(|o| o.state == State::Declined) {
@@ -495,7 +511,14 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     Ok(r)
 }
 
-pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) -> Result<Run> {
+pub fn answer(
+    home: &Path,
+    key: &str,
+    step: &str,
+    answer: &str,
+    verdict: Option<Verdict>,
+) -> Result<Run> {
+    let reject = matches!(verdict, Some(Verdict::ChangesRequested | Verdict::Decline));
     name(key)?;
     name(step)?;
     ensure!(!answer.trim().is_empty(), "empty response");
@@ -503,13 +526,35 @@ pub fn answer(home: &Path, key: &str, step: &str, answer: &str, reject: bool) ->
     let _guard = lock(&dir.join("owner"))?.context("run still being updated")?;
     let mut r = load(home, key)?;
     ensure!(r.state == State::Waiting, "no pending question");
-    if !reject {
+    if !reject && verdict != Some(Verdict::Hold) {
         crate::project::current(home, &r)?;
+        crate::project::execution(home, &r.plan)?;
     }
     ensure!(!dir.join("stop").exists(), "stop requested");
     verify_checkpoint(&dir, &r)?;
     let o = r.results.get_mut(step).context("unknown question")?;
     ensure!(o.state == State::Waiting, "question already resolved");
+    if let Some(verdict) = verdict {
+        ensure!(answer.len() <= 8192, "keep decision reasons under 8 KiB");
+        let actor = std::env::var("USER").unwrap_or_else(|_| "local".into());
+        if !r.decisions.last().is_some_and(|d| {
+            d.step == step && d.verdict == verdict && d.actor == actor && d.reason == answer
+        }) {
+            r.decisions.push(Decision {
+                step: step.into(),
+                verdict,
+                at_ms: now(),
+                actor,
+                reason: answer.into(),
+            });
+        }
+        if verdict == Verdict::Hold {
+            o.note = "On hold".into();
+            checkpoint(&dir.join("run.json"), &mut r)?;
+            report::render(&dir, &r)?;
+            return Ok(r);
+        }
+    }
     let files = dir.join("steps").join(step).join("files");
     fs::create_dir_all(&files)?;
     atomic(&files.join("stdout"), answer.as_bytes())?;

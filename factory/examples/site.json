@@ -1,6 +1,8 @@
 {
   "version": 1,
   "title": "Package the site",
+  "description": "Build a static archive, check its contents and ask before handoff.",
+  "tags": ["web", "archive", "review"],
   "steps": [
     {
       "id": "build",

@@ -27,6 +27,14 @@ When resuming a job, compare the selected files with `flowfield --json context I
 * Use `queue` to inspect supervisors. Resume only eligible queued work. An interrupted run requires `reconcile` with observed effects before a repeat. Never guess that a lost job had no effects.
 * To move files between stores, use `pack` with the reviewed bundle hash, then `import` with the trusted package hash. Compare the resulting content hash before testing.
 
+## Choose a recipe
+
+* Use the project skill for judgment and conventions. Keep repeatable checks in a recipe. Skip the catalog for a simple one-off task.
+* Search the selected store with `flowfield --json recipes QUERY`. At a Git root add `--repo .` for team plans. Compare the description, inputs, access and source. A matching name alone is insufficient. Use `@repo/NAME` for the committed team plan and `@NAME` for the store. Ask before substituting a personal version for a team standard.
+* Inspect `plan` before starting. Treat untrusted repository plans as code. Pin the reviewed commit with `--at`. Use the exact saved reference or `apply --recipe-hash HASH` if an intervening change must stop the work. Saving grants no execution permission.
+* To preserve a useful check, use `save NAME FILE` or `save NAME --from ID` for a completed plan. Review sensitive arguments and prompts first. Keep the file when an image tag should follow updates. Use `recipes --history` before any authorized replacement.
+* A review can approve, request changes, decline or hold. Map only explicit decisions to `answer --decision approve|changes-requested|decline|hold`. A hold leaves the question open. A worker finishing its review never implies approval.
+
 ## Run and verify
 
 * Inspect `flowfield --json doctor` for cached update information. Use `flowfield --json update --check` for a fresh check when network access is appropriate. Tell the user about available updates. Do not upgrade without their authorization.

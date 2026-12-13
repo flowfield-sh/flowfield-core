@@ -15,6 +15,9 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Run one command | `flowfield run --image IMAGE -- PROGRAM ARG` |
 | Call a native worker | `flowfield agent HARNESS "REQUEST" --repo .` |
 | Inspect worker guidance and references | `flowfield context ID` or `flowfield context ID --repo .` |
+| [Find recipes](./recipes.mdx) | `flowfield recipes QUERY --repo .` or `flowfield recipes --examples` |
+| Save a file or completed plan | `flowfield save NAME FILE` or `flowfield save NAME --from ID` |
+| Apply a saved or team recipe | `flowfield apply @NAME --repo .` or `flowfield apply @repo/NAME --repo .` |
 | Validate or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
 | [Open work history](./metrics.mdx) | `flowfield dashboard` or `flowfield dashboard --projects --refresh` |
 | Find runs | `flowfield list` or `flowfield show ID` |
@@ -29,6 +32,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Reuse files and removals | `flowfield pin ID STEP --as candidate` |
 | Inspect a complete file set | `flowfield bundle ID STEP` |
 | Copy a single reviewed file | `flowfield export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
+| See workstreams and review time | `flowfield streams` |
 | Group runs or export measurements | `flowfield stream NAME ID` or `flowfield usage NAME` |
 | Check a restored store | `flowfield verify-store` |
 | Restore missing receipts from reservations | `flowfield verify-store --repair-receipts` |
@@ -41,6 +45,8 @@ Use `--project NAME` to select a project in the current store. For remote operat
 | Goal | Command |
 | --- | --- |
 | Inspect project settings | `flowfield project` |
+| Limit execution to container commands | `flowfield project --containers-only true` |
+| Browse a controller | `flowfield remote HOST recipes` or `flowfield remote HOST streams` |
 | Check available runners | `flowfield capabilities` or `flowfield remote HOST capabilities` |
 | Use shared settings | `flowfield plan FILE --settings FILE` |
 | Check two commits | `flowfield matrix FILE --repo . --stream NAME --at FIRST --at SECOND` |

@@ -24,6 +24,12 @@ The first command limits history to one project. The second includes the current
 
 The dashboard is a local snapshot. Run the command again to update it. It contains titles, pending questions and worker metadata. Reports can include prompts, logs and files. Use `flowfield board` for a script-free index.
 
+## Browse recipes and workstreams
+
+**Recipes** shows saved versions, built-in examples and registered workflows. Add `--repo .` when building the dashboard to include [team recipes](./recipes.mdx#standardize-a-team-check) committed at HEAD. The dashboard includes titles, descriptions, step names, image names and event schemas. Use `plan` to inspect the full instructions.
+
+**Workstreams** groups related runs by project. Look for decisions still waiting and deliveries still missing confirmation, even if a newer run passed. Review time adds the time spent at each question, including open ones. Parallel runs can overlap. For a passed run with an explicit approval, the summary also shows how long it took from starting that run to the approval. Use `flowfield streams` for a summary in the terminal.
+
 ## Group related work
 
 A workstream is a named list of runs in one store. Start one with the IDs of two attempts. You can add a run again without counting it twice.

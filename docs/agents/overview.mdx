@@ -18,6 +18,8 @@ Ask your coding agent to read `flowfield skill`. For recurring use, save the out
 | Command environment, timeout and files | `image`, `timeout_s`, `inputs`, `outputs` and `diagnostics` on a step |
 | Worker | `harness`, `model`, `effort`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
 
+A project skill can tell the agent when to check a release and what to look for. Keep the repeatable steps in a [saved recipe](../recipes.mdx). Ask the agent to search with `flowfield --json recipes --repo .` before writing a new one.
+
 Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run.
 
 ## Share guidance across workers

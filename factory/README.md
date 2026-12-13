@@ -83,6 +83,10 @@ Each native step must report a completed answer. Captured token usage belongs to
 * `clean ID` removes scratch and working copies after completion. Check for undeclared changes first. Frozen source, retained artifacts, logs and reports remain. There is no automatic expiry or disk quota.
 * `mcp ID` provides a read-only stdio connection for one run. Use it in an existing host when granting the full CLI would be excessive. The only tools are `run_status` and `read_output`. See [controller configuration](docs/controller.md).
 
+## Keep a recipe
+
+Use `flowfield recipes --examples` to browse built-in plans. Save a reviewed file with `flowfield save NAME FILE`. Inspect it with `flowfield plan @NAME`. Another session in the same store can apply it to fresh code. [Share recipes in Git](../docs/recipes.mdx) when a check belongs to a team.
+
 ## Extending the recipe
 
 A command step can run any existing executable in the chosen environment. Keep dependencies in a locally provisioned image. Declare the executable and argv, named input steps, relative output files, resource, timeout and optional expected stdout. The consumer gets a private copy of each verified file. Inputs may contain untrusted text. Never evaluate them as shell commands. The examples use Python and shell programs through the same interface as a compiler or project test suite.

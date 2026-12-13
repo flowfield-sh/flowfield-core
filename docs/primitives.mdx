@@ -57,7 +57,7 @@ The machine that owns the run store and starts work. A laptop or a shared server
 
 ## Decision
 
-A recorded answer to a question. Approval resumes eligible steps. A rejection blocks dependent work.
+A recorded response to a question. Approve, hold, request changes or decline. A hold keeps the question open. [Review decisions](./review.mdx#answer-a-question).
 
 `flowfield answer RUN_ID review "Missing stylesheet" --reject` declines the result.
 
@@ -169,6 +169,10 @@ A versioned JSON plan with a title and one or more steps. Dependencies determine
 
 `{"version":1,"title":"Test","steps":[{"id":"suite","command":["make","test"]}]}` describes a single host check. [Connect several steps](./tasks.mdx).
 
+## Recipe library
+
+A collection of named plans in a store. Teams can also keep recipes with the code in Git. `flowfield recipes --repo .` lists both sources and registered workflows. [Save and share recipes](./recipes.mdx).
+
 ## Reconciliation
 
 A record of what happened before an interrupted run lost its supervisor. A repeat requires this record.
@@ -229,6 +233,10 @@ Shared defaults for named command environments and worker reading lists. Flowfie
 
 `flowfield plan site.json --settings settings.json` shows the [resolved recipe](./execution.mdx#share-settings).
 
+## Skill
+
+Instructions an agent uses to decide when and how to approach a task. A skill can point to a saved recipe by name. `flowfield skill` prints the instructions for using Flowfield.
+
 ## Snapshot
 
 The saved input tree that each executable step starts from. A commit fixes tracked source files. A working snapshot includes tracked local edits.
@@ -275,4 +283,4 @@ A passed run that the controller owner registers for future dispatch. It keeps i
 
 A named group of runs for review and usage reporting. Adding a run twice counts it once.
 
-`flowfield stream site FIRST_ID SECOND_ID` groups two iterations.
+`flowfield stream site FIRST_ID SECOND_ID` groups two iterations. `flowfield streams` summarizes review time, usage and delivery status.
