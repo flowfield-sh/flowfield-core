@@ -35,9 +35,6 @@ pub fn relative(p: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn timeout() -> u64 {
-    300
-}
 fn concurrency() -> usize {
     2
 }
@@ -85,8 +82,8 @@ pub struct Step {
     /// Refuse any overlay which would replace an existing file in this step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protect_snapshot: bool,
-    #[serde(default = "timeout")]
-    pub timeout_s: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_s: Option<u64>,
     #[serde(default)]
     pub resource: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -234,8 +231,8 @@ impl Plan {
                 s.id
             );
             ensure!(
-                (1..=86400).contains(&s.timeout_s),
-                "invalid timeout for {}",
+                s.timeout_s != Some(0),
+                "timeout_s must be a positive number of seconds for {}",
                 s.id
             );
             ensure!(

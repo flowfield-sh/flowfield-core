@@ -73,7 +73,6 @@ pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
             id: "capture".into(),
             capture: true,
             outputs: vec![name.clone().into()],
-            timeout_s: 300,
             ..Step::default()
         }],
     };
@@ -100,7 +99,6 @@ pub fn import(
         steps: vec![Step {
             id: "import".into(),
             capture: true,
-            timeout_s: 300,
             outputs: files.keys().map(PathBuf::from).collect(),
             removals: removals.keys().map(PathBuf::from).collect(),
             ..Step::default()

@@ -523,7 +523,14 @@ function stepPage(plan, run, parent) {
       ["State", o && state(o.state)],
       ["Duration", o && time(o.elapsed_ms)],
       ["Exit code", o?.exit],
-      ["Timeout", s.command.length || s.agent ? s.timeout_s + " s" : null],
+      [
+        "Timeout",
+        s.command.length || s.agent
+          ? s.timeout_s == null
+            ? "None"
+            : s.timeout_s + " s"
+          : null,
+      ],
       ["Resource", s.resource],
     ]),
   ];

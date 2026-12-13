@@ -154,6 +154,32 @@ fn dependency_inputs_failure_and_cycle() {
     ff(d, &["plan", &recipe(d, p)], 2);
 }
 #[test]
+fn execution_deadlines_are_optional_and_survive_saving_and_replay() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let mut plan = json!({"version":1,"title":"Deadlines","steps":[
+        {"id":"unlimited","command":["true"]},
+        {"id":"long","command":["true"],"timeout_s":172800}
+    ]});
+    let p = recipe(d, plan.clone());
+    ff(d, &["save", "work", &p], 0);
+    let saved = ff(d, &["plan", "@work"], 0);
+    assert!(saved["steps"][0].get("timeout_s").is_none());
+    assert_eq!(saved["steps"][1]["timeout_s"], 172800);
+    let run = ff(d, &["apply", "@work", "--allow-local"], 0);
+    let repeat = ff(
+        d,
+        &["repeat", run["id"].as_str().unwrap(), "--allow-local"],
+        0,
+    );
+    for r in [run, repeat] {
+        assert_eq!(r["steps"][0].get("timeout_s"), Some(&Value::Null));
+        assert_eq!(r["steps"][1]["timeout_s"], 172800);
+    }
+    plan["steps"][0]["timeout_s"] = json!(0);
+    ff(d, &["plan", &recipe(d, plan)], 2);
+}
+#[test]
 fn timeout_and_stop() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
@@ -163,6 +189,7 @@ fn timeout_and_stop() {
         1,
     );
     assert_eq!(r["steps"][0]["note"], "timeout");
+    assert_eq!(r["steps"][0]["timeout_s"], 1);
     let r = ff(
         d,
         &["run", "--allow-local", "--detach", "--", "sleep", "10"],

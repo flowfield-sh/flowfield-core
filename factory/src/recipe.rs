@@ -40,7 +40,10 @@ pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
             "invalid image in environment {key}"
         );
         if let Some(t) = env.timeout_s {
-            ensure!((1..=86400).contains(&t), "invalid environment timeout");
+            ensure!(
+                t > 0,
+                "environment timeout_s must be a positive number of seconds"
+            );
         }
         if let Some(r) = &env.resource {
             name(r)?

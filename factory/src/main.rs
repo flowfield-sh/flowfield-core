@@ -152,8 +152,9 @@ enum Action {
         /// Expected command status. A nonzero status requires exact stdout via --expect.
         #[arg(long)]
         expect_exit: Option<u8>,
-        #[arg(long, default_value_t = 300)]
-        timeout: u64,
+        /// Stop this step after SECONDS of execution. No time limit by default.
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
+        timeout: Option<u64>,
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
@@ -178,8 +179,9 @@ enum Action {
         references: Vec<PathBuf>,
         #[arg(long = "output")]
         outputs: Vec<PathBuf>,
-        #[arg(long, default_value_t = 300)]
-        timeout: u64,
+        /// Stop this step after SECONDS of execution. No time limit by default.
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
+        timeout: Option<u64>,
     },
     /// List selected worker files and optionally compare with a current directory.
     Context {
@@ -455,6 +457,9 @@ fn summary(home: &Path, r: &Run) -> Value {
         if let (Some(a),Some(o))=(&s.agent,r.results.get(&s.id)){
             status["session"]=session::fields(a,o);
             status["usage"]=json!(o.usage);
+        }
+        if !s.command.is_empty() || s.agent.is_some() {
+            status["timeout_s"] = json!(s.timeout_s);
         }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);

@@ -36,7 +36,7 @@ Save reusable choices in a JSON file your team reviews. This `settings.json` giv
 }
 ```
 
-In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource` and `requires`. A step can override its timeout.
+In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource` and `requires`. Steps run without a time limit by default. Here, the environment sets a 60-second limit. Set `timeout_s` on a step to override it, or use `"timeout_s":null` to remove it.
 
 ```sh
 flowfield plan check.json --settings settings.json

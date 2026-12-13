@@ -72,7 +72,11 @@ Use `--project NAME` to select a project in the current store. For remote operat
 
 ## Limits and exits
 
-A step defaults to 300 seconds of execution. Set `resource_timeout_s` to 1–86400 seconds for a separate wait limit on a named resource. Set `--timeout` for one command or `timeout_s` in a recipe. Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
+Steps have no time limit by default. To stop a command or agent after a given number of seconds, use `--timeout SECONDS` with `run` or `agent`. In a recipe, set `timeout_s` on the step or its environment. Use a positive whole number of seconds.
+
+Use `resource_timeout_s` (1–86400 seconds) to limit how long a step waits for a resource. The execution timer starts when the program launches. The `wait` command only limits how long the caller waits.
+
+Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
 
 A command normally needs exit 0. For a specific expected failure, set `--expect-exit` to a code from 1 to 124 and give `--expect` the exact message. In a recipe use `"expect_exit": 1, "expect": "missing required field"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
 

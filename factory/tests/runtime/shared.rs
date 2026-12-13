@@ -260,7 +260,9 @@ fn settings_and_capability_mismatches_fail_before_work() {
         d,
         json!({"version":1,"title":"Shared","steps":[
  {"id":"verify","command":["true"],"environment":"linux"},
- {"id":"review","agent":{"harness":"pi","prompt":"review","guidance":["local.md"]}}]}),
+ {"id":"review","agent":{"harness":"pi","prompt":"review","guidance":["local.md"]}},
+ {"id":"long","command":["true"],"environment":"linux","timeout_s":172800},
+ {"id":"unlimited","command":["true"],"environment":"linux","timeout_s":null}]}),
     );
     let settings = file(
         d,
@@ -270,6 +272,9 @@ fn settings_and_capability_mismatches_fail_before_work() {
     ff(d, &["plan", &p], 2);
     let plan = ff(d, &["plan", &p, "--settings", &settings], 0);
     assert_eq!(plan["steps"][0]["timeout_s"], 80);
+    assert!(plan["steps"][1].get("timeout_s").is_none());
+    assert_eq!(plan["steps"][2]["timeout_s"], 172800);
+    assert!(plan["steps"][3].get("timeout_s").is_none());
     assert_eq!(
         plan["steps"][1]["agent"]["guidance"],
         json!(["skills/check/SKILL.md", "local.md"])

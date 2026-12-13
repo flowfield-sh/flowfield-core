@@ -63,6 +63,7 @@ async function exercise(browser) {
   await first.getByRole("columnheader", { name: "Environment" }).waitFor();
   await first.getByRole("link", { name: "prepare", exact: true }).click();
   await first.getByRole("heading", { name: "Command" }).waitFor();
+  await first.getByText("None", { exact: true }).first().waitFor();
   await first.locator("summary").filter({ hasText: "notes.txt" }).click();
   const [download] = await Promise.all([
     first.waitForEvent("download"),

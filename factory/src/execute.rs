@@ -362,7 +362,10 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         }
         let reason = if stopping() {
             Some("stopped by request")
-        } else if start.elapsed() >= Duration::from_secs(s.timeout_s) {
+        } else if s
+            .timeout_s
+            .is_some_and(|limit| start.elapsed() >= Duration::from_secs(limit))
+        {
             Some("timeout")
         } else if stdout.metadata()?.len() + stderr.metadata()?.len() > 32 * 1024 * 1024 {
             Some("output limit exceeded")
