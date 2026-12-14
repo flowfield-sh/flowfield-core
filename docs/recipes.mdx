@@ -24,7 +24,7 @@ These commands inspect and save the [site recipe](./tasks.mdx). They start no wo
 flowfield recipes --examples
 flowfield plan @example/site
 flowfield save handoff @example/site
-flowfield recipes archive
+flowfield recipes handoff
 flowfield plan @handoff
 ```
 
@@ -34,16 +34,23 @@ In a Git project with the three [site files](./tasks.mdx#prepare-the-run) and th
 flowfield apply @handoff --repo .
 ```
 
-Any agent with access to this store can use the same name. By default, Flowfield saves recipes under `~/.flowfield/recipes/`. Use `--project NAME` to keep a separate library for one project. Use the same project when you save, inspect and run a recipe.
+Flowfield saves the recipe and its revisions in the project’s SQLite library. Any agent using the same home and project can find it. Use `--project NAME` consistently when saving, inspecting and running a recipe.
+
+| Reference | What the agent gets |
+| --- | --- |
+| `@handoff` | The latest version in this project’s library |
+| `@handoff:HASH` | A specific saved version |
+| `@repo/handoff` | The recipe committed alongside the source in Git |
+| `@example/site` | An example included with the executable |
 
 Saving gives a recipe a name. Starting it still requires the usual [execution permissions](./execution.mdx). Review the commands and worker instructions first. A recipe may contain sensitive arguments or prompts.
 
 ## Find a recipe
 
-Ask your agent to find the team's archive check, show the steps and tell you what it would run locally. Agents can search by name, title, description, tag or step.
+Ask your agent to find the team's handoff recipe, show the steps and tell you what it would run locally. Agents can search by name, title, description, tag or step.
 
 ```sh
-flowfield --json recipes archive --repo .
+flowfield --json recipes handoff --repo .
 flowfield dashboard
 ```
 

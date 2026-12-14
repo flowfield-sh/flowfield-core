@@ -5,7 +5,7 @@ description: "Follow runs across projects, answer questions and inspect the step
 
 ## Open the dashboard
 
-Run `flowfield` and open the URL on the same machine. It starts the local service if needed. You can bookmark the dashboard or a specific run. Anyone who can reach this local port can read the projects and make review decisions.
+Run `flowfield` and open the URL on the same machine. It starts the local service if needed. Use `flowfield --project NAME dashboard --run RUN_ID` to get a direct link. The address is local to the controller. For review on another device, ask your agent to share selected evidence in your usual chat. Anyone who can reach this local port can read the projects and make review decisions.
 
 ```sh
 flowfield dashboard --run RUN_ID

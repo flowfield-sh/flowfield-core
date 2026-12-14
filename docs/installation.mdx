@@ -45,7 +45,7 @@ Flowfield 0.14.0 stores runs under `~/.flowfield`. If that directory contains a 
 
 Stop a running service with `flowfield service stop` before replacing the executable.
 
-If you have an earlier 0.14.0 build that saved `run.json` files, [back up the controller](./workspaces.mdx#back-up-a-controller) first. Run `flowfield list` with the new build to import all projects into SQLite in one transaction. The old files stay unchanged. Use the new build for every client and supervisor that accesses the store. To roll back, restore the complete backup before running the old build.
+If your current build stores run records in individual files, stop all writers before upgrading. To preserve a rollback option, [back up the controller](./workspaces.mdx#back-up-a-controller). The new build imports all projects into SQLite on first use. Use the same build for every client and supervisor that accesses the store.
 
 ```sh
 flowfield update --check

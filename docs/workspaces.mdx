@@ -5,7 +5,7 @@ description: "Let a trusted team use the same recipes, run history and files ove
 
 ## Start with a project
 
-On a laptop the default store is `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` to move it. Use `--project NAME` to select a project. Its records share the controller database and its files live under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
+On a laptop the default store is `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` to select a different store. Use `--project NAME` to select a project. Its records share the controller database and its files live under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
 
 ```sh
 flowfield --project web project --owner web-team --keep-days 30
@@ -44,11 +44,11 @@ If you lose a reply, retry the same key. A request for a registered recipe belon
 
 ## Share capacity
 
-Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time.
+Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time. Resource locks apply within a project. Run all jobs that compete for a physical device in the same project on that controller.
 
 ```sh
 flowfield --project web project --parallel 4
-flowfield --project web run --resource simulator --resource-timeout 90 --allow-local -- make check
+flowfield --project web run --repo . --resource simulator --resource-timeout 90 --allow-local -- make check
 ```
 
 A recipe’s `parallel` setting limits one run. A step waiting for a resource or an answer leaves the project slot free. The project limit applies to new supervisors. Use `project --parallel 0` to remove it.
@@ -80,7 +80,7 @@ flowfield --project web retention
 flowfield --project web retention --apply
 ```
 
-The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. Use a separate backup and retention plan for long-lived evidence.
+The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. For long-lived evidence, [back up the controller](#back-up-a-controller).
 
 ## Back up a controller
 

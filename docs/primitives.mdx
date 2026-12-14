@@ -108,7 +108,7 @@ A retained stream of output from one step. `flowfield logs RUN_ID build stderr -
 
 ### Question
 
-A step that pauses a run until a person or agent answers.
+A step that waits for a decision. For human review, have the agent relay the question and record your answer.
 
 `{"id":"review","needs":["verify"],"question":"Keep the archive?"}` waits after verification.
 
@@ -178,7 +178,7 @@ The tools and isolation available to a command. Choose a local image or explicit
 
 ### Resource
 
-A name shared by steps that must take turns within a single store.
+A name shared by steps that must take turns in one project. Steps in separate projects can use the same name at the same time.
 
 `"resource":"simulator","resource_timeout":60` waits up to a minute for the simulator.
 
@@ -200,7 +200,7 @@ An interval and a maximum number of dispatches for a registered recipe. An exter
 
 ### Budget
 
-A named cap on run starts and external attempts in one store. One run can contain several workers.
+A named cap on run starts and external attempts in one project. One run can contain several workers.
 
 `flowfield budget fix-42 --limit 3` creates a pool of three attempts. [Share attempts with CI](./automation.mdx#attempt-budgets).
 
@@ -258,13 +258,13 @@ After a connection drops, retry the original [delivery key](./automation.mdx#wri
 
 ### Project
 
-A named store under the current home directory. It separates run history, registered recipes and budgets.
+A group of runs, recipes, settings and budgets in one controller database. A project can contain runs from several repositories. Select the source separately with `--repo`.
 
 `flowfield --project web list` shows runs in the web project.
 
 ### Store
 
-The local directory that holds run records, snapshots, outputs and controller state.
+The controller’s local directory. Its SQLite database holds the history of all projects. Snapshots, logs, artifacts and reports live alongside it.
 
 `flowfield --home ./run-store list` reads a separate store. Keep private stores outside the project checkout.
 
@@ -298,7 +298,7 @@ A view of active runs and the supervisors or worker groups that still own them.
 
 ### Lease
 
-A record of who is using a resource or supervising work. Check ownership before recovering an interrupted job.
+An exclusive claim on a resource. A live process holds a lock. An interrupted step can leave a reservation behind until you [check for surviving workers](./troubleshooting.mdx#the-supervisor-disappeared).
 
 `flowfield queue` shows supervisor status and live worker groups.
 
@@ -310,6 +310,6 @@ A file a project owner chooses to track for changes. A changed digest blocks sta
 
 ### Reconciliation
 
-A record of what happened before an interrupted run lost its supervisor. A repeat requires this record.
+A record of what you found after checking the external effects of an interrupted run. Record those findings before repeating it.
 
 `flowfield reconcile RUN_ID "CI confirmed the job never started"` records a finding after you check CI.

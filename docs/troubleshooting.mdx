@@ -5,7 +5,17 @@ description: "Find the last known state before starting another attempt."
 
 ## I closed the chat
 
-Use `flowfield list`, then `flowfield show RUN_ID` and `flowfield events RUN_ID`. A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
+Give the new session the controller, project and run ID. It can inspect the original run before starting anything else. If you lost the ID, search by title or workstream.
+
+```sh
+flowfield --project web list --query handoff
+flowfield --project web show RUN_ID
+flowfield --project web dashboard --run RUN_ID
+```
+
+Omit `--project web` for the default project. If the list is empty, check the home and project first. Changing your Git directory does not select a project.
+
+A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
 
 ## It passes in my checkout but fails in Flowfield
 
@@ -17,13 +27,15 @@ Read `flowfield logs RUN_ID STEP stderr` and inspect the report. A missing outpu
 
 ## A step is queued
 
-Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within one store. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within the project. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+
+If a resource in the default project stays busy without a run ID, check its name. The local controller uses `service` and `start` for its own locks. Choose a device-specific name such as `ios-simulator` for your step.
 
 After a controller interruption, a stale reservation needs [supervisor recovery](#the-supervisor-disappeared). Retrying a recorded dispatch key returns the original run, even if that run never started.
 
 ## A backup was only partly restored
 
-Keep dispatchers and timers stopped. If `history.sqlite3` is missing or damaged, restore the [whole controller](./workspaces.mdx#back-up-a-controller) from a consistent backup. Older `run.json` files cannot recover later decisions or dispatches.
+Keep dispatchers and timers stopped. If `history.sqlite3` is missing or damaged, restore the [whole controller](./workspaces.mdx#back-up-a-controller) from a consistent backup. The database holds decisions and dispatch receipts that cannot be reconstructed from artifacts.
 
 Save a copy before repairs. Check database integrity, snapshots, references and artifact hashes for the selected project.
 
@@ -57,7 +69,7 @@ Run `flowfield queue` on the controller. The store distinguishes three situation
 | `resume` | Work was queued but its supervisor is gone. Inspect the plan and use `flowfield resume-queued RUN_ID` to take the exclusive lock and continue. |
 | `reconcile` | The controller lost contact during execution. Check the worker groups listed under `live_workers` and investigate effects before recovery. |
 
-A running record alone doesn’t prove the process is alive. Inspect the host processes, worker logs and containers named `ff-RUN_ID-STEP`. If ownership is uncertain, leave the record alone.
+The operating system releases the supervisor’s lock when its last handle closes. A worker may still be running. A leftover lock file alone says nothing about ownership. Use `queue` and leave the lock files in place. Inspect the host processes, worker logs and containers named `ff-RUN_ID-STEP`. If ownership is uncertain, leave the record alone.
 
 Only after confirming that the workers are gone and accounting for external effects, use `flowfield recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Record what happened with `flowfield reconcile RUN_ID "Verified no upload occurred"`, replacing the example with your own findings. Only repeat if those findings establish that replay is safe. Reconciliation records your evidence. It cannot undo an external change.
 

@@ -22,6 +22,14 @@ A project skill can tell the agent when to check a release and what to look for.
 
 Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run or use selected project tools to start work.
 
+## Give the next session a starting point
+
+Keep the project name, recipe selection rules and review criteria in the project’s existing instructions. For example, a documentation team could add this to its publishing skill.
+
+> Use the `web` project. For a release handoff, look up `@repo/handoff` at the requested commit. Inspect the plan and check for an existing run first. Return the run ID, source revision, archive and any open question. Wait for the reviewer’s decision.
+
+The calling agent can run the whole recipe without starting another model session. Add a worker only when a step needs independent judgment.
+
 ## Share guidance across workers
 
 Use a reviewed [settings file](../execution.mdx#share-settings) to attach the same ordered guidance and references to each native session in a recipe. Put instructions that apply to only one worker on its own step. Use `flowfield plan FILE --settings settings.json` to inspect the result.

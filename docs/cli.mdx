@@ -3,7 +3,7 @@ title: "Command reference"
 description: "Use flowfield --help to see all commands. Add --help after a command for its options."
 ---
 
-Add `--json` for machine-readable output. Replace uppercase placeholders with your values. Commands operate on the current store unless given `--home DIR`.
+Add `--json` for machine-readable output. Replace uppercase placeholders with your values. Use `--home DIR` to choose the store, `--project NAME` to choose a history within it and `--repo PATH` to supply Git source. Keep the same home and project for every command that refers to a run.
 
 | Goal | Command |
 | --- | --- |
@@ -29,7 +29,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Find runs | `flowfield list` (50 per page), `flowfield list --page 2` or `flowfield show ID` |
 | Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
-| Respond to a question | `flowfield answer ID STEP "TEXT"` |
+| [Record a decision](./review.mdx#answer-a-question) | `flowfield answer ID STEP "REASON" --decision hold` keeps the question open. Use `approve`, `changes-requested` or `decline` for a final decision. |
 | Rebuild local HTML | `flowfield report ID` or `flowfield dashboard --export --refresh` |
 | Compare stdout | `flowfield compare FIRST SECOND --step STEP` |
 | Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield repeat ID --reuse-agents --dry-run` |

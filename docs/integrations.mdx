@@ -16,7 +16,7 @@ flowfield plan triage.json
 
 The script saves the issue and writes a recipe to `triage.json`. The plan includes a saved input and a read-oriented worker that proposes a regression test. It starts no worker until you apply it. Choose `codex`, `claude` or `pi`. The saved input includes the issue URL, number, title, body, labels, state and update time. It rejects pull request URLs. Add `--require-label investigate` to require an open issue with that label.
 
-Review the recipe. To start one native session against a trusted checkout of the affected project, use the same store and run
+Review the recipe. Use the same Flowfield home and project for the captured input and the worker. This command starts one native session against a trusted Git checkout.
 
 ```sh
 flowfield apply triage.json --repo /path/to/project --agents 1

@@ -18,7 +18,7 @@ flowfield logs RUN_ID build stderr
 
 ## Answer a question
 
-Open **Inbox**, choose the run and enter a reason for the decision. If someone else has answered, reload and check their decision first.
+Open **Inbox**, choose the run and enter a reason for the decision. If someone else has answered, check their decision before continuing.
 
 While the run waits, `flowfield bundle RUN_ID build` shows the exact files and review hash. You can copy, pin or transfer them once the run passes.
 
@@ -37,7 +37,9 @@ flowfield answer RUN_ID review "Keep the archive" --decision approve
 
 A plain answer without a decision resumes the run too. Use `--decision hold` if you want to wait. The run report keeps the decision history and reasons. Approval can resume commands or workers already authorized in the recipe.
 
-Flowfield verifies the snapshot and retained files before recording your reply. If they changed, the question stays open. Investigate the discrepancy or stop the run and start a fresh review.
+Flowfield verifies the saved snapshot and retained files before recording your reply. If they changed, the question stays open.
+
+A newer commit in your repository leaves the review on its original revision. Compare the source in `flowfield show RUN_ID` with the commit you intend to approve. For a newer revision, apply the recipe again. A repeat uses the original source.
 
 ## Take a copy
 
@@ -65,7 +67,7 @@ Selective retry requires a failed run with no decision already made. It can stil
 
 ## Test a saved candidate
 
-For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/site.tar`. A pin verifies file hashes and needs the original store. It carries declared files and removal records and excludes logs and diagnostics.
+For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/site.tar`. A pin verifies file hashes and needs the original project and its files. It carries declared files and removal records and excludes logs and diagnostics.
 
 For tools that need files at the project root, set `"workspace_from": "candidate"` on the test. This overlays files onto its snapshot. Add `"protect_snapshot": true` to fail if a candidate file would overwrite an existing file, such as the test script. That protects preparation only. You still need to isolate code when it runs.
 

@@ -3,32 +3,28 @@ title: "Getting started"
 description: "Flowfield is a framework for building software factories with the coding agent you already use."
 ---
 
-A software factory automates the work between a request and a result someone can use. You decide how much of that process to standardize. Your agent can assemble the steps for a single task, reuse a team recipe, or leave work running until someone makes a decision.
+Your agent can turn a request into a set of steps, run them on your machine or a shared controller, and bring back files you can inspect. Flowfield keeps the source, results and decisions together so the work can continue across sessions.
 
-You keep working in your usual chat or editor. Flowfield runs the steps on infrastructure you choose and keeps the files, logs and decisions together. Another session can pick up the work by its run ID.
+Use it when work takes time, needs an isolated environment, involves a handoff or is worth repeating. You choose the agent, model and tools. The agent can use one step or assemble a **recipe**.
 
-## Connect your agent
+## Give your agent access
 
-[Install Flowfield](./installation.mdx) on the machine your agent uses. Run the following command in a terminal there.
+[Install Flowfield](./installation.mdx) where your agent runs commands. In your usual chat, ask the agent to read `flowfield skill` and look for recipes in your project. It can start with an existing Git repository.
 
-```sh
-flowfield
-```
+If you use a named [project](./workspaces.mdx#start-with-a-project), tell the agent which one. The project selects the history and recipe library. The Git repository supplies the code.
 
-Open the local URL it prints. The dashboard connects to a background service that stays up when you close the tab. Your agent can use the same service from the command line.
+## Make a first request
 
-Give the agent access to the `flowfield` command. Ask it to read `flowfield skill` for the operating instructions. [Agent setup](./agents/overview.mdx) covers saved skills, models and project guidance.
+Describe what you want back, where the work may run and where the agent should stop. For a project that already has a packaging command, try this request.
 
-## Start a run
+> Package the latest commit in our build container. Show me what’s in the archive and wait for my review before sharing anything.
 
-Choose a task in your project. Tell the agent what you want back, where it can run the work and where it should pause. For instance, if you’re preparing a release, you might ask it to package the project in Docker and wait for you to review the archive.
+The agent can [inspect the plan](./recipes.mdx), start a **run** and return the run ID. Each run uses a **snapshot** of the source. Files the steps keep, such as the archive, are **artifacts**. For a complete example with commands, follow [Package a site](./tasks.mdx).
 
-Your agent can run one command or connect several **steps** in a **recipe**. Each execution creates a **run**. For a complete walkthrough with a small Git project, see [Package a site](./tasks.mdx).
+## Pick up the result
 
-## Review the result
+Ask the agent for the result and any open questions. To inspect the work yourself, run `flowfield` and open the local URL. Select the run, then a step to see its inputs, command, logs and files. **Inbox** lists questions that need a decision.
 
-In **Runs**, open the run and select a step to see what ran, where it ran and what it produced. **Inbox** collects questions that need an answer. You can respond there or through your agent.
+Keep the project name and run ID. Another session can [continue from the same run](./troubleshooting.mdx#i-closed-the-chat). To repeat the procedure on a different commit, [save the recipe](./recipes.mdx).
 
-If the process is worth repeating, ask your agent to [save the recipe](./recipes.mdx). A teammate can reuse the steps on another revision. The original run keeps the files you reviewed.
-
-[How Flowfield works](./concepts.mdx) · [Dashboard](./metrics.mdx) · [Command reference](./cli.mdx)
+[How Flowfield works](./concepts.mdx) · [Dashboard](./metrics.mdx) · [Configure your agent](./agents/overview.mdx)
