@@ -150,6 +150,12 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
                 wait.elapsed_ms = now().saturating_sub(wait.since_ms);
             }
         } else if o.state.active() {
+            let step_dir = dir.join("steps").join(&step.id);
+            for key in ["stdout", "stderr"] {
+                if step_dir.join(format!("log-{key}.json")).try_exists()? {
+                    crate::logs::collect(&step_dir, key, o)?;
+                }
+            }
             o.state = State::Interrupted;
             o.note =
                 "Supervisor lost. Outcome unknown. Inspect side effects before repeating.".into();
@@ -158,6 +164,10 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     r.state = State::Interrupted;
     r.ended_ms = Some(now());
     checkpoint(&dir.join("run.json"), &mut r)?;
+    for id in r.results.keys() {
+        name(id)?;
+        crate::logs::cleanup(&dir.join("steps").join(id));
+    }
     report::render(&dir, &r)?;
     Ok(r)
 }

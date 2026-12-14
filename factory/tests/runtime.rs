@@ -4,6 +4,8 @@ mod capture;
 mod context;
 #[path = "runtime/continuity.rs"]
 mod continuity;
+#[path = "runtime/execution.rs"]
+mod execution;
 #[path = "runtime/library.rs"]
 mod library;
 #[path = "runtime/recovery.rs"]
@@ -164,8 +166,8 @@ fn execution_deadlines_are_optional_and_survive_saving_and_replay() {
     let p = recipe(d, plan.clone());
     ff(d, &["save", "work", &p], 0);
     let saved = ff(d, &["plan", "@work"], 0);
-    assert!(saved["steps"][0].get("timeout_s").is_none());
-    assert_eq!(saved["steps"][1]["timeout_s"], 172800);
+    assert!(saved["steps"][0].get("timeout").is_none());
+    assert_eq!(saved["steps"][1]["timeout"], 172800);
     let run = ff(d, &["apply", "@work", "--allow-local"], 0);
     let repeat = ff(
         d,
@@ -173,10 +175,10 @@ fn execution_deadlines_are_optional_and_survive_saving_and_replay() {
         0,
     );
     for r in [run, repeat] {
-        assert_eq!(r["steps"][0].get("timeout_s"), Some(&Value::Null));
-        assert_eq!(r["steps"][1]["timeout_s"], 172800);
+        assert_eq!(r["steps"][0].get("timeout"), Some(&Value::Null));
+        assert_eq!(r["steps"][1]["timeout"], 172800);
     }
-    plan["steps"][0]["timeout_s"] = json!(0);
+    plan["steps"][0]["timeout"] = json!(0);
     ff(d, &["plan", &recipe(d, plan)], 2);
 }
 #[test]
@@ -189,7 +191,7 @@ fn timeout_and_stop() {
         1,
     );
     assert_eq!(r["steps"][0]["note"], "timeout");
-    assert_eq!(r["steps"][0]["timeout_s"], 1);
+    assert_eq!(r["steps"][0]["timeout"], 1);
     let r = ff(
         d,
         &["run", "--allow-local", "--detach", "--", "sleep", "10"],
@@ -459,7 +461,7 @@ fn scoped_mcp_and_role_checks() {
     assert!(replies[0]["error"].is_object());
     assert_eq!(replies[1]["result"]["protocolVersion"], "2025-06-18");
     let tools = replies[2]["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 3);
     assert!(
         tools
             .iter()
@@ -710,9 +712,9 @@ fn supervisor_loss_never_restarts_work() {
     let id = loop {
         if let Ok(bytes) = fs::read(&marker) {
             let id: String = serde_json::from_slice(&bytes).unwrap();
-            let log = d.join("runs").join(&id).join("steps/bounded/files/stdout");
-            if fs::read_to_string(log)
-                .unwrap_or_default()
+            if ff(d, &["logs", &id, "bounded"], 0)
+                .as_str()
+                .unwrap()
                 .contains("started")
             {
                 break id;
@@ -737,16 +739,14 @@ fn supervisor_loss_never_restarts_work() {
         assert!(Instant::now() < deadline);
         sleep(Duration::from_millis(20));
     }
-    while !fs::read_to_string(dir.join("steps/bounded/files/stdout"))
-        .unwrap()
-        .contains("done")
-    {
+    while !dir.join("steps/bounded/log-stdout.json").exists() {
         assert!(Instant::now() < deadline);
         sleep(Duration::from_millis(20));
     }
     let r = ff(d, &["recover", &id, "--confirm-clean"], 0);
     assert_eq!(r["state"], "interrupted");
     assert_eq!(r["steps"][1]["state"], "skipped");
+    assert_eq!(ff(d, &["logs", &id, "bounded"], 0), "started\ndone\n");
     assert!(!dir.join("steps/later").exists());
     assert!(!marker.exists());
 }

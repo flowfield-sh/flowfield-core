@@ -54,8 +54,19 @@ echo '{"type":"turn.completed","usage":{"input_tokens":170,"cached_input_tokens"
     assert_eq!(s["api_estimate"]["usd"], 0.0003555);
     assert_eq!(r["usage"]["api_estimate_usd"], s["api_estimate"]["usd"]);
     assert_eq!(r["usage"]["estimated"], 1);
-    assert!(r["steps"][0]["timeout_s"].is_null());
-    let repeated = ff(d, &["recheck", id], 0);
+    assert!(r["steps"][0]["timeout"].is_null());
+    let repeated = ff(d, &["repeat", id, "--reuse-agents"], 0);
+    ff(d, &["list"], 0);
+    let db = rusqlite::Connection::open(d.join("history.sqlite3")).unwrap();
+    let totals: (usize, u64, u64, f64, f64) = db
+        .query_row(
+            "select count(*),sum(tokens),sum(cached),sum(estimated),sum(reported) from attempts",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(totals, (1, 201, 155, 0.0003555, 0.0));
+    drop(db);
     for name in ["alpha", "beta"] {
         ff(
             d,

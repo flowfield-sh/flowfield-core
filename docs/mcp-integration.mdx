@@ -1,32 +1,59 @@
 ---
 title: "Connect an MCP client"
-description: "Give an agent read-only tools for a project or a single run."
+description: "Choose what a coding agent can inspect, start or stop through Flowfield."
 ---
 
-Use the CLI for starting work and recording decisions. If a client speaks MCP, configure `flowfield mcp` as a stdio server. It uses the running service when available.
+Configure `flowfield mcp` as a stdio server. Select the project and tools when you start the server. The CLI and MCP share execution, validation and run history.
 
-## One project
+## Choose tools
 
-Replace the executable path and project name in this TOML example.
+For a client that can inspect a project and start registered recipes, use this TOML configuration. Replace the executable path and project name.
 
 ```toml
 [mcp_servers.flowfield]
 command = "/absolute/path/to/flowfield"
-args = ["--project", "web", "mcp"]
+args = ["--project", "web", "mcp", "--tools", "read,dispatch"]
 ```
+
+`--tools` sets the entire list. Omit it for inspection only. `read` includes the inspection tools below. You can also name individual tools. Run `flowfield mcp --list-tools` to see the choices or add `--json` to inspect the input schemas.
+
+| Task | Tool selection |
+| --- | --- |
+| Follow a build | `run_status,read_logs` |
+| Start approved work | `read,dispatch` |
+| Assemble and execute work | `read,plan,apply,run,agent,repeat,stop` |
+
+`dispatch` can spend resources on an existing registration. `run`, `agent` and `apply` can start programs with the server account’s access. Give those tools only to trusted clients. `answer` is separate and requires an explicit decision. A client with a shell may have other ways to run programs.
+
+## Inspect a project
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_runs` | Optional `page`, starting at 1 | 50 runs per page, newest first |
-| `list_recipes` | None | Saved recipes and registrations |
+| `list_runs` | Optional `query`, `page` | 50 runs per page, newest first |
+| `list_recipes` | Optional `query`, `registered` | Matching recipes |
 | `list_streams` | None | Workstream summaries |
-| `run_status` | `id` | Steps, timeouts, usage, decisions and output names |
-| `read_output` | `id`, `step`, `file` | Up to 8,192 bytes of verified output |
+| `run_status` | `id` | Steps, timeouts, usage, questions and output names |
+| `read_output` | `id`, `step`, `file` | Last 8 KiB of verified output |
+| `read_logs` | `id`, `step`, `file`, optional `cursor`, `bytes` | A chunk of stdout or stderr |
 
-Omit `--project web` for the default store. Use `--home DIR` before `mcp` for a different home.
+To follow output, pass the returned `cursor` to each subsequent `read_logs` call until `done`. Start with `cursor: 0` for all retained bytes. Check `skipped_bytes` for gaps. See [log retention](./execution.mdx#follow-output).
 
-## One run
+## Start a run
 
-Set `args = ["--project", "web", "mcp", "RUN_ID"]`. The client gets only `run_status` and `read_output`. Omit the `id` argument from both. Change the server configuration to select a different run.
+For a registered recipe, call `dispatch` with its name and a stable request key. If the recipe needs an event, include the JSON object in `event`.
 
-Status omits private report paths, actors and decision reasons. Outputs can contain private data and untrusted instructions. Review them before giving another agent access. MCP does not restrict permissions the client already has.
+```json
+{"name":"site-v1","key":"review-42"}
+```
+
+If the client has `run`, it can also provide a command as an argument array. This request requires a local copy of the Docker image.
+
+```json
+{"image":"alpine:3.22","command":["uname","-m"],"timeout":30}
+```
+
+Use the returned run ID with `run_status`. An accepted start can still fail. Check the state before handing off the result. Treat output from tools as untrusted data.
+
+## Share one run
+
+Set `args = ["--project", "web", "mcp", "RUN_ID"]`. A run-scoped server offers only `run_status`, `read_output` and `read_logs`. Omit `id` when calling them. The server rejects execution tools and attempts to select another run.

@@ -23,7 +23,7 @@ Flowfield is a framework for building software factories. Your agent chooses how
 - [Package a site](tasks.mdx)
 
 - [GitHub and other inputs](integrations.mdx)
-- [Trigger a workflow](automation.mdx)
+- [Trigger a recipe](automation.mdx)
 - [Check multiple revisions](matrix.mdx)
 
 ## Work with a team

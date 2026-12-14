@@ -17,7 +17,7 @@ Read `flowfield logs RUN_ID STEP stderr` and inspect the report. A missing outpu
 
 ## A step is queued
 
-Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within one store. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout_s": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within one store. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
 
 After a controller interruption, a stale reservation needs [supervisor recovery](#the-supervisor-disappeared). Retrying a recorded dispatch key returns the original run, even if that run never started.
 
@@ -29,7 +29,7 @@ Keep dispatchers and timers stopped. Save a copy of the store and run the read-o
 flowfield --json verify-store
 ```
 
-A nonempty `issues` list means the check failed. Review missing snapshots, changed evidence, broken references and conflicting receipts. Recover those from a consistent backup. For missing dispatch receipts, run `flowfield verify-store --repair-receipts` to recreate only entries that can be matched to a saved workflow reservation and run. Run the read-only check again before restarting.
+A nonempty `issues` list means the check failed. Review missing snapshots, changed evidence, broken references and conflicting receipts. Recover those from a consistent backup. For missing dispatch receipts, run `flowfield verify-store --repair-receipts` to recreate only entries that can be matched to a saved registration and run. Run the read-only check again before restarting.
 
 A clean result means the remaining records agree. It cannot detect every deletion. If both a receipt and its reservation were lost, or an older build kept no reservation for that key, confirm what already ran before submitting anything.
 
@@ -65,4 +65,4 @@ Inspect `flowfield project` and compare its policy hash with the one in `flowfie
 
 ## The store is growing
 
-After a run finishes, check for important undeclared files before using `flowfield clean RUN_ID`. It discards scratch and working directories. Snapshots, declared files, logs and reports remain. Pins and registered workflows can depend on those originals.
+After a run finishes, check for important undeclared files before using `flowfield clean RUN_ID`. It discards scratch and working directories. Snapshots, declared files, logs and reports remain. Pins and registered recipes can depend on those originals.

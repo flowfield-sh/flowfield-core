@@ -352,6 +352,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     r.state = State::Running;
     checkpoint(&record, &mut r)?;
     let plan = r.plan.clone();
+    let parallel = crate::project::parallel(home)?;
     let mut workers = vec![];
     let mut queue = Queue::default();
     let (tx, rx) = std::sync::mpsc::channel::<(String, Outcome)>();
@@ -376,7 +377,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 .get(&step.id)
                 .and_then(|o| o.resource_wait.as_ref())
                 && let Some(limit) = step.resource_timeout_s
-                && now().saturating_sub(wait.since_ms) >= limit * 1000
+                && now().saturating_sub(wait.since_ms) >= limit.saturating_mul(1000)
             {
                 queue.leave(&step.id);
                 finish_wait(
@@ -440,6 +441,35 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 }
                 return Ok(r);
             }
+            // Project slots apply across processes. Never hold one while waiting
+            // for a named resource or a human decision.
+            let slot = if let Some(n) = parallel {
+                let mut slot = None;
+                for i in 0..n {
+                    if let Some(file) = lock(&home.join("locks").join(format!("parallel.{i}")))? {
+                        slot = Some(file);
+                        break;
+                    }
+                }
+                if slot.is_none() {
+                    queue.leave(&step.id);
+                    let o = r
+                        .results
+                        .entry(step.id.clone())
+                        .or_insert_with(|| Outcome::new(State::Queued));
+                    if o.note != "Waiting for a project slot" {
+                        o.note = "Waiting for a project slot".into();
+                        if let Some(w) = o.resource_wait.as_mut() {
+                            w.position = None;
+                        }
+                        dirty = true;
+                    }
+                    continue;
+                }
+                slot
+            } else {
+                None
+            };
             let lease = if let Some(k) = &step.resource {
                 match queue.claim(home, k, key, &step.id) {
                     Ok(Claim::Granted(l)) => Some(l),
@@ -477,6 +507,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                     std::panic::catch_unwind(|| execute::perform(&dir, &run, &step, &cancel))
                         .unwrap_or_else(|_| Outcome::new(State::Failed));
                 drop(lease);
+                drop(slot);
                 let _ = tx.send((step.id, result));
             }));
         }
@@ -488,8 +519,10 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         }
         if let Ok((k, mut out)) = rx.recv_timeout(Duration::from_millis(75)) {
             out.resource_wait = r.results.remove(&k).and_then(|o| o.resource_wait);
+            let step = dir.join("steps").join(&k);
             r.results.insert(k, out);
             checkpoint(&record, &mut r)?;
+            crate::logs::cleanup(&step);
         }
     }
     for w in workers {

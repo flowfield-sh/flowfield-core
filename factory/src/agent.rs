@@ -2,13 +2,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::{BufRead, BufReader},
-    os::unix::process::CommandExt,
-    path::Path,
-    process::Command,
-};
+use std::{io::BufRead, os::unix::process::CommandExt, path::Path, process::Command};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -162,7 +156,7 @@ fn usage(h: Harness, u: &Value, price: Option<f64>) -> Option<Usage> {
 fn parse(h: Harness, stream: impl BufRead) -> Result<(String, Option<Usage>)> {
     parse_session(h, stream, &mut Default::default())
 }
-fn parse_session(
+pub fn parse_session(
     h: Harness,
     stream: impl BufRead,
     session: &mut crate::session::Session,
@@ -170,8 +164,14 @@ fn parse_session(
     let (mut text, mut done, mut tokens) = (String::new(), false, None);
     let mut pi_parts = vec![];
     let mut pi_seen = std::collections::HashSet::new();
-    for line in stream.lines() {
-        let l = line?;
+    let mut stream = stream;
+    loop {
+        let mut l = String::new();
+        let n = std::io::Read::take(&mut stream, 32 * 1024 * 1024 + 1).read_line(&mut l)?;
+        if n == 0 {
+            break;
+        }
+        ensure!(n <= 32 * 1024 * 1024, "harness event exceeds 32 MiB");
         if l.trim().is_empty() {
             continue;
         }
@@ -211,7 +211,7 @@ fn parse_session(
                         ),
                         "Pi stopped without completing"
                     );
-                    if pi_seen.insert(m.to_string()) {
+                    if pi_seen.insert(blake3::hash(m.to_string().as_bytes())) {
                         pi_parts.push(usage(h, &m["usage"], m["usage"]["cost"]["total"].as_f64()));
                     }
                     text = m["content"]
@@ -259,18 +259,6 @@ fn parse_session(
         "agent returned no completed answer"
     );
     Ok((text, tokens))
-}
-pub fn finish(
-    h: Harness,
-    wire: &Path,
-    stdout: &Path,
-    session: &mut crate::session::Session,
-) -> Result<Option<Usage>> {
-    let result = parse_session(h, BufReader::new(fs::File::open(wire)?), session);
-    fs::remove_file(wire)?;
-    let (text, tokens) = result?;
-    fs::write(stdout, text)?;
-    Ok(tokens)
 }
 /// A bounded status hint. Never expose raw provider diagnostics in summary or MCP responses.
 pub fn retry_notice(log: &str) -> Option<&'static str> {

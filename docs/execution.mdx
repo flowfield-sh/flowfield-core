@@ -29,14 +29,14 @@ Save reusable choices in a JSON file your team reviews. This `settings.json` giv
 ```json
 {
   "environments": {
-    "tests": {"image":"alpine:3.22","timeout_s":60}
+    "tests": {"image":"alpine:3.22","timeout":60}
   },
   "guidance": ["skills/review/SKILL.md"],
   "references": ["docs/release.md"]
 }
 ```
 
-In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource` and `requires`. Steps run without a time limit by default. Here, the environment sets a 60-second limit. Set `timeout_s` on a step to override it, or use `"timeout_s":null` to remove it.
+In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource`, `resource_timeout`, `log_bytes` and `requires`. Steps run without a time limit by default. Here, the environment sets a 60-second limit. Set `timeout` on a step to override it, or use `"timeout":null` to remove it.
 
 ```sh
 flowfield plan check.json --settings settings.json
@@ -63,13 +63,13 @@ flowfield remote team capabilities
 flowfield route build-v1 --host team --host lab --os macos --key build-17
 ```
 
-Use SSH aliases your team has configured. The agent can route a registered check to the first compatible controller that lists it as available. Add `--arch` or `--gpu` when needed. Use the same workflow definition on the candidate machines.
+Use SSH aliases your team has configured. The agent can route a registered check to the first compatible controller that lists it as available. Add `--arch` or `--gpu` when needed. Use the same registered recipe definition on the candidate machines.
 
 A route remembers its chosen host in the caller’s store before dispatch. Retry there with the same key. If the connection drops, Flowfield keeps the original destination. The default response confirms submission. Add `--wait 120` to wait up to two minutes for a passing result.
 
 ## Run one step elsewhere
 
-Suppose an agent checks a website locally and needs a separate Mac to test a browser. It can use a host command step to call a registered workflow on the Mac. This example assumes the Mac already has the revision you need.
+Suppose an agent checks a website locally and needs a separate Mac to test a browser. It can use a host command step to call a registered recipe on the Mac. This example assumes the Mac already has the revision you need.
 
 ```json
 {
@@ -87,3 +87,18 @@ Choose an absolute, persistent path for route receipts and a fresh key for each 
 A step that needs `browser` can proceed only after the remote check passes. The step’s stdout records the host, remote run ID and result. If the local wait ends first, inspect the remote run before trying again. Stopping the local step leaves remote work running.
 
 Each controller uses its own recipe, snapshot and budget. To send fresh data, pass an [event](./automation.mdx). To move reviewed files, [transfer a package](./transfer.mdx).
+
+## Follow output
+
+Open a running step in the dashboard and choose `stdout` or `stderr`. Scroll back to pause the display. Resume to catch up. From a terminal, use either stream.
+
+```sh
+flowfield logs RUN_ID STEP --follow
+flowfield logs RUN_ID STEP stderr --follow
+```
+
+Flowfield keeps the last 4 MiB of each stream by default. Older bytes roll off while the process continues. Use `flowfield project --log-bytes 8388608` for 8 MiB per stream. An environment can override the project setting. A step can override both with `"log_bytes":1048576`. For a single command or worker use `--log-bytes`.
+
+Declare required data as a file in `outputs`. Rotation leaves those files intact. A dependent step receives only complete logs. Selecting a truncated stream in `inputs`, testing its exact value or comparing it as a complete file fails explicitly. For native agents, stderr is live and stdout contains the completed answer. Harness protocol events stay private.
+
+For automation, `flowfield --json logs RUN_ID STEP --follow` emits a JSON object per update. `cursor` is an absolute byte offset. `skipped_bytes` counts the gap since the previous read, including any bytes omitted on the first read. `discarded_bytes` counts bytes lost to rotation. [MCP clients](./mcp-integration.mdx) can resume from a cursor.

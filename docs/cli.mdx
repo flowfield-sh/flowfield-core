@@ -24,14 +24,16 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Inspect the executed step | `flowfield show ID --step STEP` |
 | [Connect an MCP client](./mcp-integration.mdx) | `flowfield mcp` or `flowfield mcp ID` |
 | Export a summary or private history | `flowfield report ID --summary` or `flowfield dashboard --export --projects` |
+| Search titles, IDs and streams | `flowfield list --query TEXT` |
+| Follow live output | `flowfield logs ID STEP --follow` or `flowfield logs ID STEP stderr --follow` |
 | Find runs | `flowfield list` (50 per page), `flowfield list --page 2` or `flowfield show ID` |
 | Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
 | Respond to a question | `flowfield answer ID STEP "TEXT"` |
-| Rebuild local HTML | `flowfield report ID` or `flowfield board --refresh` |
+| Rebuild local HTML | `flowfield report ID` or `flowfield dashboard --export --refresh` |
 | Compare stdout | `flowfield compare FIRST SECOND --step STEP` |
-| Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield recheck ID --dry-run` |
-| Check again | `flowfield repeat ID` or `flowfield recheck ID` |
+| Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield repeat ID --reuse-agents --dry-run` |
+| Repeat all steps or reuse worker results | `flowfield repeat ID` or `flowfield repeat ID --reuse-agents` |
 | Retry failures and skipped steps | `flowfield repeat ID --failed` |
 | Reuse files and removals | `flowfield pin ID STEP --as candidate` |
 | Inspect a complete file set | `flowfield bundle ID STEP` |
@@ -57,7 +59,7 @@ Use `--project NAME` to select a project in the current store. For remote operat
 | Check two commits | `flowfield matrix FILE --repo . --stream NAME --at FIRST --at SECOND` |
 | Send fresh inputs | `flowfield apply FILE --event FILE` |
 | Register a passed run | `flowfield register NAME ID` |
-| List or dispatch workflows | `flowfield catalog` or `flowfield dispatch NAME --key KEY` |
+| List or dispatch registered recipes | `flowfield recipes --registered` or `flowfield dispatch NAME --key KEY` |
 | Select a remote controller | `flowfield route NAME --host HOST --os macos --key KEY --wait 120` |
 | Inspect an attempt limit | `flowfield budget NAME` |
 | Claim due work | `flowfield tick` |
@@ -71,13 +73,29 @@ Use `--project NAME` to select a project in the current store. For remote operat
 | Import a file set | `flowfield import FILE --hash PACKAGE_HASH` |
 | [Reserve a delivery](./automation.mdx#writeback) | `flowfield delivery ID STEP --key KEY --destination NAME --hash HASH --current-event FILE` |
 
+## Options and fields
+
+CLI options use hyphens between words. Recipe fields and MCP arguments use underscores. Repeat a CLI option for each entry in a list.
+
+| CLI | Recipe | Meaning |
+| --- | --- | --- |
+| `--timeout` | `timeout` | Execution time in seconds |
+| `--resource` | `resource` | Name of an exclusive resource |
+| `--resource-timeout` | `resource_timeout` | Seconds to wait for that resource |
+| `--log-bytes` | `log_bytes` | Retained bytes per stream |
+| `--outputs` | `outputs` | Required files |
+| `--guidance` | `agent.guidance` | Trusted instructions in reading order |
+| `--references` | `agent.references` | Background files |
+| `--expect-exit` | `expect_exit` | Expected exit status |
+| `project --parallel` | `parallel` | Limit across a project, or within a recipe when set there |
+
 ## Limits and exits
 
-Steps have no time limit by default. To stop a command or agent after a given number of seconds, use `--timeout SECONDS` with `run` or `agent`. In a recipe, set `timeout_s` on the step or its environment. Use a positive whole number of seconds.
+Steps have no time limit by default. To stop a command or agent after a given number of seconds, use `--timeout SECONDS` with `run` or `agent`. In a recipe, set `timeout` on the step or its environment. Use a positive whole number of seconds.
 
-Use `resource_timeout_s` (1–86400 seconds) to limit how long a step waits for a resource. The execution timer starts when the program launches. The `wait` command only limits how long the caller waits.
+Use `resource_timeout` (positive seconds) to limit how long a step waits for a resource. The execution timer starts when the program launches. The `wait` command only limits how long the caller waits.
 
-Combined stdout and stderr have a 32 MiB limit. Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
+Each stream retains its last 4 MiB by default. [Follow output and set retention](./execution.mdx#follow-output). Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
 
 A command normally needs exit 0. For a specific expected failure, set `--expect-exit` to a code from 1 to 124 and give `--expect` the exact message. In a recipe use `"expect_exit": 1, "expect": "missing required field"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
 

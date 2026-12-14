@@ -9,8 +9,10 @@ mod dashboard;
 mod engine;
 mod execute;
 mod gateway;
+mod history;
 mod intake;
 mod library;
+mod logs;
 mod maintenance;
 mod matrix;
 mod mcp;
@@ -89,6 +91,12 @@ enum Action {
         /// Require Docker for commands and disallow native workers in this store.
         #[arg(long)]
         containers_only: Option<bool>,
+        /// Maximum running steps across this project. Zero clears the limit.
+        #[arg(long)]
+        parallel: Option<u32>,
+        /// Default number of retained bytes per log stream.
+        #[arg(long,value_parser=clap::value_parser!(u64).range(1..))]
+        log_bytes: Option<u64>,
     },
     /// List expired working copies, or discard their scratch space.
     Retention {
@@ -147,16 +155,25 @@ enum Action {
         start: Start,
         #[arg(long)]
         image: Option<String>,
-        #[arg(long = "output")]
+        #[arg(long, alias = "output")]
         outputs: Vec<PathBuf>,
         #[arg(long)]
         expect: Option<String>,
         /// Expected command status. A nonzero status requires exact stdout via --expect.
         #[arg(long)]
         expect_exit: Option<u8>,
+        /// Hold one named resource while this step runs.
+        #[arg(long)]
+        resource: Option<String>,
+        /// Limit only the wait for a named resource, in seconds.
+        #[arg(long,requires="resource",value_parser=clap::value_parser!(u64).range(1..))]
+        resource_timeout: Option<u64>,
         /// Stop this step after SECONDS of execution. No time limit by default.
         #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
         timeout: Option<u64>,
+        /// Retain this many bytes at the end of each log stream.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        log_bytes: Option<u64>,
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
@@ -177,13 +194,22 @@ enum Action {
         #[arg(long)]
         guidance: Vec<PathBuf>,
         /// Background material in the source snapshot, treated as data.
-        #[arg(long = "reference")]
+        #[arg(long, alias = "reference")]
         references: Vec<PathBuf>,
-        #[arg(long = "output")]
+        #[arg(long, alias = "output")]
         outputs: Vec<PathBuf>,
+        /// Hold one named resource while this step runs.
+        #[arg(long)]
+        resource: Option<String>,
+        /// Limit only the wait for a named resource, in seconds.
+        #[arg(long,requires="resource",value_parser=clap::value_parser!(u64).range(1..))]
+        resource_timeout: Option<u64>,
         /// Stop this step after SECONDS of execution. No time limit by default.
         #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
         timeout: Option<u64>,
+        /// Retain this many bytes at the end of each log stream.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        log_bytes: Option<u64>,
     },
     /// List selected worker files and optionally compare with a current directory.
     Context {
@@ -206,7 +232,7 @@ enum Action {
     },
     /// Save a reusable recipe without running or registering it.
     Save(library::Save),
-    /// Find saved recipes, team recipes and registered workflows.
+    /// Find saved recipes, team recipes and registered recipes.
     Recipes(library::Find),
     /// Run a file, @name, @name:HASH or @repo/name.
     Apply {
@@ -232,6 +258,7 @@ enum Action {
         settings: Option<PathBuf>,
     },
     /// Rerun checks on the same snapshot with verified prior outputs for all native agents.
+    #[command(hide = true)]
     Recheck {
         id: String,
         /// List the planned actions and permissions without creating a run.
@@ -248,6 +275,9 @@ enum Action {
         /// Retry failed and skipped steps, verifying prior successes for reuse.
         #[arg(long)]
         failed: bool,
+        /// Run checks using verified worker outputs from the original run.
+        #[arg(long,conflicts_with_all=["failed","agents"])]
+        reuse_agents: bool,
         /// List the planned actions and permissions without creating a run.
         #[arg(long, conflicts_with = "detach")]
         dry_run: bool,
@@ -258,8 +288,15 @@ enum Action {
         #[arg(long)]
         detach: bool,
     },
-    /// Read a project or one run over MCP on stdin/stdout.
-    Mcp { id: Option<String> },
+    /// Serve selected MCP tools on stdin/stdout. One run is always read-only.
+    Mcp {
+        id: Option<String>,
+        /// Comma-separated tool names. Defaults to read. Use --list-tools for choices.
+        #[arg(long, value_delimiter = ',')]
+        tools: Vec<String>,
+        #[arg(long)]
+        list_tools: bool,
+    },
     /// Serve one request on an SSH channel. Configure a forced command per key.
     Gateway {
         #[arg(long, value_enum, default_value = "viewer")]
@@ -277,7 +314,7 @@ enum Action {
     },
     /// Make a successful, frozen run repeatable by the controller.
     Register {
-        workflow: String,
+        name: String,
         id: String,
         #[arg(long)]
         every: Option<u64>,
@@ -285,14 +322,15 @@ enum Action {
         count: Option<u32>,
     },
     /// List registered recipes and schedules.
+    #[command(hide = true)]
     Catalog,
     /// Pause a registration.
-    Pause { workflow: String },
+    Pause { name: String },
     /// Enable a paused registration.
-    Resume { workflow: String },
+    Resume { name: String },
     /// Claim a named job once per request key.
     Dispatch {
-        workflow: String,
+        name: String,
         #[arg(long)]
         event: Option<PathBuf>,
         #[arg(long)]
@@ -311,7 +349,7 @@ enum Action {
     },
     /// Check snapshots, evidence, references and dispatch receipts without running work.
     VerifyStore {
-        /// Restore missing receipts only when a matching workflow reservation remains.
+        /// Restore missing receipts only when a matching registration remains.
         #[arg(long)]
         repair_receipts: bool,
     },
@@ -319,6 +357,9 @@ enum Action {
     List {
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         page: Option<u32>,
+        /// Search titles, IDs, questions, failed steps and streams.
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Durable state changes, oldest first.
     Events { id: String },
@@ -344,6 +385,9 @@ enum Action {
         file: String,
         #[arg(long, default_value_t = 8192)]
         bytes: u64,
+        /// Keep reading the selected stream until the step finishes.
+        #[arg(long, short)]
+        follow: bool,
     },
     /// Compare two runs by file or stdout.
     Compare {
@@ -414,6 +458,7 @@ enum Action {
         refresh: bool,
     },
     /// Build a local HTML index of all runs in this store.
+    #[command(hide = true)]
     Board {
         /// Rebuild inactive reports from verified evidence before indexing them.
         #[arg(long)]
@@ -433,13 +478,19 @@ enum Action {
     },
     #[command(hide = true)]
     Drive { id: String },
+    #[command(hide = true)]
+    Drain {
+        file: String,
+        limit: u64,
+        harness: Option<agent::Harness>,
+    },
 }
 fn summary(home: &Path, r: &Run) -> Value {
     let steps: Vec<_> = r.plan.steps.iter().map(|s| {
         let mut status = if let Some(v) = r.results.get(&s.id) {
             let alert = if v.state == State::Running && s.agent.is_some() {
-                let path = engine::directory(home, r).join("steps").join(&s.id).join("files/stderr");
-                log_text(&path, 4096).ok().and_then(|log| agent::retry_notice(&log))
+                let path = engine::directory(home, r).join("steps").join(&s.id);
+                logs::live(&path,"stderr",None,4096).ok().and_then(|v|agent::retry_notice(v["text"].as_str()?))
             } else { None };
             let elapsed = if matches!(v.state, State::Running | State::Waiting) {
                 now().saturating_sub(v.started_ms)
@@ -447,7 +498,7 @@ fn summary(home: &Path, r: &Run) -> Value {
             json!({
                 "state":v.state, "usage":v.usage, "exit":v.exit, "note":alert.unwrap_or(&v.note),
                 "elapsed_ms":elapsed, "reused":v.reused, "evidence":v.files,
-                "files":v.files.keys().collect::<Vec<_>>(), "question":s.question,
+                "discarded_bytes":v.discarded_bytes, "files":v.files.keys().collect::<Vec<_>>(), "question":s.question,
                 "resource":s.resource, "image":s.image, "harness":s.agent.as_ref().map(|a|a.harness)
             })
         } else { json!({"state":"pending","note":""}) };
@@ -456,7 +507,7 @@ fn summary(home: &Path, r: &Run) -> Value {
             if v.state == State::Queued {
                 detail["elapsed_ms"] = json!(now().saturating_sub(wait.since_ms));
             }
-            detail["timeout_s"] = json!(s.resource_timeout_s);
+            detail["timeout"] = json!(s.resource_timeout_s);
             status["resource_wait"] = detail;
         }
         if let (Some(a),Some(o))=(&s.agent,r.results.get(&s.id)){
@@ -464,7 +515,9 @@ fn summary(home: &Path, r: &Run) -> Value {
             status["usage"]=json!(o.usage);
         }
         if !s.command.is_empty() || s.agent.is_some() {
-            status["timeout_s"] = json!(s.timeout_s);
+            status["timeout"] = json!(s.timeout_s);
+            status["log_bytes"] = json!(s.log_bytes);
+            status["resource_timeout"]=json!(s.resource_timeout_s);
         }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);
@@ -579,7 +632,17 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             keep_days,
             policy,
             containers_only,
-        } => project::configure(home, owner, keep_days, policy, containers_only)?,
+            parallel,
+            log_bytes,
+        } => project::configure(
+            home,
+            owner,
+            keep_days,
+            policy,
+            containers_only,
+            parallel,
+            log_bytes,
+        )?,
         Action::Retention { apply } => project::retention(home, apply)?,
         Action::Budget {
             name,
@@ -626,6 +689,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             expect,
             expect_exit,
             timeout,
+            resource,
+            resource_timeout,
+            log_bytes,
             command,
         } => {
             let plan = Plan {
@@ -639,6 +705,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     command,
                     image,
                     timeout_s: timeout,
+                    resource,
+                    resource_timeout_s: resource_timeout,
+                    log_bytes,
                     outputs,
                     expect,
                     expect_exit,
@@ -671,6 +740,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             effort,
             outputs,
             timeout,
+            resource,
+            resource_timeout,
+            log_bytes,
         } => {
             let plan = Plan {
                 version: 1,
@@ -690,6 +762,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                         write,
                     }),
                     timeout_s: timeout,
+                    resource,
+                    resource_timeout_s: resource_timeout,
+                    log_bytes,
                     outputs,
                     ..Step::default()
                 }],
@@ -761,7 +836,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         } => {
             let (p, _) =
                 library::resolve(home, &recipe, settings.as_deref(), repo.as_deref(), &at)?;
-            json!(p)
+            p.definition()
         }
         Action::Apply {
             recipe,
@@ -819,49 +894,43 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             agents,
             detach,
             failed,
+            reuse_agents,
             dry_run,
         } => {
-            let mode = if failed {
+            let mode = if reuse_agents {
+                replay::Mode::Recheck
+            } else if failed {
                 replay::Mode::Failed
             } else {
                 replay::Mode::All
             };
             return replay_run(home, &id, mode, allow_local, agents, detach, dry_run);
         }
+        Action::Drain { .. } => unreachable!(),
         Action::Drive { id } => {
             let r = engine::drive(home, &id)?;
             summary(home, &r)
         }
         Action::Register {
-            workflow,
+            name,
             id,
             every,
             count,
-        } => catalog::register(home, &workflow, &id, every, count)?,
+        } => catalog::register(home, &name, &id, every, count)?,
         Action::Catalog => catalog::list(home)?,
-        Action::Dispatch {
-            workflow,
-            key,
-            event,
-        } => client::request(
+        Action::Dispatch { name, key, event } => client::request(
             home,
             Op::Dispatch {
-                name: workflow,
+                name,
                 key,
                 event: intake::read(event.as_deref())?,
             },
         )?,
-        Action::Pause { workflow } => client::request(
+        Action::Pause { name } => client::request(home, Op::Pause { name, paused: true })?,
+        Action::Resume { name } => client::request(
             home,
             Op::Pause {
-                name: workflow,
-                paused: true,
-            },
-        )?,
-        Action::Resume { workflow } => client::request(
-            home,
-            Op::Pause {
-                name: workflow,
+                name,
                 paused: false,
             },
         )?,
@@ -889,7 +958,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1,"update":update::cached()})
         }
         Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
-        Action::List { page } => client::request(home, Op::List { page })?,
+        Action::List { page, query } => client::request(home, Op::List { page, query })?,
         Action::Events { id } => json!(load(home, &id)?.events),
         Action::Show { id, step: None } => client::request(home, Op::Show { id })?,
         Action::Show {
@@ -921,16 +990,17 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             step,
             file,
             bytes,
+            ..
         } => {
             let r = load(home, &id)?;
             let d = engine::directory(home, &r);
             name(&step)?;
-            let path = if matches!(file.as_str(), "stdout" | "stderr") && r.state.active() {
-                d.join("steps").join(&step).join("files").join(&file)
+            if matches!(file.as_str(), "stdout" | "stderr") {
+                logs::tail(home, &id, &step, &file, None, bytes)?["text"].take()
             } else {
-                artifact_path(&d, &r, &step, &file)?
-            };
-            Value::String(log_text(&path, bytes.min(1_048_576))?)
+                let path = artifact_path(&d, &r, &step, &file)?;
+                Value::String(log_text(&path, bytes.min(1_048_576))?)
+            }
         }
         Action::Recover { id, confirm_clean } => {
             summary(home, &maintenance::recover(home, &id, confirm_clean)?)
@@ -993,6 +1063,14 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         } => {
             let a = load(home, &left)?;
             let b = load(home, &right)?;
+            for r in [&a, &b] {
+                anyhow::ensure!(
+                    !r.results
+                        .get(&step)
+                        .is_some_and(|o| o.discarded_bytes.contains_key(&file)),
+                    "incomplete log. Compare declared files instead"
+                );
+            }
             let readout = |r: &Run| artifact_path(&engine::directory(home, r), r, &step, &file);
             let (p, q) = (readout(&a)?, readout(&b)?);
             let (x, y) = (hash(&p)?, hash(&q)?);
@@ -1027,6 +1105,15 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     Ok((value, true))
 }
 fn run(mut cli: Cli) -> Result<ExitCode> {
+    if let Action::Drain {
+        file,
+        limit,
+        harness,
+    } = cli.action
+    {
+        logs::drain(&file, limit, harness)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Action::Update { check } = cli.action {
         update::run(check, cli.json)?;
         return Ok(ExitCode::SUCCESS);
@@ -1137,13 +1224,69 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             gateway::serve(&home, *role, actor)?;
             return Ok(ExitCode::SUCCESS);
         }
-        Action::Mcp { id } => {
-            mcp::serve(&home, id.as_deref())?;
+        Action::Logs {
+            id,
+            step,
+            file,
+            bytes,
+            follow,
+        } if matches!(file.as_str(), "stdout" | "stderr") || *follow => {
+            use std::io::Write;
+            let mut cursor = None;
+            loop {
+                let value = client::request(
+                    &home,
+                    control::Action::LogTail {
+                        id: id.clone(),
+                        step: step.clone(),
+                        file: file.clone(),
+                        cursor,
+                        bytes: *bytes,
+                    },
+                )?;
+                let text = value["text"].as_str().context("log response")?;
+                let skipped = value["skipped_bytes"].as_u64().unwrap_or_default();
+                if cli.json && *follow {
+                    if cursor.is_none() || !text.is_empty() || value["done"] == true {
+                        println!("{value}");
+                    }
+                } else if cli.json {
+                    println!(
+                        "{}",
+                        json!(if skipped > 0 {
+                            format!("... tail only ...\n{text}")
+                        } else {
+                            text.to_string()
+                        })
+                    )
+                } else {
+                    if skipped > 0 {
+                        eprintln!("... {skipped} earlier bytes omitted ...");
+                    }
+                    print!("{text}");
+                }
+                std::io::stdout().flush()?;
+                if !*follow || value["done"] == true {
+                    break;
+                }
+                cursor = value["cursor"].as_u64();
+                if text.len() < *bytes as usize {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        Action::Mcp {
+            id,
+            tools,
+            list_tools,
+        } => {
+            mcp::serve(&home, id.as_deref(), tools, *list_tools, cli.json)?;
             return Ok(ExitCode::SUCCESS);
         }
         _ => {}
     }
-    let list = if let Action::List { page } = cli.action {
+    let list = if let Action::List { page, .. } = cli.action {
         Some(page.unwrap_or(1))
     } else {
         None

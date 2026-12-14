@@ -21,6 +21,7 @@ pub enum Action {
     List {
         #[serde(default)]
         page: Option<u32>,
+        query: Option<String>,
     },
     Streams,
     Show {
@@ -34,6 +35,13 @@ pub enum Action {
     },
     Plan {
         reference: String,
+    },
+    LogTail {
+        id: String,
+        step: String,
+        file: String,
+        cursor: Option<u64>,
+        bytes: u64,
     },
     Output {
         id: String,
@@ -102,6 +110,7 @@ impl Action {
                 | Self::Detail { .. }
                 | Self::Plan { .. }
                 | Self::Output { .. }
+                | Self::LogTail { .. }
                 | Self::Download { .. }
                 | Self::Report { .. }
                 | Self::Stop { .. }
@@ -114,33 +123,33 @@ impl Action {
         )
     }
     pub fn execute(self, home: &Path) -> Result<Value> {
+        self.execute_in(home, home, None)
+    }
+    pub fn execute_in(self, home: &Path, root: &Path, project: Option<&str>) -> Result<Value> {
         Ok(match self {
-            Self::Overview => crate::dashboard::data(home, true, false, None, None, None)?,
-            Self::List { page } => {
-                let page = page.unwrap_or(1);
-                ensure!(page > 0, "page must be positive");
-                Value::Array(
-                    runs(home)?
-                        .iter()
-                        .skip(((page - 1) as usize).saturating_mul(50))
-                        .take(50)
-                        .map(|r| summary(home, r))
-                        .collect(),
-                )
-            }
+            Self::Overview => crate::dashboard::data(home, true, false, None, None)?,
+            Self::List { page, query } => crate::history::list(
+                root,
+                home,
+                project.unwrap_or_default(),
+                page.unwrap_or(1),
+                query.as_deref().unwrap_or(""),
+            )?,
             Self::Streams => crate::stream::summaries(home)?,
             Self::Show { id } => summary(home, &load(home, &id)?),
             Self::Detail { id } => {
                 let r = load(home, &id)?;
                 let mut v = summary(home, &r);
                 v["revision"] = json!(revision(&r)?);
-                v["plan"] = json!(r.plan);
+                v["plan"] = r.plan.definition();
                 v["resolvedHash"] = json!(library::hash_plan(&r.plan)?);
                 v
             }
             Self::Plan { reference } => {
                 ensure!(reference.starts_with('@'), "use a saved recipe reference");
-                json!(library::resolve(home, Path::new(&reference), None, None, "HEAD")?.0)
+                library::resolve(home, Path::new(&reference), None, None, "HEAD")?
+                    .0
+                    .definition()
             }
             Self::Recipes { find } => {
                 ensure!(
@@ -149,6 +158,13 @@ impl Action {
                 );
                 json!(library::find(home, &find)?)
             }
+            Self::LogTail {
+                id,
+                step,
+                file,
+                cursor,
+                bytes,
+            } => crate::logs::tail(home, &id, &step, &file, cursor, bytes)?,
             Self::Output { id, step, file } => {
                 json!(log_text(&output(home, &id, &step, &file)?, 8192)?)
             }

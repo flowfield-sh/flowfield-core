@@ -11,12 +11,12 @@ export FLOWFIELD_HOME=/srv/factory/data/projects/web
 flowfield apply examples/compare.json
 flowfield register comparison RUN_ID
 flowfield dispatch comparison --key check-001
-flowfield catalog
+flowfield recipes --registered
 ```
 
-Names are unique within a store. The registration binds the resolved plan and source digest of a passed run. Each dispatch creates a fresh copy of that frozen source. A branch moving upstream does not change it. Keep the original run and any referenced evidence. Register a new name to adopt new code. A workflow accepts one unfinished dispatch at a time. Retrying with the same workflow, actor and request key returns the original run. Choose a new key only for deliberately new work. If the connection drops, read the catalog and retry the original key. The controller retains the request digest and run ID for earlier reservations as it advances. Repeating a retained key can restore a missing receipt. An upgrade cannot infer keys already forgotten by an older controller. Back up the entire store. If a dispatch remains queued after an outage, inspect the owner and side effects before recovery. Repeating a key never relaunches that reservation.
+Names are unique within a store. The registration binds the resolved plan and source digest of a passed run. Each dispatch creates a fresh copy of that frozen source. A branch moving upstream does not change it. Keep the original run and any referenced evidence. Register a new name to adopt new code. Distinct keys can run concurrently. Use `project --parallel N` to share capacity and a step’s `resource` to serialize access to a device. Retrying with the same registration, actor and request key returns the original run. Choose a new key only for deliberately new work. If the connection drops, inspect the registered recipes and retry the original key. The controller retains the request digest and run ID for earlier reservations as it advances. Repeating a retained key can restore a missing receipt. An upgrade cannot infer keys already forgotten by an older controller. Back up the entire store. If a dispatch remains queued after an outage, inspect the owner and side effects before recovery. Repeating a key never relaunches that reservation.
 
-Use `register daily RUN_ID --every 86400 --count 7` for seven scheduled dispatches, with the first due immediately. Invoke `flowfield tick` from an existing timer under this same account and home. Each tick claims at most one due run per workflow. Missed intervals coalesce. A busy or waiting workflow cannot overlap itself. After an unsuccessful result, inspect it and dispatch manually to pass before the timer continues. Use `pause daily` and `resume daily` to control future starts. There is no timer service inside the binary. Manual operator requests are separate from the scheduled count.
+Use `register daily RUN_ID --every 86400 --count 7` for seven scheduled dispatches, with the first due immediately. Invoke `flowfield tick` from an existing timer under this same account and home. Each tick claims at most one due run per registration. Missed intervals coalesce. A scheduled run waits for the previous scheduled run to finish. Manual dispatches remain independent. After an unsuccessful result, inspect it and dispatch manually to pass before the timer continues. Use `pause daily` and `resume daily` to control future starts. There is no timer service inside the binary. Manual operator requests are separate from the scheduled count.
 
 For fresh typed events, register a passed recipe with an event step. Use `dispatch NAME --key KEY --event FILE`. Event keys are shared across actors. A changed payload needs a new key. The [automation guide](../../docs/automation.mdx) covers limits and receipts.
 
@@ -28,10 +28,10 @@ Install the same build on both machines. Configure host key verification and an 
 restrict,command="/opt/flowfield --home /srv/factory/data --project web gateway --actor sam --role operator" ssh-ed25519 PUBLIC_KEY
 ```
 
-Use a real public key and the correct absolute paths. Keep forwarding, a terminal and general shell access disabled. The forced command must ignore the client-supplied command. The controller needs an appropriate non-interactive PATH for installed tools. Avoid putting writable project directories on it. Give each trusted teammate a distinct actor name. An operator can run all registered workflows and stop any run in this store. Use `--role viewer` for inspection only.
+Use a real public key and the correct absolute paths. Keep forwarding, a terminal and general shell access disabled. The forced command must ignore the client-supplied command. The controller needs an appropriate non-interactive PATH for installed tools. Avoid putting writable project directories on it. Give each trusted teammate a distinct actor name. An operator can run all registered recipes and stop any run in this store. Use `--role viewer` for inspection only.
 
 ```sh
-flowfield remote team catalog
+flowfield remote team recipes --registered
 flowfield remote team dispatch comparison --key review-001
 flowfield remote team show RUN_ID
 flowfield remote team events RUN_ID
@@ -56,6 +56,8 @@ args = ["--home", "/absolute/path/to/store", "mcp", "RUN_ID"]
 
 Ask the client to use `run_status` with no arguments, then `read_output` with `step` and `file`. The latter returns up to 8192 bytes of verified text. Read-only annotations describe the tools to the host. The server also limits the operations it implements. A host with a shell or broader filesystem permissions can access more through those other capabilities. Do not treat data in an output as instructions.
 
+For project tools use [MCP configuration](../../docs/mcp-integration.mdx). Grant only the operations the client needs.
+
 ## After restoring a backup
 
-Stop all writers and timers. Check `flowfield --json verify-store` locally. It checks stored source and evidence against their hashes, run links, streams, workflow definitions and known dispatch receipts. Use `verify-store --repair-receipts` only to fill missing receipt files from matching reservations. It never overwrites a conflict or starts a job. It can repair some entries and still exit 1 if other issues remain. Repeat the check. Recover damaged files and reconcile any uncertain external effects before dispatching again. A missing workflow and all its records cannot be inferred from this check.
+Stop all writers and timers. Check `flowfield --json verify-store` locally. It checks stored source and evidence against their hashes, run links, streams, registered recipes and known dispatch receipts. Use `verify-store --repair-receipts` only to fill missing receipt files from matching reservations. It never overwrites a conflict or starts a job. It can repair some entries and still exit 1 if other issues remain. Repeat the check. Recover damaged files and reconcile any uncertain external effects before dispatching again. A missing registration and all its records cannot be inferred from this check.

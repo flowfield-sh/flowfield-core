@@ -17,6 +17,8 @@ struct Project {
     policy: Option<PathBuf>,
     #[serde(default)]
     containers_only: bool,
+    parallel: Option<u32>,
+    log_bytes: Option<u64>,
 }
 
 fn config(home: &Path) -> Result<Project> {
@@ -34,10 +36,24 @@ pub fn configure(
     days: Option<u64>,
     policy: Option<PathBuf>,
     containers_only: Option<bool>,
+    parallel: Option<u32>,
+    log_bytes: Option<u64>,
 ) -> Result<Value> {
     let _guard = lock(&home.join("locks/project.config"))?.context("project busy")?;
     let mut cfg = config(home)?;
-    let update = owner.is_some() || days.is_some() || policy.is_some() || containers_only.is_some();
+    if let Some(n) = parallel {
+        cfg.parallel = (n > 0).then_some(n);
+    }
+    if let Some(n) = log_bytes {
+        ensure!(n > 0, "log_bytes must be positive");
+        cfg.log_bytes = Some(n);
+    }
+    let update = parallel.is_some()
+        || log_bytes.is_some()
+        || owner.is_some()
+        || days.is_some()
+        || policy.is_some()
+        || containers_only.is_some();
     if let Some(flag) = containers_only {
         cfg.containers_only = flag;
     }
@@ -60,10 +76,20 @@ pub fn configure(
         save(&home.join("project.json"), &cfg)?;
     }
     Ok(
-        json!({"owner":cfg.owner,"containers_only":cfg.containers_only,"keep_days":cfg.keep_days,"policy":cfg.policy,"policy_hash":fingerprint(home)?}),
+        json!({"parallel":cfg.parallel,"log_bytes":cfg.log_bytes,"owner":cfg.owner,"containers_only":cfg.containers_only,"keep_days":cfg.keep_days,"policy":cfg.policy,"policy_hash":fingerprint(home)?}),
     )
 }
 
+pub fn log_bytes(home: &Path) -> Result<u64> {
+    let n = config(home)?.log_bytes.unwrap_or(4 * 1024 * 1024);
+    ensure!(n > 0, "log_bytes must be positive");
+    Ok(n)
+}
+pub fn parallel(home: &Path) -> Result<Option<u32>> {
+    let limit = config(home)?.parallel;
+    ensure!(limit != Some(0), "invalid project parallel limit");
+    Ok(limit)
+}
 pub fn execution(home: &Path, plan: &Plan) -> Result<()> {
     if config(home)?.containers_only {
         ensure!(

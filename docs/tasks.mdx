@@ -50,7 +50,7 @@ flowfield apply site.json --repo .
 
 `needs` determines the order. `inputs` selects files from those steps. Here the verifier reads a copy of the archive under `.inputs/build/artifacts/`. Each step also gets its own source copy.
 
-Use `"inputs": {}` for ordering alone. Omit `inputs` to copy all direct predecessor evidence including logs and diagnostics. A missing selected file stops the consumer before launch.
+Use `"inputs": {}` for ordering alone. Omit `inputs` to copy all direct predecessor evidence including complete logs and diagnostics. A missing selected file stops the consumer before launch.
 
 ## Adapt the recipe
 

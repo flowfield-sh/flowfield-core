@@ -20,8 +20,12 @@ struct Settings {
 #[serde(deny_unknown_fields)]
 struct Environment {
     image: String,
-    timeout_s: Option<u64>,
+    #[serde(alias = "timeout_s")]
+    timeout: Option<u64>,
+    log_bytes: Option<u64>,
     resource: Option<String>,
+    #[serde(alias = "resource_timeout_s")]
+    resource_timeout: Option<u64>,
     requires: Option<crate::runner::Requirements>,
 }
 
@@ -39,10 +43,17 @@ pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
                 && !env.image.contains(char::is_whitespace),
             "invalid image in environment {key}"
         );
-        if let Some(t) = env.timeout_s {
+        ensure!(env.log_bytes != Some(0), "log_bytes must be positive");
+        if let Some(t) = env.timeout {
             ensure!(
                 t > 0,
-                "environment timeout_s must be a positive number of seconds"
+                "environment timeout must be a positive number of seconds"
+            );
+        }
+        if let Some(n) = env.resource_timeout {
+            ensure!(
+                env.resource.is_some() && n > 0,
+                "resource_timeout needs a resource and positive seconds"
             );
         }
         if let Some(r) = &env.resource {
@@ -104,8 +115,18 @@ pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
                 );
                 obj.insert("requires".into(), json!(requirements));
             }
-            if let Some(t) = env.timeout_s {
-                obj.entry("timeout_s").or_insert(json!(t));
+            if let Some(t) = env.timeout
+                && !obj.contains_key("timeout_s")
+            {
+                obj.entry("timeout").or_insert(json!(t));
+            }
+            if let Some(n) = env.resource_timeout
+                && !obj.contains_key("resource_timeout_s")
+            {
+                obj.entry("resource_timeout").or_insert(json!(n));
+            }
+            if let Some(n) = env.log_bytes {
+                obj.entry("log_bytes").or_insert(json!(n));
             }
             if let Some(r) = &env.resource {
                 ensure!(

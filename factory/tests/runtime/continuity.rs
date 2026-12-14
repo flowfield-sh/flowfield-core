@@ -271,7 +271,7 @@ fn resource_wait_is_visible_before_launch_and_survives_completion() {
     loop {
         let status = ff(d, &["show", id], 0);
         if status["steps"][0]["state"] == "queued" {
-            assert_eq!(status["steps"][0]["resource_wait"]["timeout_s"], 10);
+            assert_eq!(status["steps"][0]["resource_wait"]["timeout"], 10);
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(5));

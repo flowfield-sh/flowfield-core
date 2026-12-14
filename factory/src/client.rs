@@ -91,7 +91,7 @@ pub fn request(home: &Path, action: Action) -> Result<Value> {
     if let Some(server) = active(root)? {
         server.call(project, action)
     } else {
-        action.execute(home)
+        action.execute_in(home, root, project.as_deref())
     }
 }
 #[derive(clap::Subcommand)]

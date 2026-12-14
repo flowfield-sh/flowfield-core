@@ -154,7 +154,7 @@ pub fn worker_live(dir: &Path, step: &str) -> Result<bool> {
 
 #[derive(clap::Args)]
 pub struct Route {
-    workflow: String,
+    name: String,
     #[arg(long, required = true)]
     host: Vec<String>,
     #[arg(long)]
@@ -177,12 +177,12 @@ pub struct Route {
 pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
     use crate::gateway::{Request, remote};
     use anyhow::Context;
-    name(&a.workflow)?;
+    name(&a.name)?;
     name(&a.key)?;
     let data = crate::intake::read(a.event.as_deref())?;
     let dir = home.join("routes");
     std::fs::create_dir_all(&dir)?;
-    let id = blake3::hash(&serde_json::to_vec(&(&a.workflow, &a.key))?).to_hex();
+    let id = blake3::hash(&serde_json::to_vec(&(&a.name, &a.key))?).to_hex();
     let path = dir.join(format!("{id}.json"));
     let _guard =
         lock(&home.join("locks").join(format!("route.{id}")))?.context("routing in progress")?;
@@ -220,7 +220,7 @@ pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
             if workflows.as_array().is_some_and(|items| {
                 items
                     .iter()
-                    .any(|w| w["name"] == a.workflow && w["paused"] == false)
+                    .any(|w| w["name"] == a.name && w["paused"] == false)
             }) {
                 selected = Some(host.clone());
                 break;
@@ -237,7 +237,7 @@ pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
         &host,
         cfg,
         Request::Dispatch {
-            workflow: a.workflow,
+            workflow: a.name,
             key: a.key,
             event: None,
             payload: data,

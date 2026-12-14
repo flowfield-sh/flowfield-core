@@ -29,7 +29,7 @@ A **workstream** groups runs that belong together, even when the source or recip
 
 ## Where work happens
 
-The **controller** is the machine that holds the store. The local **service** connects the dashboard, CLI and read-only MCP clients. A separate **supervisor** runs each active job. At a question the supervisor saves the run and exits. An answer can start a new supervisor on the same snapshot.
+The **controller** is the machine that holds the store. The local **service** connects the dashboard, CLI and MCP clients. A separate **supervisor** runs each active job. At a question the supervisor saves the run and exits. An answer can start a new supervisor on the same snapshot.
 
 ```text
 Coding agent → CLI ───┐
@@ -39,6 +39,10 @@ Browser → dashboard ──┘          │
 ```
 
 The CLI prepares sources and validates permissions locally. With the service running it hands off new runs and uses the service for status and decisions. Without it, the CLI and MCP can work directly with the same local store. A [shared controller](./workspaces.mdx) can also accept requests over SSH.
+
+## Where results live
+
+The store keeps each run’s recipe, source snapshot, decision history and files together. Flowfield indexes run summaries, workstream membership and worker usage in `history.sqlite3`. The dashboard and run search use that index. Flowfield builds it from existing records on first use and rebuilds it if it is missing. Back up the whole store to preserve the actual work.
 
 ## What to keep
 

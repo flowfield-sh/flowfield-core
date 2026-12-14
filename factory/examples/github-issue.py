@@ -1,4 +1,4 @@
-"""Read a GitHub.com issue for a local recipe or a registered workflow."""
+"""Read a GitHub.com issue for a local recipe or a registered recipe."""
 
 import argparse
 import hashlib
@@ -56,7 +56,7 @@ def main():
     parser.add_argument("--require-label", help="only accept open issues with this label")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dispatch", metavar="WORKFLOW",
-                      help="send the current issue to a registered workflow and group its runs")
+                      help="send the current issue to a registered recipe and group its runs")
     mode.add_argument("--event", action="store_true", help="print a dispatch event and exit")
     mode.add_argument("--triage-with", choices=("codex", "claude", "pi"),
                         help="print a review recipe instead of a saved step")

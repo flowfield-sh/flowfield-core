@@ -6,11 +6,11 @@ Flowfield · A framework for building software factories with coding agents
 
 Start           dashboard   service   skill   doctor   update   mcp
 Plan            recipes   plan   save   context   capabilities
-Run             run   agent   apply   capture   matrix   repeat   recheck
+Run             run   agent   apply   capture   matrix   repeat
 Inspect         list   show   logs   events   wait   stop   answer   compare
 Handoff         report   pin   bundle   export   pack   import   delivery
-History         streams   stream   usage   board
-Automate        register   catalog   dispatch   pause   resume   tick   budget
+History         streams   stream   usage
+Automate        register   dispatch   pause   resume   tick   budget
 Share           project   remote   route   gateway
 Recover         queue   resume-queued   recover   reconcile   verify-store
 Maintain        clean   retention

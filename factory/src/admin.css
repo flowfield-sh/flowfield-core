@@ -692,3 +692,21 @@ dialog::backdrop,
     padding-inline: 9px;
   }
 }
+
+.live-output h2 {
+  margin: 0 auto 0 0;
+}
+.live-output pre {
+  max-height: min(40vh, 28rem);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-anchor: none;
+  font-variant-ligatures: none;
+}
+.evidence-image {
+  max-width: 100%;
+  height: auto;
+  margin: 12px auto;
+  border-radius: 6px;
+}

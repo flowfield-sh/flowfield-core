@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   Table,
   Pager,
@@ -72,10 +72,133 @@ function Steps({ data, route }) {
     </section>
   );
 }
+function LiveOutput({ scope, id, step, worker }) {
+  const [file, select] = useState(worker ? "stderr" : "stdout");
+  const [paused, pause] = useState(false);
+  const [result, set] = useState({ text: "", skipped: 0 });
+  const box = useRef(null);
+  const cursor = useRef(null);
+  useEffect(() => {
+    if (paused) return;
+    let stopped = false,
+      timer;
+    async function read() {
+      try {
+        const v = await api(
+          { scope },
+          {
+            op: "log_tail",
+            id,
+            step,
+            file,
+            cursor: cursor.current,
+            bytes: 32768,
+          },
+        );
+        if (stopped) return;
+        cursor.current = v.cursor;
+        set((prev) => ({
+          text: ((v.skipped_bytes ? "" : prev.text) + v.text).slice(-65536),
+          skipped: prev.skipped + v.skipped_bytes,
+          done: v.done,
+        }));
+        if (v.done) return;
+      } catch (error) {
+        if (stopped) return;
+        set((prev) => ({ ...prev, error: error.message }));
+      }
+      timer = setTimeout(read, 400);
+    }
+    read();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [scope, id, step, file, paused]);
+  useEffect(() => {
+    if (!paused && box.current)
+      box.current.scrollTop = box.current.scrollHeight;
+  }, [result.text, paused]);
+  return (
+    <section className="live-output">
+      <div className="row">
+        <h2>Live output</h2>
+        <select
+          aria-label="Log stream"
+          value={file}
+          onChange={(e) => {
+            cursor.current = null;
+            set({ text: "", skipped: 0 });
+            select(e.target.value);
+            pause(false);
+          }}
+        >
+          {!worker && <option value="stdout">stdout</option>}
+          <option value="stderr">stderr</option>
+        </select>
+        <button onClick={() => pause(!paused)}>
+          {paused ? "Resume" : "Pause"}
+        </button>
+        {result.skipped > 0 && (
+          <small>{fmt(result.skipped)} bytes omitted</small>
+        )}
+      </div>
+      {result.error && <p role="alert">{result.error}</p>}
+      <pre
+        ref={box}
+        tabIndex={0}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.scrollTop + el.clientHeight + 4 < el.scrollHeight) pause(true);
+        }}
+      >
+        {result.text || (result.done ? "Empty stream" : "Waiting for output…")}
+      </pre>
+    </section>
+  );
+}
+
 function Output({ f, route, act }) {
   const [value, setValue] = useState(null);
   const args = { id: route.id, step: f.step, file: f.name };
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState(null);
+  const ext = f.name.split(".").at(-1).toLowerCase();
+  const mime = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+  }[ext];
+  const image = typeof mime === "string" && f.bytes <= 16777216;
+  useEffect(() => {
+    if (!open || !image) return;
+    let stopped = false,
+      objectUrl;
+    api(
+      { scope: route.scope },
+      { op: "download", id: route.id, step: f.step, file: f.name },
+      true,
+    )
+      .then((blob) => {
+        if (stopped) return;
+        objectUrl = URL.createObjectURL(blob.slice(0, blob.size, mime));
+        setUrl(objectUrl);
+      })
+      .catch((e) => {
+        if (!stopped) setValue(e.message);
+      });
+    return () => {
+      stopped = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [open, image, route.scope, route.id, f.step, f.name, mime]);
   async function toggle(e) {
+    if (image) {
+      setUrl(null);
+      setOpen(e.currentTarget.open);
+      return;
+    }
     if (!e.currentTarget.open || value !== null) return;
     try {
       const text = await api(route, { op: "output", ...args });
@@ -108,9 +231,24 @@ function Output({ f, route, act }) {
             Download
           </button>
           <small>{fmt(f.bytes)} bytes</small>
+          {f.discarded > 0 && (
+            <small>{fmt(f.discarded)} earlier bytes discarded</small>
+          )}
           <code>{f.hash}</code>
         </div>
-        <pre>{value ?? "Loading…"}</pre>
+        {url ? (
+          <img
+            className="evidence-image"
+            src={url}
+            alt={f.name}
+            onError={() => {
+              setUrl(null);
+              setValue("Unable to display image");
+            }}
+          />
+        ) : (
+          <pre>{value ?? "Loading…"}</pre>
+        )}
       </section>
     </details>
   );
@@ -165,14 +303,26 @@ function Step({ route, data, act }) {
           [
             "Timeout",
             s.command.length || s.agent
-              ? s.timeout_s == null
+              ? s.timeout == null
                 ? "None"
-                : fmt(s.timeout_s) + " s"
+                : fmt(s.timeout) + " s"
               : null,
           ],
+          ["Log limit", s.log_bytes && fmt(s.log_bytes) + " bytes per stream"],
           ["Resource", s.resource],
         ]}
       />
+      {o &&
+        ["running", "queued"].includes(o.state) &&
+        (s.agent || s.command.length > 0) && (
+          <LiveOutput
+            key={[route.scope, route.id, s.id].join("/")}
+            id={route.id}
+            scope={route.scope}
+            step={s.id}
+            worker={!!s.agent}
+          />
+        )}
       {s.command.length > 0 && (
         <>
           <Text name="Command">
@@ -382,7 +532,7 @@ export function Actions({ route, data, act, confirm, busy, setDraft }) {
       </>
     );
   }
-  if (r.source !== "workflow") return null;
+  if (r.source !== "registered") return null;
   const label = r.paused ? "Resume" : "Pause";
   return (
     <button
@@ -510,6 +660,12 @@ function Recipe({ data, route, act }) {
           ["Recipe", r.name],
           ["Source", src(r)],
           ["Revision", r.revision],
+          [
+            "Schedule",
+            r.every
+              ? "Every " + fmt(r.every) + " s · " + fmt(r.remaining) + " left"
+              : null,
+          ],
           ["Dispatch", r.origin ? (r.paused ? "Paused" : "Enabled") : null],
           ["Execution", access(r)],
         ]}

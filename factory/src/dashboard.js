@@ -431,7 +431,7 @@ const sourceLabel = {
   store: "Saved here",
   example: "Built-in example",
   repository: "Git repository",
-  workflow: "Registered workflow",
+  registered: "Registered recipe",
 };
 const shelfFilters = ["find", "scope", "origin"];
 const inStore = (item) => item.project ?? "~";
@@ -474,7 +474,7 @@ for (const r of rows) {
   }
 }
 function recipeCard(item) {
-  const workflow = item.source === "workflow";
+  const workflow = item.source === "registered";
   const matching = recipeRows.get(identity(item, item.hash)) || [];
   const line = node("summary"),
     body = node("section");
@@ -522,7 +522,7 @@ function recipeCard(item) {
         "Dispatch uses the registered snapshot. " +
           (item.paused
             ? "New dispatches are paused."
-            : item.interval_s
+            : item.every
               ? "Scheduled runs remaining · " + item.remaining
               : "Each dispatch requires a request key."),
       ),

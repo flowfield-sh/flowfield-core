@@ -166,6 +166,24 @@ async function exercise(browser) {
   await runs.getByText("51–53 of 53").waitFor();
   await first.locator("#search").fill("message-1");
   await runs.getByText("1–11 of 11").waitFor();
+  const live = cli([
+    "run",
+    "--allow-local",
+    "--detach",
+    "--",
+    "sh",
+    "-c",
+    "echo build-start; echo linting >&2; sleep 25",
+  ]);
+  await first.goto(url + "#view=runs&project=*&id=" + live.id + "&step=run");
+  const output = first.locator(".live-output");
+  await output.getByText("build-start").waitFor();
+  await output.getByLabel("Log stream").selectOption("stderr");
+  await output.getByText("linting").waitFor();
+  await output.getByRole("button", { name: "Pause" }).click();
+  await output.getByRole("button", { name: "Resume" }).click();
+  cli(["stop", live.id]);
+  await output.waitFor({ state: "hidden" });
   assert(pages > 0);
   assert.deepEqual(errors, []);
   console.log(

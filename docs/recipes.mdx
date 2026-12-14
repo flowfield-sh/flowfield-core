@@ -12,7 +12,7 @@ A recipe defines steps, dependencies and outputs. An agent can assemble one for 
 | When a release needs an archive check and what reviewers should look for | A skill or project instructions |
 | Which files to build, which checks must pass and where to pause | A recipe |
 | The files, logs and decision from last Friday | A run |
-| Permission for a controller to repeat a proven run on its original source | A registered workflow |
+| Permission for a controller to repeat a proven run on its original source | A registered recipe |
 
 A skill can tell an agent which recipe to look up. Keep the commands in one place so a new agent follows the same checks. If a task only needs judgment or a quick one-off command, a skill may be enough.
 
@@ -59,7 +59,7 @@ flowfield save handoff-v2 --from RUN_ID
 
 This keeps the steps from a finished run, including resolved Docker image IDs. It leaves the source, answers, event values and outputs in the original run. To follow an image tag instead, save the original file with `flowfield save NAME FILE`. Add `--settings FILE` to expand shared settings at save time. Referenced guidance files still come from the source you run against.
 
-Recipes with pins or captures depend on retained files. Use [repeat or recheck](./review.mdx#ask-for-another-check) to reuse that work, or replace the fixed data with an [event](./automation.mdx#accept-a-fresh-event) for future calls.
+Recipes with pins or captures depend on retained files. Use [repeat options](./review.mdx#ask-for-another-check) to reuse that work, or replace the fixed data with an [event](./automation.mdx#accept-a-fresh-event) for future calls.
 
 ## Standardize a team check
 

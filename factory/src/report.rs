@@ -57,7 +57,10 @@ pub(crate) fn start(title: &str, badge: &str) -> String {
 }
 fn excerpt(dir: &Path, r: &Run, step: &str, key: &str) -> Result<String> {
     let file = artifact_path(dir, r, step, key)?;
-    let text = log_text(&file, 4000)?;
+    let mut text = log_text(&file, 4000)?;
+    if let Some(n) = r.results[step].discarded_bytes.get(key) {
+        text = format!("... {n} earlier bytes discarded ...\n{text}");
+    }
     if text.contains(['\0', '\u{fffd}']) {
         Ok("Binary output. Use export to retrieve a declared file.".into())
     } else {

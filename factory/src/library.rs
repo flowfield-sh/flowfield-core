@@ -35,6 +35,10 @@ pub struct Find {
     /// Include older versions of stored recipes.
     #[arg(long)]
     pub history: bool,
+    /// Show only registered recipes and their schedules.
+    #[arg(long)]
+    #[serde(default)]
+    pub registered: bool,
     /// Include the example recipes bundled with this installation.
     #[arg(long)]
     pub examples: bool,
@@ -363,19 +367,14 @@ pub fn find(home: &Path, f: &Find) -> Result<Vec<Value>> {
         let mut row = describe(
             &r.plan,
             workflow["name"].as_str().context("workflow name")?,
-            "workflow",
+            "registered",
         )?;
-        for key in [
-            "origin",
-            "paused",
-            "last",
-            "definition",
-            "interval_s",
-            "remaining",
-        ] {
+        for key in ["origin", "paused", "last", "definition", "remaining"] {
             row[key] = workflow[key].clone();
         }
         row["snapshot"] = json!(r.snapshot);
+        row["every"] = workflow["interval_s"].clone();
+        row["next_ms"] = workflow["next_ms"].clone();
         out.push(row);
     }
     if f.examples {
@@ -384,6 +383,9 @@ pub fn find(home: &Path, f: &Find) -> Result<Vec<Value>> {
             row["reference"] = json!(format!("@example/{key}"));
             out.push(row);
         }
+    }
+    if f.registered {
+        out.retain(|v| v["source"] == "registered");
     }
     if let Some(query) = &f.query {
         let words = query.to_lowercase();

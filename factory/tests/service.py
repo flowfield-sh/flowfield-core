@@ -106,7 +106,7 @@ def exercise():
     assert json.loads(replies[3]["content"][0]["text"])[0]["id"] == rid
     assert json.loads(replies[4]["content"][0]["text"])[0]["name"] == "edition"
     assert json.loads(replies[5]["content"][0]["text"]) == cli(*scope, "list", "--page", "2") == []
-    assert json.loads(replies[6]["content"][0]["text"])["steps"][0]["timeout_s"] is None
+    assert json.loads(replies[6]["content"][0]["text"])["steps"][0]["timeout"] is None
     answer = dict(id=rid, step="editor", reason="private editorial note", revision=detail["revision"])
     browser("answer", decision="hold", **answer)
     browser("answer", 409, decision="approve", **answer)
@@ -126,6 +126,34 @@ def exercise():
     port = urlsplit(cli("dashboard")).port
     assert post(req)["runs"][-1]["id"] == rid
     assert cli(*scope, "show", pending["id"])["state"] == "passed"
+    def tool(selection, operation, **arguments):
+        batch = [*messages[:2], {"id": 3, "method": "tools/call",
+                 "params": {"name": operation, "arguments": arguments}}]
+        channel = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in batch)
+        result = subprocess.check_output([*cmd, *scope, "mcp", "--tools", selection],
+                                         input=channel, text=True, timeout=10)
+        reply = json.loads(result.splitlines()[-1])["result"]
+        if reply["isError"]:
+            return {"error": reply["content"][0]["text"]}
+        return json.loads(reply["content"][0]["text"])
+
+    assert "error" in tool("read", "apply", recipe="@edition", allow_local=True)
+    fresh = tool("read,apply", "apply", recipe="@edition", allow_local=True)
+    assert "id" in fresh, fresh
+    review = cli(*scope, "wait", fresh["id"], code=3)
+    assert review["state"] == "waiting"
+    answer = dict(id=fresh["id"], step="editor", answer="checked")
+    assert "error" in tool("apply", "answer", **answer, decision="approve")
+    assert "error" in tool("answer", "answer", **answer)
+    assert "error" not in tool("answer", "answer", **answer, decision="approve")
+    assert cli(*scope, "wait", fresh["id"])["state"] == "passed"
+    cli(*scope, "register", "edition", fresh["id"])
+    a = tool("dispatch", "dispatch", name="edition", key="first")
+    b = tool("dispatch", "dispatch", name="edition", key="first")
+    assert a["id"] == b["id"]
+    assert cli(*scope, "wait", a["id"], code=3)["state"] == "waiting"
+    assert cli("list") == []
+    assert (home / "history.sqlite3").is_file()
     print("Service, project scope, recipes, MCP, review races, exports and restart verified")
 
 

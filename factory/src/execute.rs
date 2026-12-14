@@ -182,6 +182,14 @@ fn stage_inputs(dir: &Path, work: &Path, run: &Run, s: &Step) -> Result<()> {
         // Apply verified removals first so an old spelling cannot alias its replacement.
         keys.sort_by_key(|key| !key.starts_with("removals/"));
         for key in keys {
+            if run.results[dep].discarded_bytes.contains_key(key) {
+                ensure!(
+                    s.inputs.is_none()
+                        && !(key == "stdout" && s.unless.as_ref().is_some_and(|c| c.step == *dep)),
+                    "incomplete log {dep}/{key}. Declare a file output or increase log_bytes"
+                );
+                continue;
+            }
             let src = artifact_path(dir, run, dep, key)?;
             let dest = base.join(key);
             fs::create_dir_all(dest.parent().context("input directory")?)?;
@@ -278,6 +286,9 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             "source step did not pass"
         );
         for (key, expected) in &saved.hashes {
+            if let Some(n) = source.results[&saved.step].discarded_bytes.get(key) {
+                out.discarded_bytes.insert(key.clone(), *n);
+            }
             let src = artifact_path(
                 &crate::engine::directory(home, &source),
                 &source,
@@ -338,14 +349,14 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     }
     let mut cmd = command(s, &work, &container)?;
     let answer = files.join("stdout");
-    let stdout = if s.agent.is_some() {
-        d.join("protocol")
-    } else {
-        answer.clone()
+    let cap = match s.log_bytes {
+        Some(n) => n,
+        None => {
+            crate::project::log_bytes(dir.parent().and_then(Path::parent).context("run store")?)?
+        }
     };
-    let stderr = files.join("stderr");
-    cmd.stdout(File::create(&stdout)?)
-        .stderr(File::create(&stderr)?)
+    cmd.stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .stdin(Stdio::null());
     let stopping = || cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
     if stopping() {
@@ -355,6 +366,16 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     let mut child = ChildGuard(cmd.spawn().with_context(|| format!("launch {}", s.id))?);
     let _lease = crate::runner::WorkerLease::start(&d, child.0.id())?;
     out.worker_started = s.agent.as_ref().map(|_| true);
+    let err = child.0.stderr.take().context("stderr")?;
+    let output = child.0.stdout.take().context("stdout")?;
+    let mut errors = crate::logs::start(&d, "stderr", cap, None, err)?;
+    let mut results = crate::logs::start(
+        &d,
+        "stdout",
+        cap,
+        s.agent.as_ref().map(|a| a.harness),
+        output,
+    )?;
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.0.try_wait()? {
@@ -367,8 +388,6 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
             .is_some_and(|limit| start.elapsed() >= Duration::from_secs(limit))
         {
             Some("timeout")
-        } else if stdout.metadata()?.len() + stderr.metadata()?.len() > 32 * 1024 * 1024 {
-            Some("output limit exceeded")
         } else {
             None
         };
@@ -388,35 +407,19 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
     };
     drop(child);
     out.exit = status.code();
-    out.files.insert("stderr".into(), hash(&stderr)?);
-    if let Some(a) = &s.agent {
-        if stdout.metadata()?.len() > 32 * 1024 * 1024 {
-            fs::remove_file(&stdout)?;
-            anyhow::bail!("output limit exceeded")
-        }
-        let result = crate::agent::finish(
-            a.harness,
-            &stdout,
-            &answer,
-            out.session.as_mut().context("worker session")?,
-        );
-        if status.success() && out.note.is_empty() {
-            out.usage = result?;
-        } else if let Ok(u) = result {
-            out.usage = u;
-        }
-    }
-    if answer.is_file() {
-        out.files.insert("stdout".into(), hash(&answer)?);
-    }
+    let stdout_ok = results.wait()?.success();
+    let stderr_ok = errors.wait()?.success();
+    ensure!(stdout_ok && stderr_ok, "could not retain step logs");
+    crate::logs::collect(&d, "stderr", out)?;
+    crate::logs::collect(&d, "stdout", out)?;
     if out.note == "stopped by request" {
         out.state = State::Stopped;
     } else if out.exit == Some(i32::from(s.expect_exit.unwrap_or(0))) && out.note.is_empty() {
-        ensure!(
-            answer.metadata()?.len() + stderr.metadata()?.len() <= 32 * 1024 * 1024,
-            "output limit exceeded"
-        );
         if let Some(expected) = &s.expect {
+            ensure!(
+                !out.discarded_bytes.contains_key("stdout"),
+                "incomplete stdout. Increase log_bytes to check an exact match"
+            );
             let actual = fs::read_to_string(&answer)?;
             ensure!(
                 actual.trim_end_matches(['\r', '\n']) == expected,

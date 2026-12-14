@@ -23,7 +23,7 @@
       "outputs": [
         "total.py"
       ],
-      "timeout_s": 180,
+      "timeout": 180,
       "unless": {
         "step": "reproduce",
         "stdout": "900"

@@ -1,22 +1,16 @@
 //! Bounded page responses for the live panel. Static exports retain the whole history.
 use crate::{
     control::{self, Action},
-    dashboard,
+    history,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    path::Path,
-    sync::{Arc, Mutex},
-    time::SystemTime,
-};
+use std::{collections::BTreeMap, fs::File, path::Path, sync::Mutex, time::SystemTime};
 
-type Index = Option<(SystemTime, Arc<Value>)>;
+type Index = Option<(SystemTime, rusqlite::Connection, Value)>;
 #[derive(Default)]
-pub struct Cache(Mutex<(Index, dashboard::Summaries)>);
+pub struct Cache(Mutex<Index>);
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
@@ -45,7 +39,7 @@ fn recipe_id(v: &Value) -> String {
         v["hash"].as_str().unwrap_or_default()
     )
 }
-fn brief(v: &Value) -> Value {
+pub fn brief(v: &Value) -> Value {
     json!({"id":v["id"],"title":v["title"],"state":v["state"],"project":v["project"],"steps":v["steps"],"passed":v["passed"],"created":v["created"],"elapsed":v["elapsed"],"questions":v["questions"],"streams":v["streams"]})
 }
 fn page<T>(items: &[T], number: usize, size: usize, render: impl Fn(&T) -> Value) -> Value {
@@ -108,71 +102,69 @@ impl Cache {
             10 | 25 | 50 | 100 => q.size,
             _ => anyhow::bail!("Invalid page size"),
         };
-        let data = {
-            let mut cache = self
-                .0
-                .lock()
-                .map_err(|_| anyhow::anyhow!("History unavailable"))?;
-            let stamp = marker.metadata()?.modified()?;
-            if cache.0.as_ref().is_none_or(|(time, _)| *time != stamp) {
-                cache.0 = Some((
-                    stamp,
-                    Arc::new(dashboard::data(
-                        home,
-                        true,
-                        false,
-                        None,
-                        None,
-                        Some(&mut cache.1),
-                    )?),
-                ));
-            }
-            Arc::clone(&cache.0.as_ref().unwrap().1)
+        let mut cache = self
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("History unavailable"))?;
+        let stamp = marker.metadata()?.modified()?;
+        if cache.is_none() || !home.join("history.sqlite3").exists() {
+            let mut db = history::open(home)?;
+            let data = history::refresh(&mut db, home)?;
+            *cache = Some((stamp, db, data));
+        }
+        let (last, conn, data) = cache.as_mut().unwrap();
+        if *last != stamp {
+            *data = history::refresh(conn, home)?;
+            *last = stamp;
+        }
+        let db = &conn.transaction()?;
+        let count = history::count(db, &q.project, "", "")?;
+        let waiting = history::count(db, &q.project, "waiting", "")?;
+        let recent = history::rows(db, &q.project, "", "", 0, 5)?;
+        let mut out = json!({"names":data["names"],"at":crate::now(),"count":count,"recent":recent.iter().map(brief).collect::<Vec<_>>(),"waiting":waiting});
+        if q.id.is_empty() && matches!(q.view.as_str(), "runs" | "inbox") {
+            let state = if q.view == "inbox" {
+                "waiting"
+            } else {
+                q.filter.as_str()
+            };
+            let total = history::count(db, &q.project, state, &q.q)?;
+            let page = q.page.clamp(1, total.div_ceil(size).max(1));
+            let rows = history::rows(db, &q.project, state, &q.q, (page - 1) * size, size as i64)?;
+            out["list"] = json!({"rows":rows.iter().map(brief).collect::<Vec<_>>(),"page":page,"size":size,"total":total});
+            return Ok(out);
+        }
+        if q.id.is_empty() && q.view == "usage" {
+            out["list"] = history::usage(db, &q.project, q.page, size, count, waiting)?;
+            return Ok(out);
+        }
+        let mut rows = if !q.id.is_empty() && q.view == "runs" {
+            vec![history::get(db, &q.scope, &q.id)?]
+        } else if q.id.is_empty() && q.view == "recipes" {
+            vec![]
+        } else {
+            let project = if q.id.is_empty() {
+                &q.project
+            } else {
+                &q.scope
+            };
+            history::rows(db, project, "", "", 0, -1)?
         };
+        if !q.id.is_empty() && q.view == "streams" {
+            history::with_attempts(db, &q.scope, &mut rows)?;
+        }
+        let runs: Vec<_> = rows.iter().collect();
         let all = |r: &&Value| q.project == "*" || project(r) == q.project;
-        let runs: Vec<_> = data["runs"]
-            .as_array()
-            .context("runs")?
-            .iter()
-            .filter(all)
-            .collect();
         let recipes: Vec<_> = data["recipes"]
             .as_array()
             .context("recipes")?
             .iter()
             .filter(all)
             .collect();
-        let mut out = json!({"names":data["names"],"at":data["at"],"count":runs.len(),
-        "recent":runs.iter().take(5).map(|r|brief(r)).collect::<Vec<_>>(),
-        "waiting":runs.iter().filter(|r|r["state"]=="waiting").count()});
         let lower = q.q.to_lowercase();
         let words = lower.split_whitespace().collect::<Vec<_>>();
         if q.id.is_empty() {
             out["list"] = match q.view.as_str() {
-                "runs" | "inbox" => {
-                    let filter = if q.view == "inbox" {
-                        "waiting"
-                    } else {
-                        &q.filter
-                    };
-                    let rows: Vec<_> = runs
-                        .iter()
-                        .filter(|r| {
-                            (filter.is_empty() || r["state"] == filter)
-                                && search(&words, || {
-                                    json!([
-                                        r["title"],
-                                        r["id"],
-                                        label(r),
-                                        r["questions"],
-                                        r["streams"],
-                                        r["failed"]
-                                    ])
-                                })
-                        })
-                        .collect();
-                    page(&rows, q.page, size, |r| brief(r))
-                }
                 "recipes" => {
                     let rows: Vec<_> = recipes
                         .iter()
@@ -226,7 +218,7 @@ impl Cache {
                         |((p, name), rs)| json!({"name":name,"project":p,"count":rs.len(),"waiting":rs.iter().filter(|r|r["state"]=="waiting").count(),"state":rs[0]["state"]}),
                     )
                 }
-                "usage" => usage(&runs, q.page, size),
+
                 _ => anyhow::bail!("Unknown view"),
             };
             return Ok(out);
@@ -316,7 +308,7 @@ impl Cache {
                 for (file, f) in evidence {
                     if !q.step.is_empty() || file.starts_with("artifacts/") {
                         files.push(
-                            json!({"step":d["id"],"name":file,"bytes":f["bytes"],"hash":f["hash"]}),
+                            json!({"step":d["id"],"name":file,"bytes":f["bytes"],"discarded":results[*i]["discarded_bytes"][file],"hash":f["hash"]}),
                         );
                     }
                 }

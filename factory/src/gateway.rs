@@ -17,11 +17,15 @@ pub enum Role {
 #[derive(clap::Subcommand, Serialize, Deserialize, Debug)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    #[command(hide = true)]
     Catalog,
     Streams,
     /// List reusable plans and workflows without exposing command arguments or prompts.
     Recipes {
         query: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        registered: bool,
     },
     Capabilities,
     Queue,
@@ -33,6 +37,9 @@ pub enum Request {
         id: String,
     },
     Logs {
+        #[arg(long)]
+        #[serde(default)]
+        cursor: Option<u64>,
         id: String,
         step: String,
         #[arg(default_value = "stdout")]
@@ -49,6 +56,7 @@ pub enum Request {
         destination: std::path::PathBuf,
     },
     Dispatch {
+        #[arg(value_name = "NAME")]
         workflow: String,
         #[arg(long)]
         key: String,
@@ -70,21 +78,32 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
         Request::Queue => Action::Queue,
         Request::Catalog => return catalog::list(home),
         Request::Streams => Action::Streams,
-        Request::Recipes { query } => Action::Recipes(crate::library::Find {
+        Request::Recipes { query, registered } => Action::Recipes(crate::library::Find {
             query,
             history: false,
+            registered,
             examples: false,
             repo: None,
             at: "HEAD".into(),
         }),
-        Request::List => Action::List { page: None },
+        Request::List => Action::List {
+            page: None,
+            query: None,
+        },
         Request::Events { id } => Action::Events { id },
         Request::Show { id } => Action::Show { id, step: None },
-        Request::Logs { id, step, file } => Action::Logs {
+        Request::Logs {
+            id,
+            step,
+            file,
+            cursor: Some(cursor),
+        } => return crate::logs::tail(home, &id, &step, &file, Some(cursor), 8192),
+        Request::Logs { id, step, file, .. } => Action::Logs {
             id,
             step,
             file,
             bytes: 8192,
+            follow: false,
         },
         Request::Fetch {
             id,

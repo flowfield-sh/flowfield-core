@@ -271,10 +271,10 @@ fn settings_and_capability_mismatches_fail_before_work() {
     );
     ff(d, &["plan", &p], 2);
     let plan = ff(d, &["plan", &p, "--settings", &settings], 0);
-    assert_eq!(plan["steps"][0]["timeout_s"], 80);
-    assert!(plan["steps"][1].get("timeout_s").is_none());
-    assert_eq!(plan["steps"][2]["timeout_s"], 172800);
-    assert!(plan["steps"][3].get("timeout_s").is_none());
+    assert_eq!(plan["steps"][0]["timeout"], 80);
+    assert!(plan["steps"][1].get("timeout").is_none());
+    assert_eq!(plan["steps"][2]["timeout"], 172800);
+    assert!(plan["steps"][3].get("timeout").is_none());
     assert_eq!(
         plan["steps"][1]["agent"]["guidance"],
         json!(["skills/check/SKILL.md", "local.md"])

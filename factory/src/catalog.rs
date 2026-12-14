@@ -38,8 +38,14 @@ fn record(home: &Path, k: &str) -> Result<PathBuf> {
 }
 fn locked(home: &Path, k: &str) -> Result<fs::File> {
     name(k)?;
-    lock(&home.join("locks").join(format!("catalog.{k}")))?
-        .context("catalog busy, retry the same key")
+    let guard = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(home.join("locks").join(format!("catalog.{k}")))?;
+    guard.lock()?;
+    Ok(guard)
 }
 fn digest(r: &Run) -> Result<String> {
     Ok(blake3::hash(&serde_json::to_vec(&(&r.plan, &r.snapshot))?)
@@ -69,13 +75,13 @@ pub fn register(
     let r = load(home, id)?;
     ensure!(
         r.state == State::Passed,
-        "only passed runs can become workflows"
+        "only passed runs can be registered"
     );
     crate::project::current(home, &r)?;
     let event = crate::intake::schema(&r.plan).cloned();
     ensure!(
         event.is_none() || interval.is_none(),
-        "event workflows need an explicit dispatch"
+        "event recipes need an explicit dispatch"
     );
     let w = Workflow {
         event,
@@ -98,7 +104,7 @@ pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
     let _l = locked(home, k)?;
     let path = record(home, k)?;
     let mut w: Workflow = read(&path)?;
-    ensure!(w.name == k, "workflow name must match case");
+    ensure!(w.name == k, "registration name must match case");
     w.paused = paused;
     save(&path, &w)?;
     crate::store::changed(home);
@@ -121,7 +127,7 @@ fn retain_receipt(path: &Path, id: &str) -> Result<()> {
     if path.try_exists()? {
         ensure!(
             read::<String>(path)? == id,
-            "dispatch receipt disagrees with workflow reservation"
+            "dispatch receipt disagrees with registration"
         );
     } else {
         save(path, &id)?;
@@ -138,7 +144,7 @@ fn claim(
     let _l = locked(home, k)?;
     let path = record(home, k)?;
     let mut w: Workflow = read(&path)?;
-    ensure!(w.name == k, "workflow name must match case");
+    ensure!(w.name == k, "registration name must match case");
     let request = if let Some(key) = key {
         name(key)?;
         if w.event.is_some() {
@@ -168,7 +174,7 @@ fn claim(
                 && (w.event.is_some() || run.actor == actor)
                 && run.input.as_ref().map(|v| &v.data) == event.as_ref()
                 && digest(&run)? == w.definition,
-            "dispatch belongs to a different workflow, actor or event"
+            "dispatch belongs to a different registration, actor or event"
         );
         retain_receipt(&receipt, prior)?;
         return Ok(Some((run, false)));
@@ -181,22 +187,43 @@ fn claim(
                 && (w.event.is_some() || run.actor == actor)
                 && run.input.as_ref().map(|v| &v.data) == event.as_ref()
                 && digest(&run)? == w.definition,
-            "receipt belongs to a different workflow, actor or event"
+            "receipt belongs to a different registration, actor or event"
         );
         return Ok(Some((run, false)));
     }
-    ensure!(!w.paused, "workflow paused");
-    if let Some(prev) = &w.last {
+    ensure!(!w.paused, "registration paused");
+    // The previous timer reservation is independent of any interleaved
+    // manual requests. Use the same durable keys as dispatch recovery.
+    let earlier = blake3::hash(&serde_json::to_vec(&(
+        k,
+        format!("scheduled/{}", w.remaining.saturating_add(1)),
+    ))?)
+    .to_hex()
+    .to_string();
+    let scheduled = if w.last_request.as_ref() == Some(&earlier) {
+        w.last.as_ref()
+    } else {
+        w.previous.get(&earlier)
+    };
+    if key.is_none()
+        && let Some(prev) = scheduled
+    {
         let r = load(home, prev)?;
-        if key.is_none() && !r.state.active() && !matches!(r.state, State::Passed | State::Waiting)
-        {
-            anyhow::bail!("unsuccessful schedule. Inspect {prev} and dispatch manually to continue")
+        if !r.state.active() && !matches!(r.state, State::Passed | State::Waiting) {
+            let manual = w
+                .last
+                .as_deref()
+                .filter(|id| *id != prev)
+                .map(|id| load(home, id))
+                .transpose()?;
+            ensure!(
+                manual.is_some_and(|run| run.state == State::Passed
+                    && run.created_ms >= r.ended_ms.unwrap_or(r.created_ms)),
+                "unsuccessful schedule. Inspect {prev} and dispatch manually to continue"
+            );
         }
         if r.state.active() || r.state == State::Waiting {
-            if key.is_none() {
-                return Ok(None);
-            }
-            anyhow::bail!("previous dispatch {prev} still needs attention")
+            return Ok(None);
         }
     }
     // Don't replace the only remaining copy of the previous reservation.
@@ -209,7 +236,7 @@ fn claim(
     let src = load(home, &w.origin)?;
     ensure!(
         digest(&src)? == w.definition,
-        "workflow definition has changed"
+        "registered definition has changed"
     );
     let mut r = engine::create(
         home,
@@ -243,11 +270,11 @@ fn claim(
 pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Audit) -> Result<()> {
     let _guard = if repair { Some(locked(home, k)?) } else { None };
     let w: Workflow = read(&record(home, k)?)?;
-    ensure!(w.name == k, "workflow name mismatch");
+    ensure!(w.name == k, "registration name mismatch");
     let source = load(home, &w.origin)?;
     ensure!(
         source.state == State::Passed && digest(&source)? == w.definition,
-        "workflow definition mismatch"
+        "registered definition mismatch"
     );
     ensure!(
         serde_json::to_value(&w.event)?
@@ -302,7 +329,7 @@ pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Aud
             Ok(false) => {}
             Err(e) => audit
                 .issues
-                .push(format!("workflow {k}, dispatch {id}: {e}")),
+                .push(format!("registration {k}, dispatch {id}: {e}")),
         }
     }
     Ok(())

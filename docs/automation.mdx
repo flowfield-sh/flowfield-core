@@ -1,5 +1,5 @@
 ---
-title: "Trigger a workflow"
+title: "Trigger a recipe"
 description: "Send fresh issue data to a tested recipe and handle duplicate requests safely."
 ---
 
@@ -17,7 +17,7 @@ flowfield plan issue-review.json
 flowfield apply issue-review.json --event ticket.json
 ```
 
-The recipe selects the issue URL, title, labels and update time. Inspect the output before making the workflow available to others.
+The recipe selects the issue URL, title, labels and update time. Inspect the output before making the recipe available to others.
 
 ```sh
 flowfield logs RUN_ID review artifacts/review.json
@@ -47,22 +47,22 @@ python3 github-issue.py OWNER/REPO 43 --event --require-label investigate > next
 
 Use `flowfield wait RUN_ID --seconds 30` to check completion. For an [SSH controller](./workspaces.mdx), use `flowfield remote team dispatch` with the same arguments. The client reads the file and sends its data.
 
-Choose a stable key for each issue revision. A retry with the same workflow, key and data returns the original run, even from another team member. A changed event requires a new key. A busy workflow may need time to finish first. Keep the same key when retrying after contention.
+Choose a stable key for each issue revision. A retry with the same recipe, key and data returns the original run, even from another team member. A changed event requires a new key. Different keys can start independent runs at the same time.
 
 ## Group revisions of an issue
 
-For a local registered workflow, the adapter can generate a request key and group runs for the same repository and issue.
+For a local registered recipe, the adapter can generate a request key and group runs for the same repository and issue.
 
 ```sh
 python3 github-issue.py OWNER/REPO 43 --dispatch issues-v1 --require-label investigate
 flowfield streams
 ```
 
-The caller chooses the workflow and optional label. An identical event on the same workflow returns the previous run. A changed event gets a new key. If work is still in progress, wait and retry. The adapter reads GitHub and submits work locally. It never posts a reply.
+The caller chooses the recipe and optional label. An identical event on the same recipe returns the previous run. A changed event gets a new key. The adapter reads GitHub and submits work locally. It never posts a reply.
 
 ## Schedules
 
-A timer can invoke `flowfield tick` for [fixed workflows](./workspaces.mdx). For event workflows, run the adapter from an existing scheduler or trusted webhook handler. Fetch the current data each time. Repeating a completed run always uses its original input.
+A timer can invoke `flowfield tick` for [fixed recipes](./workspaces.mdx). For event recipes, run the adapter from an existing scheduler or trusted webhook handler. Fetch the current data each time. Repeating a completed run always uses its original input.
 
 ## Attempt budgets
 
@@ -75,7 +75,7 @@ flowfield budget repair-42 --kind ci --key build-1
 flowfield budget repair-42
 ```
 
-A run consumes one attempt when it is created. Repeats, rechecks and dispatches inherit its budget. A matrix charges one attempt per applicable target. A dry run consumes none. Reservations survive failure and cancellation.
+A run consumes one attempt when it is created. Repeats and dispatches inherit its budget. A matrix charges one attempt per applicable target. A dry run consumes none. Reservations survive failure and cancellation.
 
 For an external job, start it only if the reservation returns `"reserved":true`. A repeated key returns false. Each run can contain several workers, so set `--agents` separately. A budget does not measure money, tokens or attempts started outside the integration.
 

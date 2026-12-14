@@ -1,6 +1,6 @@
 ---
 title: "Share a controller"
-description: "Let a trusted team use the same workflows, run history and files over SSH."
+description: "Let a trusted team use the same recipes, run history and files over SSH."
 ---
 
 ## Start with a project
@@ -14,7 +14,7 @@ flowfield --project web list
 
 The owner is a label for the team responsible for the work. Everyone with access to this store can read its history and files. Project names organize data. For groups that should not share files, use separate operating system accounts and private stores.
 
-## Register a workflow
+## Register a recipe
 
 For a check that should follow the code, [commit a team recipe](./recipes.mdx#standardize-a-team-check). To let others run an approved version on the controller, register it.
 
@@ -22,7 +22,7 @@ On a dedicated controller, run the [site recipe](./tasks.mdx) and answer its rev
 
 ```sh
 flowfield --project web register site-v1 RUN_ID
-flowfield --project web catalog
+flowfield --project web recipes --registered
 ```
 
 Registration makes a passed recipe runnable again on its original source. It grants future permission to use the controller’s tools, native sessions and credentials for those steps. Register only work the team may run. To change the code, run it again and register a new name.
@@ -32,7 +32,7 @@ Registration makes a passed recipe runnable again on its original source. It gra
 Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) to bind an SSH alias to the project. For a trusted team, give each member an operator key with a distinct actor name. The server chooses the project. Use the corresponding alias on the client.
 
 ```sh
-flowfield remote team catalog
+flowfield remote team recipes --registered
 flowfield remote team dispatch site-v1 --key review-42
 flowfield remote team show RUN_ID
 flowfield remote team logs RUN_ID verify
@@ -40,7 +40,18 @@ flowfield remote team logs RUN_ID verify
 
 Team members can inspect results, dispatch registered work and stop runs. A viewer key is available for read-only access. Keep registration, policy changes, review answers and recovery on the controller. The gateway accepts one request per SSH session and cannot run an arbitrary recipe from a client.
 
-If you lose a reply, retry the same key. A fixed workflow identifies requests by workflow, actor and key. [Event workflows](./automation.mdx) share keys across callers. Only one unfinished dispatch can run per workflow.
+If you lose a reply, retry the same key. A request for a registered recipe belongs to its caller and key. [Event recipes](./automation.mdx) share keys across callers. Distinct keys can run concurrently.
+
+## Share capacity
+
+Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time.
+
+```sh
+flowfield --project web project --parallel 4
+flowfield --project web run --resource simulator --resource-timeout 90 --allow-local -- make check
+```
+
+A recipe’s `parallel` setting limits one run. A step waiting for a resource or an answer leaves the project slot free. The project limit applies to new supervisors. Use `project --parallel 0` to remove it.
 
 ## Schedule repeated checks
 
@@ -58,7 +69,7 @@ flowfield --project web project --policy /path/to/release-rules.md
 flowfield --project web project
 ```
 
-Each new run records the current digest of the chosen file. A changed file blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection remains available. Review the new policy and apply the recipe in a fresh run. Re-register workflows that should follow the change.
+Each new run records the current digest of the chosen file. A changed file blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection remains available. Review the new policy and apply the recipe in a fresh run. Register a new version for any recipe that should follow the change.
 
 Flowfield detects changes to the file. Your checks and instructions define how to enforce its contents. Use [worker guidance](./agents/overview.mdx) for the other material a worker should read.
 

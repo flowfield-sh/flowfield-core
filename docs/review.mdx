@@ -56,10 +56,10 @@ You get a new directory containing `site.tar`. Flowfield checks every file again
 | --- | --- |
 | Run everything again | `flowfield repeat RUN_ID` uses the original snapshot. Reauthorize any host commands and workers. |
 | Retry a transient failure | `flowfield repeat RUN_ID --failed` reuses verified successes and retries failed and skipped steps. |
-| Same worker files, same tests | `flowfield recheck RUN_ID` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
+| Same worker files, same tests | `flowfield repeat RUN_ID --reuse-agents` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
 | Same files, different tests | `flowfield pin RUN_ID build --as candidate` prints a step to put in a new recipe. |
 
-Add `--dry-run` to either form of `repeat` or to `recheck` to see the steps, worker allowance and host permissions before starting. Check for partial side effects first. A failed upload, for instance, may already have created a file.
+Add `--dry-run` to any repeat command to see the steps, worker allowance and host permissions before starting. Check for partial side effects first. A failed upload, for instance, may already have created a file.
 
 Selective retry requires a failed run with no decision already made. It can still reach a new question. Use a full repeat when a passed step needs a fresh result. For changed source, start a new run.
 

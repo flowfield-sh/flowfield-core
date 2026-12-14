@@ -10,10 +10,10 @@ A workstream is a named set of references to existing runs. It never takes owner
 flowfield stream Editor BUILD_ID REVIEW_ID CHECK_ID
 flowfield stream Editor
 flowfield --json usage Editor > editor-usage.json
-flowfield board --refresh
+flowfield dashboard --export --refresh
 ```
 
-The board links the streams and individual reports. Refresh rebuilds inactive reports from verified evidence, skipping live owners. The index is a local snapshot. The static output embeds the Core mark, theme colors and up to 4 MiB of retained PNGs per report. It never launches a window or serves a port.
+The export links the streams and individual reports. Refresh rebuilds inactive reports from verified evidence, skipping live owners. The index is a local snapshot. The static output embeds the Core mark, theme colors and up to 4 MiB of retained PNGs per report. It never launches a window or serves a port.
 
 The usage export has `kind: flowfield.usage`, `version: 1`, a stream name and an events array. The stable event ID is the run ID plus the producing step ID, separated by a slash. Each finalized attempt records state, start and duration in milliseconds, harness, requested model if specified, input, output, cached input and any reported USD cost. Input already includes cached tokens. Missing measurements are null. A reused result incurs no new agent attempt. Consumers combining streams must deduplicate by event ID. Retain unknown cost separately from known zero. No prompts, code, actor names, raw logs or filesystem paths are included. The export still contains private operational data.
 
@@ -48,7 +48,7 @@ Use `flowfield --json pin RUN_ID build --as candidate` to generate a `saved` ste
 }
 ```
 
-The `inputs` map selects the exact evidence copied under `.inputs` and which artifacts are overlaid. Omit the map to receive all direct dependencies, including logs and diagnostics. Use `{}` for ordering alone. A selected file must exist, even when it was optional for its producer. A step with `unless` needs the condition’s `stdout` in its selection. The step still receives its own source tree. Host processes retain their normal permissions.
+The `inputs` map selects the exact evidence copied under `.inputs` and which artifacts are overlaid. Omit the map to receive all direct dependencies, including complete logs and diagnostics. Use `{}` for ordering alone. A selected file must exist, even when it was optional for its producer. A step with `unless` needs the condition’s `stdout` in its selection. The step still receives its own source tree. Host processes retain their normal permissions.
 
 Use `outputs` for mandatory files from a successful command. Use `diagnostics` for optional evidence such as screenshots and traces. Diagnostics are also collected on failure where available. Each is limited to 16 MiB. They are excluded from the workspace overlay and delivery. A missing diagnostic never replaces the real exit status. A failed step still blocks dependents. Keep relevant logs and images private.
 

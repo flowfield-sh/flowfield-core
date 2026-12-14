@@ -83,10 +83,14 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protect_snapshot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "timeout")]
     pub timeout_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_bytes: Option<u64>,
     #[serde(default)]
     pub resource: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "resource_timeout")]
     pub resource_timeout_s: Option<u64>,
     #[serde(default)]
     pub agent: Option<crate::agent::Agent>,
@@ -128,6 +132,25 @@ fn input_selection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Inpu
     Inputs::deserialize(d).map(Some)
 }
 
+impl Plan {
+    /// Keep persisted v1 field names stable for existing recipe and registration hashes.
+    /// Public definitions always use the same names as the CLI and settings.
+    pub fn definition(&self) -> serde_json::Value {
+        let mut plan = serde_json::json!(self);
+        for s in plan["steps"].as_array_mut().expect("serialized steps") {
+            let map = s.as_object_mut().expect("serialized step");
+            for (old, current) in [
+                ("timeout_s", "timeout"),
+                ("resource_timeout_s", "resource_timeout"),
+            ] {
+                if let Some(v) = map.remove(old) {
+                    map.insert(current.into(), v);
+                }
+            }
+        }
+        plan
+    }
+}
 impl Step {
     fn provides(&self, key: &str) -> bool {
         if self.event.is_some() {
@@ -232,7 +255,7 @@ impl Plan {
             );
             ensure!(
                 s.timeout_s != Some(0),
-                "timeout_s must be a positive number of seconds for {}",
+                "timeout must be a positive number of seconds for {}",
                 s.id
             );
             ensure!(
@@ -246,6 +269,7 @@ impl Plan {
                 "{} needs exactly one of command, agent, event, capture, saved or question",
                 s.id
             );
+            ensure!(s.log_bytes != Some(0), "log_bytes must be positive");
             if let Some(req) = &s.requires {
                 req.check(s)?;
             }
@@ -353,8 +377,8 @@ impl Plan {
             }
             if let Some(limit) = s.resource_timeout_s {
                 ensure!(
-                    s.resource.is_some() && (1..=86400).contains(&limit),
-                    "resource_timeout_s requires a resource and 1–86400 seconds"
+                    s.resource.is_some() && limit > 0,
+                    "resource_timeout requires a resource and positive seconds"
                 );
             }
             if let Some(r) = &s.resource {
@@ -505,6 +529,8 @@ pub struct Outcome {
     pub worker_started: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<crate::session::Session>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub discarded_bytes: BTreeMap<String, u64>,
     pub files: BTreeMap<String, Artifact>,
 }
 impl Outcome {
@@ -520,6 +546,7 @@ impl Outcome {
             reused: false,
             worker_started: None,
             session: None,
+            discarded_bytes: Default::default(),
             files: BTreeMap::new(),
         }
     }
