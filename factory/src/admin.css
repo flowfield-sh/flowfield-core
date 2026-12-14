@@ -715,17 +715,20 @@ dialog::backdrop,
   width: 100%;
   max-height: 70vh;
 }
-.pair,
+.file .pair,
 .gallery {
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 }
-.pair figure {
+.file .pair {
+  align-items: start;
+}
+.file .pair figure {
   margin: 0;
   min-width: 0;
 }
-.pair figcaption,
+.file .pair figcaption,
 .gallery span {
   font-size: 12px;
   color: var(--muted-foreground);
@@ -774,4 +777,15 @@ dialog::backdrop,
   padding: 6px 10px;
   white-space: pre-wrap;
   min-width: 4.5em;
+}
+.report th {
+  overflow-wrap: normal;
+}
+@media (max-width: 480px) {
+  .report {
+    padding: 12px;
+  }
+  .report :is(td, th) {
+    padding-inline: 6px;
+  }
 }

@@ -268,6 +268,13 @@ async function exercise(browser) {
     await p.getByRole("heading", { name: "Release report" }).waitFor();
     await p.getByRole("cell", { name: "Ready" }).waitFor();
     const heading = p.locator(".report thead");
+    assert.equal(
+      await heading
+        .locator("th")
+        .first()
+        .evaluate((el) => getComputedStyle(el).overflowWrap),
+      "normal",
+    );
     assert(
       await heading.evaluate(
         (el) =>
