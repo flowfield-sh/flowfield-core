@@ -6,6 +6,7 @@ mod service;
 use control::Action as Op;
 mod context;
 mod dashboard;
+mod db;
 mod engine;
 mod execute;
 mod gateway;
@@ -16,6 +17,7 @@ mod logs;
 mod maintenance;
 mod matrix;
 mod mcp;
+mod migration;
 mod model;
 mod panel;
 mod pricing;
@@ -603,7 +605,7 @@ fn replay_run(
 ) -> Result<(Value, bool)> {
     let old = load(home, id)?;
     if old.state == State::Interrupted && !dry_run {
-        let receipt: Value = read(&engine::directory(home, &old).join("reconciled.json"))
+        let receipt: Value = db::get(home, "reconciled", id)?
             .context("reconcile the interrupted run before repeating")?;
         anyhow::ensure!(receipt["run"] == old.id, "invalid reconciliation");
     }
@@ -1164,15 +1166,41 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         home = home.join("projects").join(project);
     }
     if !matches!(cli.action, Action::VerifyStore { .. }) {
-        for k in ["runs", "locks", "catalog", "requests", "streams"] {
-            fs::create_dir_all(home.join(k))?
+        for k in ["runs", "locks"] {
+            fs::create_dir_all(root.join(k))?;
+            fs::create_dir_all(home.join(k))?;
         }
     }
     let home = home.canonicalize()?;
-    if let Some(project) = cli.project.as_deref()
-        && !matches!(cli.action, Action::VerifyStore { .. })
+    if let Some(project) = cli.project.as_deref() {
+        anyhow::ensure!(
+            control::project(&root.canonicalize()?, Some(project))? == home,
+            "project path changed"
+        );
+    }
+    // Always allow stopping an older service, even if it is holding a v1 store.
+    let management = matches!(
+        cli.action,
+        Action::Service {
+            command: client::Service::Stop | client::Service::Status
+        }
+    );
+    if !management
+        && let Err(e) = db::initialize(
+            &root,
+            &home,
+            matches!(cli.action, Action::VerifyStore { .. }),
+        )
     {
-        client::scope(&root, project, &home)?;
+        if matches!(cli.action, Action::VerifyStore { .. }) {
+            if cli.json {
+                println!("{}", json!({"issues":[e.to_string()],"repaired":0}));
+            } else {
+                eprintln!("{e:#}");
+            }
+            return Ok(ExitCode::FAILURE);
+        }
+        return Err(e);
     }
     match &cli.action {
         Action::Service { command } => {

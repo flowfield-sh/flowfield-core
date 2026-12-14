@@ -24,7 +24,6 @@ struct Server {
     ep: Endpoint,
     shutdown: Arc<tokio::sync::Notify>,
     stopped: std::sync::atomic::AtomicBool,
-    marker: fs::File,
     cache: crate::panel::Cache,
 }
 fn error(code: StatusCode, message: &str) -> Response {
@@ -75,32 +74,37 @@ impl Server {
                     crate::report::brief(&load(&home, &id)?).into_bytes(),
                 ));
             }
-            other => other.execute_in(&home, &self.home, q.project.as_deref())?,
+            other => other.execute(&home)?,
         };
         Ok(Json(v).into_response())
     }
 }
 async fn panel(State(s): State<Arc<Server>>, Json(q): Json<crate::panel::Query>) -> Response {
-    match tokio::task::spawn_blocking(move || s.cache.query(&s.home, &s.marker, q)).await {
+    match tokio::task::spawn_blocking(move || s.cache.query(&s.home, q)).await {
         Ok(Ok(page)) => Json(page).into_response(),
         Ok(Err(e)) => error(StatusCode::CONFLICT, &format!("{e:#}")),
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Page unavailable"),
     }
 }
 
-// Stream invalidations only. Independent CLI processes and detached supervisors
-// advance the same marker on commit. Idle views never reread the run store.
+// Compare data_version on the same connection across polls. Every committed
+// write, including one from a detached supervisor, invalidates the view.
 async fn changes(State(s): State<Arc<Server>>) -> Response {
     use axum::response::{
         Sse,
         sse::{Event, KeepAlive},
     };
-    let stream = futures_util::stream::unfold((s, None), |(s, last)| async move {
+    let Ok(db) = crate::db::open(&s.home) else {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "Database unavailable");
+    };
+    let stream = futures_util::stream::unfold((s, db, None), |(s, db, last)| async move {
         loop {
             if s.stopped.load(std::sync::atomic::Ordering::Acquire) {
                 return None;
             }
-            let stamp = s.marker.metadata().and_then(|m| m.modified()).ok()?;
+            let stamp: i64 = db
+                .pragma_query_value(None, "data_version", |row| row.get(0))
+                .ok()?;
             if last != Some(stamp) {
                 return Some((
                     Ok::<_, std::convert::Infallible>(
@@ -108,7 +112,7 @@ async fn changes(State(s): State<Arc<Server>>) -> Response {
                             .data("changed")
                             .retry(std::time::Duration::from_secs(1)),
                     ),
-                    (s, Some(stamp)),
+                    (s, db, Some(stamp)),
                 ));
             }
             tokio::time::sleep(std::time::Duration::from_millis(180)).await;
@@ -157,7 +161,7 @@ async fn guard(
     r
 }
 pub fn serve(root: &Path, port: u16) -> Result<()> {
-    let owner = lock(&root.join("locks/service"))?.context("service already running")?;
+    let _owner = lock(&root.join("locks/service"))?.context("service already running")?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -170,9 +174,8 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
             home: root.into(),
             ep: Endpoint { port },
             shutdown: shutdown.clone(),
-            cache: Default::default(),
+            cache: crate::panel::Cache::new(root)?,
             stopped: false.into(),
-            marker: owner,
         });
         let app = Router::new()
             .route(

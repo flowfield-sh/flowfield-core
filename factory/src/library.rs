@@ -3,10 +3,7 @@ use crate::{model::*, store::*};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 #[derive(clap::Args)]
 pub struct Save {
@@ -88,22 +85,14 @@ fn portable(p: &Plan) -> Result<()> {
     );
     Ok(())
 }
-fn location(home: &Path, key: &str) -> Result<PathBuf> {
-    name(key)?;
-    let dir = home.join("recipes");
-    if dir.try_exists()? {
-        ensure!(dir.symlink_metadata()?.is_dir(), "invalid recipe directory");
-    }
-    Ok(dir.join(format!("{key}.json")))
-}
 fn entry(home: &Path, key: &str) -> Result<Entry> {
-    let path = location(home, key)?;
-    ensure!(
-        path.try_exists()?,
-        "unknown recipe {key} in this store. Use flowfield recipes"
-    );
-    ensure!(path.symlink_metadata()?.is_file(), "invalid recipe file");
-    let e: Entry = read(&path)?;
+    name(key)?;
+    let e: Entry = crate::db::get(home, "recipes", key)?
+        .with_context(|| format!("unknown recipe {key} in this store. Use flowfield recipes"))?;
+    validate_entry(key, &e)?;
+    Ok(e)
+}
+fn validate_entry(key: &str, e: &Entry) -> Result<()> {
     ensure!(
         e.name == key && !e.revisions.is_empty(),
         "invalid recipe or name case"
@@ -115,7 +104,7 @@ fn entry(home: &Path, key: &str) -> Result<Entry> {
             "recipe {key} revision mismatch"
         );
     }
-    Ok(e)
+    Ok(())
 }
 fn describe(p: &Plan, key: &str, source: &str) -> Result<Value> {
     let revision = hash_plan(p)?;
@@ -159,7 +148,7 @@ fn stored(e: &Entry, i: usize) -> Result<Value> {
     Ok(row)
 }
 pub fn preserve(home: &Path, a: Save) -> Result<Value> {
-    let path = location(home, &a.name)?;
+    name(&a.name)?;
     let plan = if let Some(from) = a.from {
         let run = load(home, &from)?;
         ensure!(
@@ -185,8 +174,8 @@ pub fn preserve(home: &Path, a: Save) -> Result<Value> {
             .join(format!("recipe.{}", a.name.to_ascii_lowercase())),
     )?
     .context("recipe busy")?;
-    let mut e = if path.try_exists()? {
-        let e = entry(home, &a.name)?;
+    let mut e = if let Some(e) = crate::db::get::<Entry>(home, "recipes", &a.name)? {
+        validate_entry(&a.name, &e)?;
         let current = &e.revisions.last().context("empty library entry")?.hash;
         if a.replace.is_none() && current == &hash {
             return stored(&e, e.revisions.len() - 1);
@@ -207,9 +196,7 @@ pub fn preserve(home: &Path, a: Save) -> Result<Value> {
         }
     };
     e.revisions.push(Revision { hash, plan });
-    fs::create_dir_all(home.join("recipes"))?;
-    save(&path, &e)?;
-    crate::store::changed(home);
+    crate::db::set(home, "recipes", &e.name, &e)?;
     stored(&e, e.revisions.len() - 1)
 }
 
@@ -309,24 +296,7 @@ pub fn resolve(
     Ok((v.plan, at.into()))
 }
 fn keys(home: &Path) -> Result<Vec<String>> {
-    let dir = home.join("recipes");
-    let mut keys = vec![];
-    if dir.try_exists()? {
-        ensure!(dir.symlink_metadata()?.is_dir(), "invalid recipe directory");
-        for item in fs::read_dir(dir)? {
-            let p = item?.path();
-            if p.extension().is_some_and(|s| s == "json") {
-                let key = p
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .context("recipe name")?;
-                name(key)?;
-                keys.push(key.into());
-            }
-        }
-    }
-    keys.sort();
-    Ok(keys)
+    crate::db::keys(home, "recipes")
 }
 pub fn check(home: &Path) -> Result<()> {
     for key in keys(home)? {

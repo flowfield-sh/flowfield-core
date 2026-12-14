@@ -23,7 +23,9 @@ After a controller interruption, a stale reservation needs [supervisor recovery]
 
 ## A backup was only partly restored
 
-Keep dispatchers and timers stopped. Save a copy of the store and run the read-only check.
+Keep dispatchers and timers stopped. If `history.sqlite3` is missing or damaged, restore the [whole controller](./workspaces.mdx#back-up-a-controller) from a consistent backup. Older `run.json` files cannot recover later decisions or dispatches.
+
+Save a copy before repairs. Check database integrity, snapshots, references and artifact hashes for the selected project.
 
 ```sh
 flowfield --json verify-store

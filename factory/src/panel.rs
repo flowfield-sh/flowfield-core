@@ -6,11 +6,9 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs::File, path::Path, sync::Mutex, time::SystemTime};
+use std::{collections::BTreeMap, path::Path, sync::Mutex};
 
-type Index = Option<(SystemTime, rusqlite::Connection, Value)>;
-#[derive(Default)]
-pub struct Cache(Mutex<Index>);
+pub struct Cache(Mutex<rusqlite::Connection>);
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
@@ -96,7 +94,10 @@ fn usage(runs: &[&Value], n: usize, size: usize) -> Value {
 }
 
 impl Cache {
-    pub fn query(&self, home: &Path, marker: &File, q: Query) -> Result<Value> {
+    pub fn new(home: &Path) -> Result<Self> {
+        Ok(Self(Mutex::new(crate::db::open(home)?)))
+    }
+    pub fn query(&self, home: &Path, q: Query) -> Result<Value> {
         let size = match q.size {
             0 => 25,
             10 | 25 | 50 | 100 => q.size,
@@ -106,22 +107,17 @@ impl Cache {
             .0
             .lock()
             .map_err(|_| anyhow::anyhow!("History unavailable"))?;
-        let stamp = marker.metadata()?.modified()?;
-        if cache.is_none() || !home.join("history.sqlite3").exists() {
-            let mut db = history::open(home)?;
-            let data = history::refresh(&mut db, home)?;
-            *cache = Some((stamp, db, data));
-        }
-        let (last, conn, data) = cache.as_mut().unwrap();
-        if *last != stamp {
-            *data = history::refresh(conn, home)?;
-            *last = stamp;
-        }
-        let db = &conn.transaction()?;
+        let db = &cache.transaction()?;
+        let names = crate::db::projects(db)?;
+        let recipes = if q.view == "recipes" || (q.view == "runs" && !q.id.is_empty()) {
+            history::recipes(home, &names)?
+        } else {
+            json!([])
+        };
         let count = history::count(db, &q.project, "", "")?;
         let waiting = history::count(db, &q.project, "waiting", "")?;
         let recent = history::rows(db, &q.project, "", "", 0, 5)?;
-        let mut out = json!({"names":data["names"],"at":crate::now(),"count":count,"recent":recent.iter().map(brief).collect::<Vec<_>>(),"waiting":waiting});
+        let mut out = json!({"names":names,"at":crate::now(),"count":count,"recent":recent.iter().map(brief).collect::<Vec<_>>(),"waiting":waiting});
         if q.id.is_empty() && matches!(q.view.as_str(), "runs" | "inbox") {
             let state = if q.view == "inbox" {
                 "waiting"
@@ -138,24 +134,36 @@ impl Cache {
             out["list"] = history::usage(db, &q.project, q.page, size, count, waiting)?;
             return Ok(out);
         }
-        let mut rows = if !q.id.is_empty() && q.view == "runs" {
+        let mut rows = if q.view == "streams" {
+            history::stream_rows(
+                db,
+                if q.id.is_empty() {
+                    &q.project
+                } else {
+                    &q.scope
+                },
+                &q.id,
+            )?
+        } else if !q.id.is_empty() && q.view == "runs" {
             vec![history::get(db, &q.scope, &q.id)?]
-        } else if q.id.is_empty() && q.view == "recipes" {
-            vec![]
+        } else if !q.id.is_empty() && q.view == "recipes" {
+            let hash = recipes
+                .as_array()
+                .context("recipes")?
+                .iter()
+                .find(|r| project(r) == q.scope && recipe_id(r) == q.id)
+                .and_then(|r| r["hash"].as_str())
+                .context("Recipe unavailable")?;
+            history::matching(db, &q.scope, hash)?
         } else {
-            let project = if q.id.is_empty() {
-                &q.project
-            } else {
-                &q.scope
-            };
-            history::rows(db, project, "", "", 0, -1)?
+            vec![]
         };
         if !q.id.is_empty() && q.view == "streams" {
             history::with_attempts(db, &q.scope, &mut rows)?;
         }
         let runs: Vec<_> = rows.iter().collect();
         let all = |r: &&Value| q.project == "*" || project(r) == q.project;
-        let recipes: Vec<_> = data["recipes"]
+        let recipes: Vec<_> = recipes
             .as_array()
             .context("recipes")?
             .iter()
@@ -246,7 +254,7 @@ impl Cache {
                         )
                         .collect::<Vec<_>>()
                 );
-                detail = Action::Detail { id: q.id.clone() }.execute(&dir)?;
+                detail = control::detail(&dir, &crate::db::run(db, &q.scope, &q.id)?)?;
                 detail["plan"].take()
             }
             "recipes" => {
@@ -268,7 +276,7 @@ impl Cache {
                 out["list"] = page(&matching, q.page, size, |r| brief(r));
                 if let Some(id) = rec["origin"].as_str() {
                     out["origin"] = json!(scoped.iter().find(|r| r["id"] == id).map(|r| brief(r)));
-                    Action::Detail { id: id.into() }.execute(&dir)?["plan"].take()
+                    crate::db::run(db, &q.scope, id)?.plan.definition()
                 } else {
                     Action::Plan {
                         reference: rec["reference"]

@@ -1,12 +1,10 @@
 //! Trusted, pinned workflows. A registration refers to one frozen, proven run.
-use crate::{engine, model::*, store::*};
+use crate::{db, engine, model::*, store::*};
 use anyhow::{Context, Result, ensure};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 #[derive(Serialize, Deserialize)]
 struct Workflow {
     name: String,
@@ -19,7 +17,7 @@ struct Workflow {
     next_ms: u64,
     remaining: u32,
     last: Option<String>,
-    // Persist the latest key and reservation in the same atomic replacement.
+    // The last reservation and its receipt commit with the queued run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_request: Option<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -32,9 +30,9 @@ impl Workflow {
         json!(self)
     }
 }
-fn record(home: &Path, k: &str) -> Result<PathBuf> {
+fn workflow(home: &Path, k: &str) -> Result<Workflow> {
     name(k)?;
-    Ok(home.join("catalog").join(format!("{k}.json")))
+    db::get(home, "catalog", k)?.context("unknown registration")
 }
 fn locked(home: &Path, k: &str) -> Result<fs::File> {
     name(k)?;
@@ -60,8 +58,10 @@ pub fn register(
     limit: Option<u32>,
 ) -> Result<Value> {
     let _l = locked(home, k)?;
-    let path = record(home, k)?;
-    ensure!(!path.exists(), "name already registered, choose a new name");
+    ensure!(
+        db::get::<Workflow>(home, "catalog", k)?.is_none(),
+        "name already registered, choose a new name"
+    );
     ensure!(
         interval.is_some() == limit.is_some(),
         "use --every and --count together"
@@ -96,41 +96,46 @@ pub fn register(
         previous: Default::default(),
         paused: false,
     };
-    save(&path, &w)?;
-    crate::store::changed(home);
+    db::set(home, "catalog", k, &w)?;
     Ok(w.summary())
 }
 pub fn pause(home: &Path, k: &str, paused: bool) -> Result<Value> {
     let _l = locked(home, k)?;
-    let path = record(home, k)?;
-    let mut w: Workflow = read(&path)?;
+    let mut w = workflow(home, k)?;
     ensure!(w.name == k, "registration name must match case");
     w.paused = paused;
-    save(&path, &w)?;
-    crate::store::changed(home);
+    db::set(home, "catalog", k, &w)?;
     Ok(w.summary())
 }
 pub fn list(home: &Path) -> Result<Value> {
-    let mut out = vec![];
-    for entry in fs::read_dir(home.join("catalog"))? {
-        let p = entry?.path();
-        if p.extension().is_some_and(|s| s == "json") {
-            out.push(read::<Workflow>(&p)?);
-        }
-    }
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    let rows = db::strings(
+        &db::open(home)?,
+        "SELECT data FROM records WHERE project=? AND kind='catalog' ORDER BY key",
+        [db::scope(home)?.1],
+    )?;
     Ok(Value::Array(
-        out.into_iter().map(Workflow::summary).collect(),
+        rows.iter()
+            .map(|s| Ok(serde_json::from_str::<Workflow>(s)?.summary()))
+            .collect::<Result<_>>()?,
     ))
 }
-fn retain_receipt(path: &Path, id: &str) -> Result<()> {
-    if path.try_exists()? {
-        ensure!(
-            read::<String>(path)? == id,
-            "dispatch receipt disagrees with registration"
-        );
+fn receipt(home: &Path, key: &str) -> Result<Option<String>> {
+    Ok(db::open(home)?
+        .query_row(
+            "SELECT id FROM requests WHERE project=? AND request=?",
+            [db::scope(home)?.1, key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+fn retain_receipt(home: &Path, key: &str, id: &str) -> Result<()> {
+    if let Some(prior) = receipt(home, key)? {
+        ensure!(prior == id, "dispatch receipt disagrees with registration");
     } else {
-        save(path, &id)?;
+        db::write(home, |tx, p| {
+            tx.execute("INSERT INTO requests VALUES(?,?,?)", [p, key, id])?;
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -142,8 +147,7 @@ fn claim(
     event: Option<Value>,
 ) -> Result<Option<(Run, bool)>> {
     let _l = locked(home, k)?;
-    let path = record(home, k)?;
-    let mut w: Workflow = read(&path)?;
+    let mut w = workflow(home, k)?;
     ensure!(w.name == k, "registration name must match case");
     let request = if let Some(key) = key {
         name(key)?;
@@ -161,7 +165,6 @@ fn claim(
     let req_id = blake3::hash(&serde_json::to_vec(&(k, &request))?)
         .to_hex()
         .to_string();
-    let receipt = home.join("requests").join(&req_id);
     let reserved = if w.last_request.as_ref() == Some(&req_id) {
         Some(w.last.as_deref().context("missing dispatch reservation")?)
     } else {
@@ -176,11 +179,10 @@ fn claim(
                 && digest(&run)? == w.definition,
             "dispatch belongs to a different registration, actor or event"
         );
-        retain_receipt(&receipt, prior)?;
+        retain_receipt(home, &req_id, prior)?;
         return Ok(Some((run, false)));
     }
-    if receipt.try_exists()? {
-        let prior: String = read(&receipt)?;
+    if let Some(prior) = receipt(home, &req_id)? {
         let run = load(home, &prior)?;
         ensure!(
             run.parent.as_ref() == Some(&w.origin)
@@ -229,8 +231,7 @@ fn claim(
     // Don't replace the only remaining copy of the previous reservation.
     if let (Some(last), Some(request)) = (&w.last, &w.last_request) {
         name(request)?;
-        let previous = home.join("requests").join(request);
-        retain_receipt(&previous, last)?;
+        retain_receipt(home, request, last)?;
         w.previous.insert(request.clone(), last.clone());
     }
     let src = load(home, &w.origin)?;
@@ -238,7 +239,7 @@ fn claim(
         digest(&src)? == w.definition,
         "registered definition has changed"
     );
-    let mut r = engine::create(
+    let mut stage = engine::prepare(
         home,
         src.plan.clone(),
         engine::Source::Frozen(&src),
@@ -247,29 +248,24 @@ fn claim(
         event,
         src.budget.as_deref(),
     )?;
-    r.actor = actor.to_owned();
-    if let Some(event) = r.events.first_mut() {
-        event.actor = actor.to_owned();
-    }
-    save(&engine::directory(home, &r).join("run.json"), &r)?;
-    crate::store::changed(home);
-    w.last = Some(r.id.clone());
-    w.last_request = Some(req_id);
+    stage.run.actor = actor.to_owned();
+    w.last = Some(stage.run.id.clone());
+    w.last_request = Some(req_id.clone());
     if key.is_none() {
         w.remaining -= 1;
         w.next_ms = now() + w.interval_s.context("interval")? * 1000;
     }
-    // Persist the reservation before starting any work. A lost start stays queued.
-    save(&path, &w)?;
-    crate::store::changed(home);
-    save(&receipt, &r.id)?;
+    let r = stage.commit(home, |tx, p, r| {
+        db::put(tx, p, "catalog", k, &w)?;
+        tx.execute("INSERT INTO requests VALUES(?,?,?)", [p, &req_id, &r.id])?;
+        Ok(())
+    })?;
     Ok(Some((r, true)))
 }
-/// Cross-check the authoritative reservation against its external index.
-/// The verifier can rebuild missing entries but never overwrite conflicts.
+/// Recreate a missing receipt only if the saved reservation proves its identity.
 pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Audit) -> Result<()> {
     let _guard = if repair { Some(locked(home, k)?) } else { None };
-    let w: Workflow = read(&record(home, k)?)?;
+    let w = workflow(home, k)?;
     ensure!(w.name == k, "registration name mismatch");
     let source = load(home, &w.origin)?;
     ensure!(
@@ -305,22 +301,13 @@ pub fn verify(home: &Path, k: &str, repair: bool, audit: &mut crate::verify::Aud
                     && r.policy == source.policy,
                 "wrong dispatch target"
             );
-            let p = home.join("requests").join(&request);
-            match p.symlink_metadata() {
-                Ok(m) => ensure!(
-                    m.is_file() && read::<String>(&p)? == id,
-                    "conflicting receipt"
-                ),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            match receipt(home, &request)? {
+                Some(existing) => ensure!(existing == id, "conflicting receipt"),
+                None => {
                     ensure!(repair, "missing receipt");
-                    fs::create_dir_all(home.join("requests"))?;
-                    let mut tmp = tempfile::NamedTempFile::new_in(home.join("requests"))?;
-                    serde_json::to_writer(&mut tmp, &id)?;
-                    tmp.as_file().sync_all()?;
-                    tmp.persist_noclobber(p)?;
+                    retain_receipt(home, &request, &id)?;
                     return Ok(true);
                 }
-                Err(e) => return Err(e.into()),
             }
             Ok(false)
         };

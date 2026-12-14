@@ -195,7 +195,7 @@ fn independent_dispatches_share_slots_and_request_keys() {
 }
 
 #[test]
-fn index_rebuilds_search_and_isolates_projects() {
+fn database_persists_search_and_isolates_projects() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
     let a = ff(d, &["run", "--allow-local", "--", "true"], 0);
@@ -212,8 +212,11 @@ fn index_rebuilds_search_and_isolates_projects() {
                 .unwrap(),
             1
         );
-        fs::remove_file(p).unwrap();
     }
+    let path = d.join("history.sqlite3");
+    fs::rename(&path, d.join("backup")).unwrap();
+    ff(d, &["list"], 2);
+    assert!(!path.exists());
 }
 
 #[test]
@@ -297,7 +300,7 @@ fn names_are_consistent_across_plans_flags_and_tools() {
 }
 
 #[test]
-fn explicit_home_named_like_a_project_keeps_its_own_index() {
+fn explicit_home_named_like_a_project_keeps_its_own_database() {
     let temp = tempfile::tempdir().unwrap();
     let nested = temp.path().join("projects").join("web");
     ff(&nested, &["list"], 0);

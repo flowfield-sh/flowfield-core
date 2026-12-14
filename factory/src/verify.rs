@@ -138,100 +138,52 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
     Ok(())
 }
 
-fn check_entry(
-    home: &Path,
-    kind: &str,
-    path: &Path,
-    repair: bool,
-    audit: &mut Audit,
-) -> Result<()> {
-    let id = path
-        .file_name()
-        .and_then(|k| k.to_str())
-        .context("invalid record name")?;
-    let meta = path.symlink_metadata()?;
-    if kind == "runs" {
-        ensure!(meta.is_dir(), "invalid run directory");
-        return inspect_run(home, id, audit);
-    }
-    ensure!(meta.is_file(), "expected a regular record");
-    match kind {
-        "catalog" => {
-            let key = id
-                .strip_suffix(".json")
-                .context("unexpected catalog record")?;
-            audit.workflows += 1;
-            catalog::verify(home, key, repair, audit)?;
-        }
-        "streams" => {
-            let ids: Vec<String> = read(path)?;
-            for run in ids {
-                load(home, &run).context("missing stream member")?;
-            }
-        }
-        "requests" => {
-            ensure!(
-                id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()),
-                "invalid receipt name"
-            );
-            let target: String = read(path)?;
-            load(home, &target).context("receipt target missing")?;
-            audit.receipts += 1;
-        }
-        _ => unreachable!(),
-    }
-    Ok(())
-}
-
 pub fn store(home: &Path, repair: bool) -> Result<(Value, bool)> {
+    use crate::db;
     let mut audit = Audit::default();
-    if repair {
-        for kind in ["requests", "locks"] {
-            let dir = home.join(kind);
-            match dir.symlink_metadata() {
-                Ok(meta) => ensure!(meta.is_dir(), "invalid {kind} directory"),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
+    let conn = db::open(home)?;
+    let p = db::scope(home)?.1;
+    for issue in db::strings(&conn, "PRAGMA integrity_check", [])? {
+        if issue != "ok" {
+            audit.issues.push(issue);
         }
+    }
+    for issue in db::strings(
+        &conn,
+        "SELECT DISTINCT \"table\" FROM pragma_foreign_key_check",
+        [],
+    )? {
+        audit.issues.push(format!("broken reference in {issue}"));
     }
     if !home
         .join("locks")
         .symlink_metadata()
         .is_ok_and(|m| m.is_dir())
     {
-        audit.issues.push("missing or invalid locks directory. Confirm all runners stopped and restore controller state".into());
+        audit
+            .issues
+            .push("missing or invalid locks directory".into());
     }
-    for kind in ["runs", "catalog", "streams", "requests"] {
-        let dir = home.join(kind);
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-            audit
-                .issues
-                .push(format!("missing or invalid {kind} directory"));
-            continue;
-        }
-        for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            if let Err(e) = check_entry(home, kind, &path, repair, &mut audit) {
-                audit
-                    .issues
-                    .push(format!("{}: {e}", path.strip_prefix(home)?.display()));
-            }
+    for id in db::strings(&conn, "SELECT id FROM runs WHERE project=?", [p])? {
+        if let Err(e) = inspect_run(home, &id, &mut audit) {
+            audit.issues.push(format!("run {id}: {e:#}"));
         }
     }
-    let deliveries = home.join("deliveries");
-    if deliveries.try_exists()? {
-        ensure!(
-            deliveries.symlink_metadata()?.is_dir(),
-            "invalid deliveries directory"
-        );
-        for entry in fs::read_dir(deliveries)? {
-            let path = entry?.path();
-            if let Err(e) = crate::transfer::verify_receipt(home, &path) {
-                audit
-                    .issues
-                    .push(format!("delivery {:?}: {e}", path.file_name()));
-            }
+    for key in db::keys(home, "catalog")? {
+        audit.workflows += 1;
+        if let Err(e) = catalog::verify(home, &key, repair, &mut audit) {
+            audit.issues.push(format!("registration {key}: {e:#}"));
+        }
+    }
+    for key in db::strings(&conn, "SELECT request FROM requests WHERE project=?", [p])? {
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+            audit.issues.push("invalid receipt name".into());
+        }
+        audit.receipts += 1;
+    }
+    for key in db::keys(home, "deliveries")? {
+        if let Err(e) = crate::transfer::verify_receipt(home, &key) {
+            audit.issues.push(format!("delivery {key}: {e:#}"));
         }
     }
     if let Err(e) = crate::library::check(home) {

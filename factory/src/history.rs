@@ -1,191 +1,158 @@
-//! Disposable query index. Run checkpoints and artifact files remain authoritative.
-use crate::{dashboard, model::*, store::*, stream};
+//! SQL projections for dashboard pages, search, and accounting.
+use crate::{dashboard, db, model::*};
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, path::Path, time::Duration};
+use std::path::Path;
 
-pub fn open(home: &Path) -> Result<Connection> {
-    let path = home.join("history.sqlite3");
-    ensure!(!path.is_symlink(), "invalid history path");
-    let db = Connection::open(path)?;
-    db.busy_timeout(Duration::from_secs(10))?;
-    db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")?;
-    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    ensure!(version <= 1, "history index needs a newer Flowfield");
-    if version == 0 {
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL;
-        BEGIN IMMEDIATE;
-        CREATE TABLE IF NOT EXISTS runs (
-          project TEXT NOT NULL, id TEXT NOT NULL, stamp TEXT NOT NULL, created INTEGER NOT NULL,
-          state TEXT NOT NULL, search TEXT NOT NULL, summary TEXT NOT NULL, PRIMARY KEY(project,id)
-        ) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS recent ON runs(created DESC,id,project);
-        CREATE INDEX IF NOT EXISTS project_history ON runs(project,created DESC,id);
-        CREATE INDEX IF NOT EXISTS inbox ON runs(state,created DESC,id);
-        CREATE TABLE IF NOT EXISTS attempts (
-          project TEXT NOT NULL, id TEXT NOT NULL, ordinal INTEGER NOT NULL,
-          tokens INTEGER, cached INTEGER, reported REAL, estimated REAL, detail TEXT NOT NULL,
-          PRIMARY KEY(project,id,ordinal), FOREIGN KEY(project,id) REFERENCES runs ON DELETE CASCADE
-        ) WITHOUT ROWID;
-        PRAGMA user_version=1; COMMIT;",
-        )?;
-    }
-    Ok(db)
-}
-fn sync_project(db: &Connection, home: &Path, project: &str) -> Result<()> {
-    let mut streams: HashMap<String, Vec<String>> = HashMap::new();
-    if home.join("streams").try_exists()? {
-        for name in stream::names(home)? {
-            let ids: Vec<String> = read(&home.join("streams").join(format!("{name}.json")))?;
-            for id in ids {
-                streams.entry(id).or_default().push(name.clone());
-            }
-        }
-    }
-    let mut previous: HashMap<String, String> = db
-        .prepare("SELECT id,stamp FROM runs WHERE project=?")?
-        .query_map([project], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let rates = blake3::hash(include_bytes!("prices.json"));
-    let mut insert = db.prepare_cached("INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?)")?;
-    let mut attempt = db.prepare_cached("INSERT INTO attempts VALUES (?,?,?,?,?,?,?,?)")?;
-    for entry in fs::read_dir(home.join("runs"))? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let meta = match fs::symlink_metadata(entry.path().join("run.json")) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        };
-        ensure!(meta.is_file(), "invalid run record");
-        let key = entry.file_name();
-        let id = key.to_str().context("run ID")?;
-        let names = streams.remove(id).unwrap_or_default();
-        let stamp = format!(
-            "{}:{}:{}:{}:{}:{rates}:{names:?}",
-            meta.ino(),
-            meta.len(),
-            meta.mtime(),
-            meta.mtime_nsec(),
-            meta.ctime_nsec()
-        );
-        if previous.remove(id).as_ref() == Some(&stamp) {
-            continue;
-        }
-        let r = load(home, id)?;
-        let mut row = dashboard::summarize(&r, now())?;
-        row["streams"] = json!(names);
-        row["project"] = json!((!project.is_empty()).then_some(project));
-        let data = row["attempts"].take();
-        let label = if project.is_empty() {
-            "Default"
-        } else {
-            project
-        };
-        let search = json!([
-            r.plan.title,
-            id,
-            label,
-            row["questions"],
-            names,
-            row["failed"]
-        ])
+fn rates() -> String {
+    blake3::hash(include_bytes!("prices.json"))
+        .to_hex()
         .to_string()
-        .to_lowercase();
-        insert.execute(params![
-            project,
-            id,
-            stamp,
-            r.created_ms,
-            r.state.to_string(),
-            search,
-            row.to_string()
-        ])?;
-        for (i, a) in data.as_array().context("attempts")?.iter().enumerate() {
-            let usage = &a["usage"];
-            let session = &a["session"];
-            attempt.execute(params![
-                project,
-                id,
-                i,
-                usage["total"].as_f64(),
-                usage["cached"].as_f64(),
-                session["reported_usd"].as_f64(),
-                session["api_estimate"]["usd"].as_f64(),
-                a.to_string()
-            ])?;
-        }
-    }
-    for id in previous.keys() {
-        db.execute(
-            "DELETE FROM runs WHERE project=? AND id=?",
-            params![project, id],
-        )?;
-    }
+}
+pub fn save_rates(db: &Connection) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO metadata VALUES ('prices',?)",
+        [rates()],
+    )?;
     Ok(())
 }
-pub fn refresh(db: &mut Connection, home: &Path) -> Result<Value> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut names = vec![];
-    let mut recipes = vec![];
-    sync_project(&tx, home, "")?;
-    dashboard::recipes(home, None, None, &mut recipes)?;
-    let projects = home.join("projects");
-    if projects.try_exists()? {
-        ensure!(
-            projects.symlink_metadata()?.is_dir(),
-            "invalid projects directory"
-        );
-        for entry in fs::read_dir(projects)? {
-            let entry = entry?;
-            let dir = entry.path();
-            if !entry.file_type()?.is_dir() || !dir.join("runs").try_exists()? {
-                continue;
-            }
-            ensure!(
-                dir.join("runs").symlink_metadata()?.is_dir(),
-                "invalid runs directory"
-            );
-            let key = entry.file_name();
-            let project = key.to_str().context("project")?;
-            name(project)?;
-            sync_project(&tx, &dir, project)?;
-            names.push(project.to_owned());
-            dashboard::recipes(&dir, Some(project), None, &mut recipes)?;
-        }
+// A price change only affects projections for runs with worker attempts.
+pub fn update_rates(db: &mut Connection) -> Result<()> {
+    let prior: Option<String> = db
+        .query_row("SELECT value FROM metadata WHERE key='prices'", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if prior.as_deref() == Some(&rates()) {
+        return Ok(());
     }
-    names.sort();
-    tx.execute(
-        "DELETE FROM runs WHERE project<>'' AND project NOT IN (SELECT value FROM json_each(?))",
-        [json!(names).to_string()],
-    )?;
-    tx.commit()?;
-    Ok(json!({"names":names,"recipes":recipes}))
-}
-const FILTER: &str = " WHERE (?1='*' OR project=?1) AND (?2='' OR state=?2)
-  AND NOT EXISTS (SELECT 1 FROM json_each(?3) WHERE instr(search, value)=0)";
-fn terms(q: &str) -> String {
-    json!(q.to_lowercase().split_whitespace().collect::<Vec<_>>()).to_string()
-}
-pub fn list(root: &Path, home: &Path, project: &str, page: u32, q: &str) -> Result<Value> {
-    ensure!(page > 0, "page must be positive");
-    let mut db = open(root)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    sync_project(&tx, home, project)?;
+    let ids = tx
+        .prepare("SELECT DISTINCT project,id FROM attempts")?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (p, id) in ids {
+        project(&tx, &p, &db::run(&tx, &p, &id)?)?;
+    }
+    save_rates(&tx)?;
     tx.commit()?;
-    let mut stmt = db.prepare(&format!(
-        "SELECT id FROM runs{FILTER} ORDER BY created DESC,id LIMIT 50 OFFSET ?4"
-    ))?;
+    Ok(())
+}
+pub fn project(db: &Connection, project: &str, r: &Run) -> Result<()> {
+    let id = r.id.as_str();
+    let names = db::strings(
+        db,
+        "SELECT name FROM streams WHERE project=? AND id=? ORDER BY name",
+        [project, id],
+    )?;
+    let mut attempt = db.prepare_cached("INSERT INTO attempts VALUES (?,?,?,?,?,?,?,?)")?;
+    db.prepare_cached("DELETE FROM attempts WHERE project=? AND id=?")?
+        .execute([project, id])?;
+    let mut row = dashboard::summarize(r, now())?;
+    row["streams"] = json!(names);
+    row["project"] = json!((!project.is_empty()).then_some(project));
+    let data = row["attempts"].take();
+    let label = if project.is_empty() {
+        "Default"
+    } else {
+        project
+    };
+    let search = json!([
+        r.plan.title,
+        id,
+        label,
+        row["questions"],
+        names,
+        row["failed"]
+    ])
+    .to_string()
+    .to_lowercase();
+
+    db.prepare_cached("INSERT OR REPLACE INTO summaries VALUES(?,?,?,?)")?
+        .execute(params![project, id, search, row.to_string()])?;
+    for (i, a) in data.as_array().context("attempts")?.iter().enumerate() {
+        let usage = &a["usage"];
+        let session = &a["session"];
+        attempt.execute(params![
+            project,
+            id,
+            i,
+            usage["total"].as_f64(),
+            usage["cached"].as_f64(),
+            session["reported_usd"].as_f64(),
+            session["api_estimate"]["usd"].as_f64(),
+            a.to_string()
+        ])?;
+    }
+
+    Ok(())
+}
+pub fn recipes(home: &Path, names: &[String]) -> Result<Value> {
+    let mut recipes = vec![];
+    dashboard::recipes(home, None, None, &mut recipes)?;
+    for project in names {
+        crate::model::name(project)?;
+        dashboard::recipes(
+            &home.join("projects").join(project),
+            Some(project),
+            None,
+            &mut recipes,
+        )?;
+    }
+    Ok(json!(recipes))
+}
+// Keep empty searches on the ordered runs indexes. Only text queries need
+// the search projection. Bind every user-supplied value.
+fn filter(project: &str, state: &str, q: &str) -> (String, Vec<String>) {
+    let mut conditions = vec![];
+    let mut values = vec![];
+    if project != "*" {
+        conditions.push("project=?");
+        values.push(project.to_owned());
+    }
+    if !state.is_empty() {
+        conditions.push("state=?");
+        values.push(state.to_owned());
+    }
+    if !q.trim().is_empty() {
+        conditions.push("NOT EXISTS (SELECT 1 FROM json_each(?) WHERE instr(search,value)=0)");
+        values.push(json!(q.to_lowercase().split_whitespace().collect::<Vec<_>>()).to_string());
+    }
+    let clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
+    (clause, values)
+}
+fn from(q: &str) -> &'static str {
+    if q.trim().is_empty() {
+        "runs"
+    } else {
+        "runs JOIN summaries USING(project,id)"
+    }
+}
+pub fn list(home: &Path, page: u32, q: &str) -> Result<Value> {
+    ensure!(page > 0, "page must be positive");
+    let project = db::scope(home)?.1;
+    let conn = db::open(home)?;
+    let db = conn.unchecked_transaction()?;
+    let (clause, values) = filter(project, "", q);
+    let offset = u64::from(page - 1) * 50;
+    let ids = db::strings(
+        &db,
+        &format!(
+            "SELECT id FROM {}{clause} ORDER BY created DESC,id LIMIT 50 OFFSET {offset}",
+            from(q)
+        ),
+        rusqlite::params_from_iter(values),
+    )?;
     let mut rows = vec![];
-    for id in stmt.query_map(
-        params![project, "", terms(q), u64::from(page - 1) * 50],
-        |r| r.get::<_, String>(0),
-    )? {
-        rows.push(crate::summary(home, &load(home, &id?)?));
+    for id in ids {
+        rows.push(crate::summary(home, &db::run(&db, project, &id)?));
     }
     Ok(Value::Array(rows))
 }
@@ -199,7 +166,7 @@ fn decode(s: String) -> Result<Value> {
 pub fn get(db: &Connection, project: &str, id: &str) -> Result<Value> {
     decode(
         db.query_row(
-            "SELECT summary FROM runs WHERE project=? AND id=?",
+            "SELECT summary FROM summaries WHERE project=? AND id=?",
             params![project, id],
             |r| r.get(0),
         )
@@ -214,21 +181,41 @@ pub fn rows(
     offset: usize,
     size: i64,
 ) -> Result<Vec<Value>> {
-    let mut stmt = db.prepare(&format!(
-        "SELECT summary FROM runs{FILTER} ORDER BY created DESC,id,project LIMIT ?4 OFFSET ?5"
-    ))?;
-    stmt.query_map(params![project, state, terms(q), size, offset], |r| {
-        r.get(0)
-    })?
-    .map(|r| decode(r?))
-    .collect()
+    let (clause, values) = filter(project, state, q);
+    let sql = format!(
+        "SELECT summary FROM runs JOIN summaries USING(project,id){clause}
+          ORDER BY created DESC,id,project LIMIT {size} OFFSET {offset}"
+    );
+    db::strings(db, &sql, rusqlite::params_from_iter(values))?
+        .into_iter()
+        .map(decode)
+        .collect()
 }
 pub fn count(db: &Connection, project: &str, state: &str, q: &str) -> Result<usize> {
+    let (clause, values) = filter(project, state, q);
     Ok(db.query_row(
-        &format!("SELECT count(*) FROM runs{FILTER}"),
-        params![project, state, terms(q)],
-        |r| r.get(0),
+        &format!("SELECT count(*) FROM {}{clause}", from(q)),
+        rusqlite::params_from_iter(values),
+        |row| row.get(0),
     )?)
+}
+pub fn stream_rows(db: &Connection, project: &str, name: &str) -> Result<Vec<Value>> {
+    let sql="SELECT summary FROM runs JOIN summaries USING(project,id)
+        WHERE (?1='*' OR project=?1) AND EXISTS
+        (SELECT 1 FROM streams s WHERE s.project=runs.project AND s.id=runs.id AND (?2='' OR name=?2))
+        ORDER BY created DESC,id,project";
+    db::strings(db, sql, [project, name])?
+        .into_iter()
+        .map(decode)
+        .collect()
+}
+pub fn matching(db: &Connection, project: &str, hash: &str) -> Result<Vec<Value>> {
+    let sql = "SELECT summary FROM runs JOIN summaries USING(project,id) WHERE project=?1
+        AND (recipe_hash=?2 OR json_extract(summary,'$.resolvedHash')=?2) ORDER BY created DESC,id";
+    db::strings(db, sql, [project, hash])?
+        .into_iter()
+        .map(decode)
+        .collect()
 }
 pub fn with_attempts(db: &Connection, project: &str, rows: &mut [Value]) -> Result<()> {
     let mut stmt =
@@ -269,7 +256,7 @@ pub fn usage(
         },
     )?;
     let page = n.clamp(1, total.div_ceil(size).max(1));
-    let mut stmt=db.prepare("SELECT summary,detail FROM attempts JOIN runs USING(project,id) WHERE ?1='*' OR project=?1 ORDER BY created DESC,id,project,ordinal LIMIT ?2 OFFSET ?3")?;
+    let mut stmt=db.prepare("SELECT summary,detail FROM attempts JOIN runs USING(project,id) JOIN summaries USING(project,id) WHERE ?1='*' OR project=?1 ORDER BY created DESC,id,project,ordinal LIMIT ?2 OFFSET ?3")?;
     let mut rows = vec![];
     for row in stmt.query_map(params![project, size, (page - 1) * size], |r| {
         Ok((r.get(0)?, r.get::<_, String>(1)?))

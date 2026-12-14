@@ -1,51 +1,39 @@
 //! A workstream is an ordered, deduplicated set of run references, never a second owner.
-use crate::{model::*, store::*};
+use crate::db;
+use crate::model::*;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::path::Path;
 
 pub fn names(home: &Path) -> Result<Vec<String>> {
-    let mut names = vec![];
-    for f in fs::read_dir(home.join("streams"))? {
-        let path = f?.path();
-        if path.extension().is_some_and(|s| s == "json") {
-            let k = path
-                .file_stem()
-                .and_then(|k| k.to_str())
-                .context("stream name")?;
-            name(k)?;
-            names.push(k.to_string());
-        }
-    }
-    names.sort();
-    Ok(names)
+    db::strings(
+        &db::open(home)?,
+        "SELECT DISTINCT name FROM streams WHERE project=? ORDER BY name",
+        [db::scope(home)?.1],
+    )
 }
 pub fn group(home: &Path, key: &str, add: &[String]) -> Result<Vec<Run>> {
     name(key)?;
-    let _lock = lock(&home.join("locks").join(format!("stream.{key}")))?.context("stream busy")?;
-    let path = home.join("streams").join(format!("{key}.json"));
-    let mut ids: Vec<String> = if path.try_exists()? {
-        ensure!(
-            names(home)?.iter().any(|k| k == key),
-            "stream name must match case"
-        );
-        read(&path)?
-    } else {
-        ensure!(!add.is_empty(), "new stream requires a run ID");
-        vec![]
-    };
-    for id in add {
-        if !ids.contains(id) {
-            ids.push(id.clone());
-        }
-    }
-    let mut items: Vec<_> = ids.iter().map(|id| load(home, id)).collect::<Result<_>>()?;
     if !add.is_empty() {
-        save(&path, &ids)?;
-        crate::store::changed(home);
+        db::write(home, |tx, p| {
+            for id in add {
+                if tx.execute("INSERT OR IGNORE INTO streams VALUES(?,?,?)", [p, key, id])? != 0 {
+                    crate::history::project(tx, p, &db::run(tx, p, id)?)?;
+                }
+            }
+            Ok(())
+        })?;
     }
-    items.sort_by_key(|r| std::cmp::Reverse(r.created_ms));
-    Ok(items)
+    let conn = db::open(home)?;
+    let tx = conn.unchecked_transaction()?;
+    let p = db::scope(home)?.1;
+    let ids = db::strings(
+        &tx,
+        "SELECT id FROM streams JOIN runs USING(project,id) WHERE project=? AND name=? ORDER BY created DESC,id",
+        [p, key],
+    )?;
+    ensure!(!ids.is_empty(), "new stream requires a run ID");
+    ids.iter().map(|id| db::run(&tx, p, id)).collect()
 }
 pub fn usage(items: &[Run]) -> Value {
     crate::agent::aggregate(items.iter())
@@ -94,34 +82,18 @@ pub struct Deliveries {
     confirmed: usize,
 }
 pub fn deliveries(home: &Path) -> Result<std::collections::HashMap<String, Deliveries>> {
-    let dir = home.join("deliveries");
-    let mut table = std::collections::HashMap::<String, Deliveries>::new();
-    if dir.try_exists()? {
-        ensure!(
-            dir.symlink_metadata()?.is_dir(),
-            "invalid delivery directory"
+    let mut table = std::collections::HashMap::new();
+    let conn = db::open(home)?;
+    let mut stmt=conn.prepare("SELECT json_extract(data,'$.binding.run'),count(*) FILTER (WHERE json_type(data,'$.result')='null'),count(*) FILTER (WHERE json_type(data,'$.result')='text') FROM records WHERE project=? AND kind='deliveries' GROUP BY 1")?;
+    let mut rows = stmt.query([db::scope(home)?.1])?;
+    while let Some(row) = rows.next()? {
+        table.insert(
+            row.get(0)?,
+            Deliveries {
+                pending: row.get(1)?,
+                confirmed: row.get(2)?,
+            },
         );
-        for item in fs::read_dir(dir)? {
-            let p = item?.path();
-            if !p.extension().is_some_and(|s| s == "json") {
-                continue;
-            }
-            ensure!(p.symlink_metadata()?.is_file(), "invalid delivery receipt");
-            let d: Value = read(&p)?;
-            let counts = table
-                .entry(
-                    d["binding"]["run"]
-                        .as_str()
-                        .context("delivery run")?
-                        .to_owned(),
-                )
-                .or_default();
-            if d["result"].is_string() {
-                counts.confirmed += 1
-            } else {
-                counts.pending += 1
-            }
-        }
     }
     Ok(table)
 }

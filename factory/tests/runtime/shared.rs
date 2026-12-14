@@ -1,5 +1,4 @@
 use super::*;
-use std::path::PathBuf;
 fn text(v: &Value) -> &str {
     v.as_str().unwrap()
 }
@@ -71,10 +70,12 @@ fn registered_events_are_typed_immutable_and_shared() {
     let replay = ff(d, &["repeat", created, "--allow-local"], 0);
     assert_eq!(replay["event_hash"], initial["result"]["event_hash"]);
     ff(d, &["verify-store"], 0);
-    let record = d.join("runs").join(created).join("run.json");
-    let mut value: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-    value["input"]["data"]["revision"] = json!("different");
-    fs::write(record, value.to_string()).unwrap();
+    super::database(d)
+        .execute(
+            "UPDATE runs SET input=json_set(input,'$.data.revision','different') WHERE id=?",
+            [created],
+        )
+        .unwrap();
     ff(d, &["repeat", created, "--allow-local"], 2);
     ff(d, &["verify-store"], 1);
 }
@@ -203,10 +204,9 @@ fn changed_policy_blocks_stale_answers_and_delivery() {
     let next = ff(d, &["apply", &p], 3);
     assert_ne!(r["policy"], next["policy"]);
     ff(d, &["answer", text(&next["id"]), "review", "yes"], 0);
-    let path = d.join("runs").join(prior).join("run.json");
-    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    record["ended_ms"] = json!(1);
-    fs::write(path, record.to_string()).unwrap();
+    super::database(d)
+        .execute("UPDATE runs SET ended=1 WHERE id=?", [prior])
+        .unwrap();
     assert_eq!(ff(d, &["retention"], 0)["expired"], json!([prior]));
     ff(d, &["retention", "--apply"], 0);
     ff(d, &["verify-store"], 0);
@@ -297,18 +297,12 @@ fn queued_work_can_resume_but_lost_work_needs_reconciliation() {
     let d = root.path();
     let r = ff(d, &["run", "--allow-local", "--", "true"], 0);
     let id = text(&r["id"]);
-    let path: PathBuf = d.join("runs").join(id).join("run.json");
-    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    record["state"] = json!("queued");
-    record["results"] = json!({});
-    record["ended_ms"] = Value::Null;
-    fs::write(&path, record.to_string()).unwrap();
-    fs::rename(path.parent().unwrap().join("steps"), d.join("old-steps")).unwrap();
+    super::clear_outcomes(d, id, "queued");
+    fs::rename(d.join("runs").join(id).join("steps"), d.join("old-steps")).unwrap();
     assert_eq!(ff(d, &["queue"], 0)[0]["action"], "resume");
     ff(d, &["resume-queued", id], 0);
     ff(d, &["resume-queued", id], 2);
-    record["state"] = json!("running");
-    fs::write(&path, record.to_string()).unwrap();
+    super::clear_outcomes(d, id, "running");
     ff(d, &["resume-queued", id], 2);
     ff(d, &["recover", id, "--confirm-clean"], 0);
     ff(d, &["repeat", id, "--allow-local"], 2);

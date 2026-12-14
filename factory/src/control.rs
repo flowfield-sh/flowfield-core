@@ -95,6 +95,13 @@ pub fn project(root: &Path, project: Option<&str>) -> Result<PathBuf> {
     );
     Ok(home)
 }
+pub fn detail(home: &Path, r: &Run) -> Result<Value> {
+    let mut v = summary(home, r);
+    v["revision"] = json!(revision(r)?);
+    v["plan"] = r.plan.definition();
+    v["resolvedHash"] = json!(library::hash_plan(&r.plan)?);
+    Ok(v)
+}
 pub fn revision(r: &Run) -> Result<String> {
     Ok(blake3::hash(&serde_json::to_vec(r)?).to_hex().to_string())
 }
@@ -123,28 +130,14 @@ impl Action {
         )
     }
     pub fn execute(self, home: &Path) -> Result<Value> {
-        self.execute_in(home, home, None)
-    }
-    pub fn execute_in(self, home: &Path, root: &Path, project: Option<&str>) -> Result<Value> {
         Ok(match self {
             Self::Overview => crate::dashboard::data(home, true, false, None, None)?,
-            Self::List { page, query } => crate::history::list(
-                root,
-                home,
-                project.unwrap_or_default(),
-                page.unwrap_or(1),
-                query.as_deref().unwrap_or(""),
-            )?,
+            Self::List { page, query } => {
+                crate::history::list(home, page.unwrap_or(1), query.as_deref().unwrap_or(""))?
+            }
             Self::Streams => crate::stream::summaries(home)?,
             Self::Show { id } => summary(home, &load(home, &id)?),
-            Self::Detail { id } => {
-                let r = load(home, &id)?;
-                let mut v = summary(home, &r);
-                v["revision"] = json!(revision(&r)?);
-                v["plan"] = r.plan.definition();
-                v["resolvedHash"] = json!(library::hash_plan(&r.plan)?);
-                v
-            }
+            Self::Detail { id } => detail(home, &load(home, &id)?)?,
             Self::Plan { reference } => {
                 ensure!(reference.starts_with('@'), "use a saved recipe reference");
                 library::resolve(home, Path::new(&reference), None, None, "HEAD")?

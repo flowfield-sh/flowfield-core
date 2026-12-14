@@ -1,12 +1,8 @@
 //! Live history and portable exports. Only summary fields cross the boundary into the dashboard.
 use crate::{agent, model::*, report, session, store::*, stream};
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub fn summarize(r: &Run, at: u64) -> Result<Value> {
     let attempts:Vec<_>=agent::attempts(r).map(|(s,o)|{
@@ -59,43 +55,25 @@ pub fn summarize(r: &Run, at: u64) -> Result<Value> {
             "activeWorkers":r.plan.steps.iter().any(|s|s.agent.is_some() && r.results.get(&s.id).is_some_and(|o|o.state==State::Running)),"failed":failed,"questions":questions,"attempts":attempts}),
     )
 }
-fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>, at: u64) -> Result<()> {
+fn collect(root: &Path, project: Option<&str>, rows: &mut Vec<Value>) -> Result<()> {
     let prefix = project
         .map(|n| format!("projects/{n}/"))
         .unwrap_or_default();
-    let mut streams: HashMap<String, Vec<String>> = HashMap::new();
-    if root.join("streams").try_exists()? {
-        for k in stream::names(root)? {
-            let ids: Vec<String> = read(&root.join("streams").join(format!("{k}.json")))?;
-            for id in ids {
-                streams.entry(id).or_default().push(k.clone())
-            }
-        }
-    }
+    let conn = crate::db::open(root)?;
+    let tx = conn.unchecked_transaction()?;
+    let p = crate::db::scope(root)?.1;
     let deliveries = stream::deliveries(root)?;
-    for entry in fs::read_dir(root.join("runs"))? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let path = entry.path().join("run.json");
-        let meta = match fs::symlink_metadata(&path) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-        };
-        ensure!(meta.is_file(), "Invalid run record");
-        let key = entry.file_name();
-        let id = key.to_str().context("run ID")?;
-        let r = load(root, id)?;
-        let mut row = summarize(&r, at)?;
-        row["streams"] = json!(streams.remove(id).unwrap_or_default());
+    let mut items = crate::history::rows(&tx, p, "", "", 0, -1)?;
+    crate::history::with_attempts(&tx, p, &mut items)?;
+    for mut row in items {
+        let id = row["id"].as_str().unwrap().to_owned();
         row["project"] = json!(project);
-        row["deliveries"] = json!(deliveries.get(id));
-        let dir = crate::engine::directory(root, &r);
+        row["deliveries"] = json!(deliveries.get(&id));
+        let dir = root.join("runs").join(&id);
         row["report"] = json!(
-            (!r.state.active() && dir.join("report.html").try_exists()?)
-                .then(|| format!("{prefix}runs/{id}/report.html"))
+            (!matches!(row["state"].as_str(), Some("queued" | "running"))
+                && dir.join("report.html").try_exists()?)
+            .then(|| format!("{prefix}runs/{id}/report.html"))
         );
         rows.push(row);
     }
@@ -136,35 +114,18 @@ pub fn data(
     if refresh {
         report::board(home, true)?;
     }
-    collect(home, None, &mut rows, at)?;
-    let projects_dir = home.join("projects");
-    if projects && projects_dir.try_exists()? {
-        ensure!(
-            projects_dir.symlink_metadata()?.is_dir(),
-            "invalid projects directory"
-        );
-        for e in fs::read_dir(projects_dir)? {
-            let e = e?;
-            if !e.file_type()?.is_dir() {
-                continue;
-            }
-            let p = e.path();
-            if !p.join("runs").try_exists()? {
-                continue;
-            }
-            ensure!(
-                p.join("runs").symlink_metadata()?.is_dir(),
-                "invalid project runs directory"
-            );
-            let k = e.file_name();
-            let k = k.to_str().context("project name")?;
+    collect(home, None, &mut rows)?;
+    if projects && crate::db::scope(home)?.1.is_empty() {
+        for project in crate::db::projects(&crate::db::open(home)?)? {
+            let k = &project;
             name(k)?;
+            let p = home.join("projects").join(k);
             names.push(k.to_string());
             if refresh {
                 report::board(&p, true)?;
             }
             recipes(&p, Some(k), None, &mut library)?;
-            collect(&p, Some(k), &mut rows, at)?;
+            collect(&p, Some(k), &mut rows)?;
         }
     }
     rows.sort_by(|a, b| {

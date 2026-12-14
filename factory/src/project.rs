@@ -1,11 +1,10 @@
-//! Optional controller settings. Each project uses a separate store and lock namespace.
+//! Optional controller settings. Projects have separate row and lock namespaces.
 use crate::{maintenance, model::*, store::*};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -22,12 +21,7 @@ struct Project {
 }
 
 fn config(home: &Path) -> Result<Project> {
-    let path = home.join("project.json");
-    if path.try_exists()? {
-        read(&path)
-    } else {
-        Ok(Project::default())
-    }
+    Ok(crate::db::get(home, "project", "")?.unwrap_or_default())
 }
 
 pub fn configure(
@@ -73,7 +67,7 @@ pub fn configure(
         cfg.policy = Some(p.canonicalize()?);
     }
     if update {
-        save(&home.join("project.json"), &cfg)?;
+        crate::db::set(home, "project", "", &cfg)?;
     }
     Ok(
         json!({"parallel":cfg.parallel,"log_bytes":cfg.log_bytes,"owner":cfg.owner,"containers_only":cfg.containers_only,"keep_days":cfg.keep_days,"policy":cfg.policy,"policy_hash":fingerprint(home)?}),
@@ -128,16 +122,13 @@ pub fn retention(home: &Path, apply: bool) -> Result<Value> {
         .keep_days
         .context("set project --keep-days first")?;
     let cutoff = now().saturating_sub(days * 86_400_000);
-    let mut expired = vec![];
-    for r in runs(home)? {
-        if r.state.active() || r.state == State::Waiting || !r.ended_ms.is_some_and(|t| t <= cutoff)
-        {
-            continue;
+    let expired=crate::db::strings(&crate::db::open(home)?,
+        "SELECT id FROM runs WHERE project=? AND ended<=? AND state NOT IN ('queued','running','waiting')
+         ORDER BY created DESC,id", rusqlite::params![crate::db::scope(home)?.1,cutoff])?;
+    if apply {
+        for id in &expired {
+            maintenance::clean(home, id)?;
         }
-        if apply {
-            maintenance::clean(home, &r.id)?;
-        }
-        expired.push(r.id);
     }
     Ok(json!({"keep_days":days,"expired":expired,"cleaned_scratch":apply}))
 }
@@ -154,12 +145,16 @@ pub fn budget(
     claim: Option<(&str, &str)>,
 ) -> Result<Value> {
     name(key)?;
-    let _guard = lock(&home.join("locks").join(format!("budget.{key}")))?.context("budget busy")?;
-    let dir = home.join("budgets");
-    fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{key}.json"));
-    let mut b: Budget = if path.try_exists()? {
-        let b: Budget = read(&path)?;
+    crate::db::write(home, |tx, p| budget_in(tx, p, key, limit, claim))
+}
+fn budget_in(
+    tx: &rusqlite::Connection,
+    p: &str,
+    key: &str,
+    limit: Option<u32>,
+    claim: Option<(&str, &str)>,
+) -> Result<Value> {
+    let mut b = if let Some(b) = crate::db::record::<Budget>(tx, p, "budgets", key)? {
         ensure!(
             limit.is_none_or(|n| n == b.limit),
             "budget limit is fixed. Use a new name"
@@ -193,16 +188,16 @@ pub fn budget(
         }
     }
     if fresh || limit.is_some() {
-        save(&path, &b)?;
+        crate::db::put(tx, p, "budgets", key, &b)?;
     }
     Ok(
         json!({"budget":key,"limit":b.limit,"attempts":b.attempts,"remaining":b.limit as usize-b.attempts.len(),"reserved":fresh}),
     )
 }
 
-pub fn reserve(home: &Path, key: &str, id: &str, kind: &str) -> Result<()> {
+pub fn reserve(tx: &rusqlite::Connection, p: &str, key: &str, id: &str) -> Result<()> {
     ensure!(
-        budget(home, key, None, Some((id, kind)))?["reserved"] == true,
+        budget_in(tx, p, key, None, Some((id, "run")))?["reserved"] == true,
         "attempt already reserved"
     );
     Ok(())
@@ -211,7 +206,7 @@ pub fn reserve(home: &Path, key: &str, id: &str, kind: &str) -> Result<()> {
 pub fn verify_budget(home: &Path, r: &Run) -> Result<()> {
     if let Some(key) = &r.budget {
         name(key)?;
-        let b: Budget = read(&home.join("budgets").join(format!("{key}.json")))?;
+        let b: Budget = crate::db::get(home, "budgets", key)?.context("missing budget")?;
         ensure!(
             (1..=10000).contains(&b.limit)
                 && b.attempts.len() <= b.limit as usize

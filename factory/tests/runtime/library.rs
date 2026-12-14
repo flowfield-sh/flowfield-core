@@ -81,14 +81,7 @@ fn recipes_are_immutable_and_never_grant_authority() {
             .unwrap()
             .contains("private-argument")
     );
-    let entry = d.join("recipes/check.json");
-    fs::write(
-        &entry,
-        fs::read_to_string(&entry)
-            .unwrap()
-            .replace("private-argument", "changed"),
-    )
-    .unwrap();
+    super::database(d).execute("UPDATE records SET data=replace(data,'private-argument','changed') WHERE kind='recipes' AND key='check'",[]).unwrap();
     ff(d, &["plan", old], 2);
     ff(d, &["verify-store"], 1);
 }

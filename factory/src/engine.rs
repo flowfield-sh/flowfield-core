@@ -30,6 +30,47 @@ pub fn create(
     event: Option<serde_json::Value>,
     budget: Option<&str>,
 ) -> Result<Run> {
+    prepare(home, plan, source, local, agents, event, budget)?.publish(home)
+}
+pub struct Staged {
+    dir: tempfile::TempDir,
+    pub run: Run,
+}
+impl Staged {
+    fn publish(self, home: &Path) -> Result<Run> {
+        self.commit(home, |_, _, _| Ok(()))
+    }
+    pub fn commit(
+        mut self,
+        home: &Path,
+        extra: impl FnOnce(&rusqlite::Connection, &str, &Run) -> Result<()>,
+    ) -> Result<Run> {
+        let r = &mut self.run;
+        transitions(home, r);
+        // Make the snapshot available before its row becomes visible. A crash can
+        // leave an unreferenced directory, never a runnable entry without a source.
+        let target = directory(home, r);
+        crate::db::write(home, |tx, p| {
+            if let Some(key) = &r.budget {
+                crate::project::reserve(tx, p, key, &r.id)?;
+            }
+            crate::db::insert(tx, p, r)?;
+            extra(tx, p, r)?;
+            fs::rename(self.dir.path(), target)?;
+            Ok(())
+        })?;
+        Ok(self.run)
+    }
+}
+pub fn prepare(
+    home: &Path,
+    plan: Plan,
+    source: Source<'_>,
+    local: bool,
+    agents: usize,
+    event: Option<serde_json::Value>,
+    budget: Option<&str>,
+) -> Result<Staged> {
     let parent = match source {
         Source::Frozen(r) => Some(r),
         _ => None,
@@ -81,7 +122,8 @@ pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
         fs::create_dir(&source)?;
         fs::write(source.join(&name), data)?;
         Ok((format!("stdin/{name}"), tree(&source)?))
-    })
+    })?
+    .publish(home)
 }
 
 pub fn import(
@@ -122,7 +164,8 @@ pub fn import(
             write("removals", &key, hash.as_bytes())?;
         }
         Ok((origin, tree(&source)?))
-    })
+    })?
+    .publish(home)
 }
 
 #[derive(Default)]
@@ -139,7 +182,7 @@ fn stage(
     agents: usize,
     setup: Setup<'_>,
     prepare: impl FnOnce(&Path) -> Result<(String, String)>,
-) -> Result<Run> {
+) -> Result<Staged> {
     let Setup {
         parent,
         input,
@@ -194,7 +237,7 @@ fn stage(
     for agent in plan.steps.iter().filter_map(|s| s.agent.as_ref()) {
         agent.verify_context(&tmp.path().join("source"), None)?;
     }
-    let mut r = Run {
+    let r = Run {
         decisions: vec![],
         id,
         actor: std::env::var("USER").unwrap_or_else(|_| "local".into()),
@@ -212,22 +255,20 @@ fn stage(
         results: Default::default(),
         events: vec![],
     };
-    checkpoint(&tmp.path().join("run.json"), &mut r)?;
-    if let Some(key) = budget {
-        crate::project::reserve(home, key, &r.id, "run")?;
-    }
-    fs::rename(tmp.path(), home.join("runs").join(&r.id))?;
-    crate::store::changed(home);
-    Ok(r)
+    Ok(Staged { dir: tmp, run: r })
 }
 pub fn directory(home: &Path, r: &Run) -> PathBuf {
     home.join("runs").join(&r.id)
 }
 pub fn spawn(home: &Path, r: &Run) -> Result<()> {
     let f = File::create(directory(home, r).join("supervisor.log"))?;
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg("--home")
-        .arg(home)
+    let (root, project) = crate::db::scope(home)?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg("--home").arg(root);
+    if !project.is_empty() {
+        command.args(["--project", project]);
+    }
+    let mut child = command
         .args(["drive", &r.id])
         .stdin(Stdio::null())
         .stdout(Stdio::from(f.try_clone()?))
@@ -340,7 +381,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         }
         r.ended_ms = Some(now());
         r.state = State::Declined;
-        checkpoint(&dir.join("run.json"), &mut r)?;
+        checkpoint(home, &mut r)?;
         report::render(&dir, &r)?;
         return Ok(r);
     }
@@ -348,9 +389,8 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     for sig in [libc::SIGINT, libc::SIGTERM] {
         signal_hook::flag::register(sig, cancel.clone())?;
     }
-    let record = dir.join("run.json");
     r.state = State::Running;
-    checkpoint(&record, &mut r)?;
+    checkpoint(home, &mut r)?;
     let plan = r.plan.clone();
     let parallel = crate::project::parallel(home)?;
     let mut workers = vec![];
@@ -434,10 +474,10 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 pending.note = q.clone();
                 r.results.insert(step.id.clone(), pending);
                 r.state = State::Waiting;
-                checkpoint(&record, &mut r)?;
+                checkpoint(home, &mut r)?;
                 report::render(&dir, &r)?;
                 if dir.join("stop").exists() {
-                    return stop_waiting(&dir, r);
+                    return stop_waiting(home, &dir, r);
                 }
                 return Ok(r);
             }
@@ -494,7 +534,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 wait.elapsed_ms = now().saturating_sub(wait.since_ms);
             }
             r.results.insert(step.id.clone(), active);
-            checkpoint(&record, &mut r)?;
+            checkpoint(home, &mut r)?;
             let (step, dir, run, cancel, tx) = (
                 step.clone(),
                 dir.clone(),
@@ -512,7 +552,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             }));
         }
         if dirty {
-            checkpoint(&record, &mut r)?;
+            checkpoint(home, &mut r)?;
         }
         if r.results.len() == r.plan.steps.len() && !r.results.values().any(|o| o.state.active()) {
             break;
@@ -521,7 +561,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             out.resource_wait = r.results.remove(&k).and_then(|o| o.resource_wait);
             let step = dir.join("steps").join(&k);
             r.results.insert(k, out);
-            checkpoint(&record, &mut r)?;
+            checkpoint(home, &mut r)?;
             crate::logs::cleanup(&step);
         }
     }
@@ -542,7 +582,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
         State::Failed
     };
     let rendered = report::render(&dir, &r);
-    checkpoint(&record, &mut r)?;
+    checkpoint(home, &mut r)?;
     rendered?;
     Ok(r)
 }
@@ -593,7 +633,7 @@ pub fn answer(
         }
         if verdict == Verdict::Hold {
             o.note = "On hold".into();
-            checkpoint(&dir.join("run.json"), &mut r)?;
+            checkpoint(home, &mut r)?;
             report::render(&dir, &r)?;
             return Ok(r);
         }
@@ -615,11 +655,11 @@ pub fn answer(
         std::env::var("USER").unwrap_or_else(|_| "local".into())
     );
     r.state = State::Queued;
-    checkpoint(&dir.join("run.json"), &mut r)?;
+    checkpoint(home, &mut r)?;
     Ok(r)
 }
 
-fn stop_waiting(dir: &Path, mut r: Run) -> Result<Run> {
+fn stop_waiting(home: &Path, dir: &Path, mut r: Run) -> Result<Run> {
     for s in &r.plan.steps {
         let outcome = r
             .results
@@ -634,7 +674,7 @@ fn stop_waiting(dir: &Path, mut r: Run) -> Result<Run> {
     r.ended_ms = Some(now());
     r.state = State::Stopped;
     let rendered = report::render(dir, &r);
-    checkpoint(&dir.join("run.json"), &mut r)?;
+    checkpoint(home, &mut r)?;
     rendered?;
     Ok(r)
 }
@@ -656,7 +696,7 @@ pub fn stop(home: &Path, id: &str, actor: &str) -> Result<serde_json::Value> {
         guard.lock()?;
         let r = load(home, id)?;
         if r.state == State::Waiting {
-            return Ok(crate::summary(home, &stop_waiting(&dir, r)?));
+            return Ok(crate::summary(home, &stop_waiting(home, &dir, r)?));
         }
     }
     Ok(serde_json::json!({"stop_requested":id}))

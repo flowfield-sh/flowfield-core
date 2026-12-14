@@ -163,7 +163,7 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     }
     r.state = State::Interrupted;
     r.ended_ms = Some(now());
-    checkpoint(&dir.join("run.json"), &mut r)?;
+    checkpoint(home, &mut r)?;
     for id in r.results.keys() {
         name(id)?;
         crate::logs::cleanup(&dir.join("steps").join(id));

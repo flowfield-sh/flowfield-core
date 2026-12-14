@@ -270,29 +270,34 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
     Ok((source, tree(&src)?))
 }
 pub fn load(home: &Path, key: &str) -> Result<Run> {
+    crate::db::load(home, key)
+}
+pub fn validate(key: &str, r: &Run) -> Result<()> {
     ensure!(
         key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid run ID"
     );
-    let r: Run = read(&home.join("runs").join(key).join("run.json"))?;
     ensure!(
         r.snapshot.len() == 64 && r.snapshot.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid source hash"
     );
     ensure!(r.id == key, "run ID mismatch");
     crate::intake::verify(&r.plan, r.input.as_ref())?;
-    Ok(r)
+    Ok(())
 }
 pub fn runs(home: &Path) -> Result<Vec<Run>> {
-    let mut out = vec![];
-    for e in fs::read_dir(home.join("runs"))? {
-        let e = e?;
-        if e.path().join("run.json").is_file() {
-            out.push(load(home, &e.file_name().to_string_lossy())?);
-        }
-    }
-    out.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(a.id.cmp(&b.id)));
-    Ok(out)
+    use crate::db;
+    let conn = db::open(home)?;
+    let tx = conn.unchecked_transaction()?;
+    let p = db::scope(home)?.1;
+    db::strings(
+        &tx,
+        "SELECT id FROM runs WHERE project=? ORDER BY created DESC,id",
+        [p],
+    )?
+    .iter()
+    .map(|id| db::run(&tx, p, id))
+    .collect()
 }
 pub fn lock(p: &Path) -> Result<Option<File>> {
     let f = File::options()
@@ -333,11 +338,13 @@ pub fn artifact_path(dir: &Path, r: &Run, step: &str, artifact: &str) -> Result<
 }
 
 /// Persist transitions in the same atomic record as the state they describe.
-pub fn checkpoint(path: &Path, r: &mut Run) -> Result<()> {
+pub fn checkpoint(home: &Path, r: &mut Run) -> Result<()> {
+    transitions(home, r);
+    crate::db::write(home, |tx, p| crate::db::checkpoint(tx, p, r))
+}
+pub fn transitions(home: &Path, r: &mut Run) {
     let at_ms = now();
-    let stop_actor = path
-        .parent()
-        .and_then(|dir| fs::read_to_string(dir.join("stop")).ok());
+    let stop_actor = fs::read_to_string(crate::engine::directory(home, r).join("stop")).ok();
     let mut latest = std::collections::HashMap::new();
     for e in &r.events {
         latest.insert(e.step.clone(), e.state);
@@ -360,34 +367,4 @@ pub fn checkpoint(path: &Path, r: &mut Run) -> Result<()> {
         record(Some(k.clone()), o.state)
     }
     record(None, r.state);
-    save(path, r)?;
-    if let Some(runs) = path.ancestors().nth(2).filter(|p| p.ends_with("runs"))
-        && let Some(home) = runs.parent()
-    {
-        changed(home);
-    }
-    Ok(())
-}
-
-/// Only touch an existing service marker. A missing service cannot fail a save.
-/// Project supervisors can run as separate processes from the parent service.
-pub fn changed(home: &Path) {
-    use std::os::unix::fs::OpenOptionsExt;
-    let touch = |root: &Path| {
-        if let Ok(f) = File::options()
-            .write(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(root.join("locks/service"))
-        {
-            let _ = f.set_modified(std::time::SystemTime::now());
-        }
-    };
-    touch(home);
-    if let Some(parent) = home
-        .parent()
-        .filter(|p| p.ends_with("projects"))
-        .and_then(Path::parent)
-    {
-        touch(parent)
-    }
 }

@@ -196,21 +196,22 @@ fn request_key_survives_a_missing_latest_receipt() {
     let a = dispatch("first");
     let id = a["id"].as_str().unwrap();
     ff(d, &["wait", id, "--seconds", "4"], 0);
-    let receipt = fs::read_dir(d.join("requests"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    fs::remove_file(&receipt).unwrap();
+    let db = super::database(d);
+    db.execute("DELETE FROM requests", []).unwrap();
     ff(d, &["pause", "checks"], 0);
     assert_eq!(dispatch("first")["id"], id);
-    assert!(receipt.exists());
-    fs::write(&receipt, original["id"].to_string()).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE requests SET id=?",
+            [original["id"].as_str().unwrap()]
+        )
+        .unwrap(),
+        1
+    );
     ff(d, &["dispatch", "checks", "--key", "first"], 2);
     assert!(ff(d, &["catalog"], 0)[0].get("last_request").is_none());
     ff(d, &["resume", "checks"], 0);
-    fs::remove_file(receipt).unwrap();
+    db.execute("DELETE FROM requests", []).unwrap();
     let b = dispatch("second");
     assert_eq!(dispatch("first")["id"], id);
     ff(d, &["wait", b["id"].as_str().unwrap(), "--seconds", "4"], 0);

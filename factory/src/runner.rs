@@ -81,10 +81,15 @@ pub fn preflight(plan: &Plan) -> Result<()> {
 
 pub fn queue(home: &Path) -> Result<Value> {
     let mut rows = vec![];
-    for r in runs(home)? {
-        if !r.state.active() {
-            continue;
-        }
+    let conn = crate::db::open(home)?;
+    let tx = conn.unchecked_transaction()?;
+    let p = crate::db::scope(home)?.1;
+    for id in crate::db::strings(
+        &tx,
+        "SELECT id FROM runs WHERE project=? AND state IN ('queued','running') ORDER BY created DESC,id",
+        [p],
+    )? {
+        let r = crate::db::run(&tx, p, &id)?;
         let dir = engine::directory(home, &r);
         let live = lock(&dir.join("owner"))?.is_none();
         let mut leased = vec![];
@@ -118,10 +123,12 @@ pub fn reconcile(home: &Path, id: &str, note: &str) -> Result<Value> {
     );
     let dir = engine::directory(home, &r);
     let _owner = lock(&dir.join("owner"))?.ok_or_else(|| anyhow::anyhow!("supervisor active"))?;
-    let path = dir.join("reconciled.json");
-    ensure!(!path.try_exists()?, "reconciliation already recorded");
+    ensure!(
+        crate::db::get::<Value>(home, "reconciled", id)?.is_none(),
+        "reconciliation already recorded"
+    );
     let receipt = json!({"run":id,"note":note,"at_ms":now()});
-    save(&path, &receipt)?;
+    crate::db::set(home, "reconciled", id, &receipt)?;
     Ok(receipt)
 }
 
@@ -180,18 +187,14 @@ pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
     name(&a.name)?;
     name(&a.key)?;
     let data = crate::intake::read(a.event.as_deref())?;
-    let dir = home.join("routes");
-    std::fs::create_dir_all(&dir)?;
     let id = blake3::hash(&serde_json::to_vec(&(&a.name, &a.key))?).to_hex();
-    let path = dir.join(format!("{id}.json"));
     let _guard =
         lock(&home.join("locks").join(format!("route.{id}")))?.context("routing in progress")?;
     let binding = blake3::hash(&serde_json::to_vec(&(&a.os, &a.arch, a.gpu, &data))?)
         .to_hex()
         .to_string();
     let cfg = a.ssh_config.as_deref();
-    let host = if path.try_exists()? {
-        let receipt: Value = read(&path)?;
+    let host = if let Some(receipt) = crate::db::get::<Value>(home, "routes", &id)? {
         ensure!(
             receipt["binding"] == binding,
             "route key belongs to another request"
@@ -230,7 +233,7 @@ pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
             selected.context("no available controller matched the workflow and requirements")?;
         // Persist before the one side-effecting call. Lost replies never cause a
         // second controller to pick up the job after a retry from this store.
-        save(&path, &json!({"host":host,"binding":binding}))?;
+        crate::db::set(home, "routes", &id, &json!({"host":host,"binding":binding}))?;
         host
     };
     let mut result = remote(

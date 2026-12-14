@@ -12,23 +12,11 @@ use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::process::CommandExt,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
-    sync::OnceLock,
     time::Duration,
 };
 
-static SCOPE: OnceLock<(PathBuf, String)> = OnceLock::new();
-pub fn scope(root: &Path, name: &str, home: &Path) -> Result<()> {
-    let root = root.canonicalize()?;
-    ensure!(
-        crate::control::project(&root, Some(name))? == home,
-        "project path changed"
-    );
-    SCOPE
-        .set((root, name.to_string()))
-        .map_err(|_| anyhow::anyhow!("scope already set"))
-}
 #[derive(Serialize, Deserialize)]
 pub struct Endpoint {
     pub port: u16,
@@ -82,16 +70,14 @@ pub fn active(root: &Path) -> Result<Option<Endpoint>> {
     Ok(Some(read(&f)?))
 }
 pub fn connected(home: &Path) -> Result<bool> {
-    Ok(active(SCOPE.get().map_or(home, |p| p.0.as_path()))?.is_some())
+    Ok(active(crate::db::scope(home)?.0)?.is_some())
 }
 pub fn request(home: &Path, action: Action) -> Result<Value> {
-    let (root, project) = SCOPE
-        .get()
-        .map_or((home, None), |(p, n)| (p.as_path(), Some(n.clone())));
+    let (root, project) = crate::db::scope(home)?;
     if let Some(server) = active(root)? {
-        server.call(project, action)
+        server.call((!project.is_empty()).then(|| project.to_owned()), action)
     } else {
-        action.execute_in(home, root, project.as_deref())
+        action.execute(home)
     }
 }
 #[derive(clap::Subcommand)]
@@ -161,7 +147,7 @@ fn start(root: &Path, port: u16) -> Result<Endpoint> {
     anyhow::bail!("service busy")
 }
 pub fn dashboard(root: &Path, project: Option<&str>, run: Option<&str>) -> Result<String> {
-    for dir in ["locks", "runs", "streams", "catalog", "requests"] {
+    for dir in ["locks", "runs"] {
         fs::create_dir_all(root.join(dir))?
     }
     let mut url = start(root, 0)?.url();

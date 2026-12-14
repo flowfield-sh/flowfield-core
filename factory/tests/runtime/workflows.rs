@@ -192,16 +192,13 @@ fn verification_reports_lost_results_and_evidence_records() {
         ],
         0,
     );
-    let record = d
-        .join("runs")
-        .join(r["id"].as_str().unwrap())
-        .join("run.json");
-    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-    data["results"]["run"]["files"]
-        .as_object_mut()
-        .unwrap()
-        .remove("artifacts/sample");
-    fs::write(&record, data.to_string()).unwrap();
+    let id = r["id"].as_str().unwrap();
+    super::database(d)
+        .execute(
+            "DELETE FROM artifacts WHERE id=? AND path='artifacts/sample'",
+            [id],
+        )
+        .unwrap();
     let report = ff(d, &["verify-store"], 1);
     assert!(
         report["issues"][0]
@@ -209,8 +206,7 @@ fn verification_reports_lost_results_and_evidence_records() {
             .unwrap()
             .contains("missing evidence record")
     );
-    data["results"] = json!({});
-    fs::write(&record, data.to_string()).unwrap();
+    super::clear_outcomes(d, id, "passed");
     let report = ff(d, &["verify-store"], 1);
     assert!(
         report["issues"][0]
@@ -235,24 +231,37 @@ fn restored_workflow_repairs_only_proven_missing_receipts() {
         id
     };
     let first = dispatch("a");
-    let receipt = fs::read_dir(d.join("requests"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let db = super::database(d);
+    let key: String = db
+        .query_row("SELECT request FROM requests", [], |r| r.get(0))
+        .unwrap();
+    let remove = || {
+        assert_eq!(
+            db.execute("DELETE FROM requests WHERE request=?", [&key])
+                .unwrap(),
+            1
+        )
+    };
     let second = dispatch("b");
     assert_ne!(first, second);
-    fs::remove_file(&receipt).unwrap();
+    remove();
     assert_eq!(ff(d, &["verify-store"], 1)["repaired"], 0);
-    assert!(!receipt.exists());
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM requests WHERE request=?",
+            [&key],
+            |r| r.get::<_, i32>(0)
+        )
+        .unwrap(),
+        0
+    );
     assert_eq!(dispatch("a"), first);
-    fs::remove_file(&receipt).unwrap();
+    remove();
     let fix = || ["verify-store", "--repair-receipts"];
     assert_eq!(ff(d, &fix(), 0)["repaired"], 1);
     assert_eq!(ff(d, &fix(), 0)["repaired"], 0);
-    let wrong = json!(second).to_string();
-    fs::write(&receipt, &wrong).unwrap();
+    db.execute("UPDATE requests SET id=? WHERE request=?", [&second, &key])
+        .unwrap();
     fs::write(
         d.join("runs").join(&first).join("steps/run/files/stdout"),
         "no",
@@ -261,7 +270,13 @@ fn restored_workflow_repairs_only_proven_missing_receipts() {
     let problems = ff(d, &fix(), 1);
     assert_eq!(problems["repaired"], 0);
     assert_eq!(problems["issues"].as_array().unwrap().len(), 2);
-    assert_eq!(fs::read_to_string(&receipt).unwrap(), wrong);
+    assert_eq!(
+        db.query_row("SELECT id FROM requests WHERE request=?", [&key], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap(),
+        second
+    );
     ff(d, &["dispatch", "check", "--key", "a"], 2);
     assert_eq!(fs::read_dir(d.join("runs")).unwrap().count(), 3);
 }

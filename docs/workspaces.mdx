@@ -5,7 +5,7 @@ description: "Let a trusted team use the same recipes, run history and files ove
 
 ## Start with a project
 
-On a laptop the default store is `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` to move it. Use `--project NAME` for a store under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
+On a laptop the default store is `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` to move it. Use `--project NAME` to select a project. Its records share the controller database and its files live under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
 
 ```sh
 flowfield --project web project --owner web-team --keep-days 30
@@ -81,3 +81,13 @@ flowfield --project web retention --apply
 ```
 
 The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. Use a separate backup and retention plan for long-lived evidence.
+
+## Back up a controller
+
+Pause submissions and timers. Check `flowfield queue` in each project and let active runs finish. Stopping the service alone leaves supervisors running. Runs waiting for a human decision can stay paused.
+
+1. Run `flowfield service stop` and keep other clients idle.
+2. Copy the entire Flowfield home, including hidden files, `history.sqlite3`, any SQLite journal files and the project directories. Keep the copy private.
+3. Check the copy with `flowfield --home COPY verify-store`. Repeat with `--project NAME` for each named project.
+
+Restore the database and files from the same backup. See [restore checks](./troubleshooting.mdx#a-backup-was-only-partly-restored).

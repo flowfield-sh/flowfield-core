@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
+    fs::File,
     io::Read,
     path::{Path, PathBuf},
 };
@@ -159,19 +159,15 @@ pub fn delivery(home: &Path, a: Delivery) -> Result<Value> {
         !a.destination.trim().is_empty() && a.destination.len() <= 512,
         "specify a destination"
     );
-    let dir = home.join("deliveries");
-    fs::create_dir_all(&dir)?;
     let _guard =
         lock(&home.join("locks").join(format!("delivery.{}", a.key)))?.context("delivery busy")?;
-    let path = dir.join(format!("{}.json", a.key));
     let run = load(home, &a.id)?;
     let input = run
         .input
         .as_ref()
         .context("delivery needs a run with an event")?;
     let binding = json!({"run":a.id,"step":a.step,"review":a.hash,"destination":a.destination,"event_hash":input.hash});
-    if path.try_exists()? {
-        let mut receipt: Value = read(&path)?;
+    if let Some(mut receipt) = crate::db::get::<Value>(home, "deliveries", &a.key)? {
         ensure!(
             receipt["binding"] == binding,
             "key already bound to a different delivery"
@@ -186,8 +182,7 @@ pub fn delivery(home: &Path, a: Delivery) -> Result<Value> {
                 "result already recorded"
             );
             receipt["result"] = json!(note);
-            save(&path, &receipt)?;
-            crate::store::changed(home);
+            crate::db::set(home, "deliveries", &a.key, &receipt)?;
         }
         return Ok(json!({"reserved":false,"receipt":receipt}));
     }
@@ -216,17 +211,12 @@ pub fn delivery(home: &Path, a: Delivery) -> Result<Value> {
         "review hash mismatch"
     );
     let receipt = json!({"binding":binding,"at_ms":now(),"result":null});
-    save(&path, &receipt)?;
-    crate::store::changed(home);
+    crate::db::set(home, "deliveries", &a.key, &receipt)?;
     Ok(json!({"reserved":true,"receipt":receipt}))
 }
 
-pub fn verify_receipt(home: &Path, path: &Path) -> Result<()> {
-    ensure!(
-        path.symlink_metadata()?.is_file(),
-        "expected a regular receipt"
-    );
-    let receipt: Value = read(path)?;
+pub fn verify_receipt(home: &Path, key: &str) -> Result<()> {
+    let receipt: Value = crate::db::get(home, "deliveries", key)?.context("missing receipt")?;
     let binding = &receipt["binding"];
     let id = binding["run"].as_str().context("missing delivery run")?;
     let step = binding["step"].as_str().context("missing delivery step")?;

@@ -12,12 +12,26 @@ mod library;
 mod recovery;
 #[path = "runtime/shared.rs"]
 mod shared;
+#[path = "runtime/storage.rs"]
+mod storage;
 #[path = "runtime/usage.rs"]
 mod usage;
 #[path = "runtime/workflows.rs"]
 mod workflows;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
+fn database(d: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(d.join("history.sqlite3")).unwrap()
+}
+fn clear_outcomes(d: &Path, id: &str, state: &str) {
+    let db = database(d);
+    db.execute("UPDATE runs SET state=?,ended=NULL WHERE id=?", [state, id])
+        .unwrap();
+    db.execute("DELETE FROM artifacts WHERE id=?", [id])
+        .unwrap();
+    db.execute("UPDATE steps SET outcome=NULL WHERE id=?", [id])
+        .unwrap();
+}
 fn ff(d: &Path, args: &[&str], code: i32) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_flowfield"));
     // If a conditional guard regresses, fail the fixture instead of contacting a provider.
@@ -578,13 +592,14 @@ fn interrupted_reservation_and_recovery() {
     let r = ff(d, &["apply", &p, "--allow-local"], 0);
     let id = r["id"].as_str().unwrap();
     let dir = d.join("runs").join(id);
-    let record = dir.join("run.json");
-    // Simulate the on-disk image after a supervisor disappears.
-    let mut v: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-    v["state"] = json!("running");
-    v["ended_ms"] = Value::Null;
-    v["results"]["hold"]["state"] = json!("running");
-    fs::write(&record, v.to_string()).unwrap();
+    // Simulate a supervisor disappearing after a committed state transition.
+    database(d)
+        .execute(
+            "UPDATE runs SET state='running',ended=NULL WHERE id=?",
+            [id],
+        )
+        .unwrap();
+    database(d).execute("UPDATE steps SET outcome=json_set(outcome,'$.state','running') WHERE id=? AND step='hold'",[id]).unwrap();
     fs::write(d.join("locks/test.claim"), json!(id).to_string()).unwrap();
     let failed = ff(d, &["apply", &p, "--allow-local"], 1);
     assert!(failed["steps"][0]["note"].as_str().unwrap().contains(id));
@@ -887,13 +902,9 @@ fn workstream_ledger_is_scoped_idempotent_and_private() {
     );
     let id = a["id"].as_str().unwrap();
     // A synthetic persisted native outcome keeps this test offline.
-    let path = d.join("runs").join(id).join("run.json");
-    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    record["plan"]["steps"][0]["command"] = json!([]);
-    record["plan"]["steps"][0]["agent"] = json!({"harness":"codex","prompt":"hidden-prompt"});
-    record["results"]["run"]["usage"] =
-        json!({"input":75,"output":6,"cached":55,"total":81,"reported_usd":null});
-    fs::write(&path, record.to_string()).unwrap();
+    database(d).execute("UPDATE steps SET definition=json_set(definition,'$.command',json('[]'),'$.agent',json(?)),outcome=json_set(outcome,'$.usage',json(?)) WHERE id=?",
+        rusqlite::params![json!({"harness":"codex","prompt":"hidden-prompt"}).to_string(),
+            json!({"input":75,"output":6,"cached":55,"total":81,"reported_usd":null}).to_string(),id]).unwrap();
     let other = ff(d, &["run", "--allow-local", "--", "true"], 0);
     let unrelated = other["id"].as_str().unwrap();
     ff(d, &["stream", "../bad", id], 2);
