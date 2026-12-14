@@ -1,54 +1,39 @@
-.PHONY: setup check quality test format smoke build check-dist release-check docs docs-serve api-types
+.PHONY: setup check quality test format smoke build release-check docs docs-serve
+
+export FLOWFIELD_UPDATE_CHECKS = 0
 
 setup:
-	uv sync --locked
+	cd factory && cargo fetch --locked
 	pnpm --dir web install --frozen-lockfile
 	pnpm --dir docs install --frozen-lockfile
-	pnpm --dir runtimes/claude-sdk install --frozen-lockfile --ignore-scripts
-	node runtimes/claude-sdk/build.mjs --host
+	pnpm --dir web exec playwright install chromium
 
-check: quality test
-	pnpm --dir web build
+check: quality test docs
 
 quality:
-	uv run ruff format --check .
-	uv run ruff check .
-	uv run mypy
-	uv run scripts/generate-api-types.py --check
+	cd factory && cargo fmt --check
+	cd factory && cargo clippy --locked --all-targets -- -D warnings
 	pnpm --dir web check
-	$(MAKE) docs
 
-test:
-	uv run pytest
-	node --test runtimes/claude-sdk/cleanup.test.mjs runtimes/claude-sdk/tool-details.test.mjs tests/pi_extension.test.mjs
+test: build
+	cd factory && cargo test --locked --release
+	cd factory && for suite in install github_issue dashboard service; do python3 tests/$$suite.py target/release/flowfield || exit 1; done
 
 format:
-	uv run ruff format .
+	cd factory && cargo fmt
 	pnpm --dir web format
+	pnpm --dir web build:panel
 
-smoke:
-	pnpm --dir web build
-	pnpm --dir web test:e2e
+smoke: build
+	cd factory && node tests/admin.cjs target/release/flowfield
 
 build:
-	pnpm --dir web build
-	pnpm --dir runtimes/claude-sdk install --frozen-lockfile --ignore-scripts
-	node runtimes/claude-sdk/build.mjs
-	uv run --no-sync python scripts/pack_native.py
-	uv build --clear --no-sources --sdist
-	for runtime_target in darwin-arm64 linux-arm64 linux-x64; do FLOWFIELD_BUILD_TARGET=$$runtime_target uv build --wheel --no-sources || exit; done
+	cd factory && cargo build --locked --release
 
-check-dist:
-	uv run --no-sync python scripts/check_dist.py
-
-release-check: check smoke build check-dist
-	uv publish --dry-run --trusted-publishing never dist/*.whl dist/*.tar.gz
+release-check: check smoke
 
 docs:
 	pnpm --dir docs check
 
 docs-serve:
 	pnpm --dir docs dev
-
-api-types:
-	uv run scripts/generate-api-types.py

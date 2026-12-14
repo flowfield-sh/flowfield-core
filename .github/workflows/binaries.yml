@@ -1,9 +1,7 @@
 name: Flowfield binaries
 
 on:
-  push:
-    tags: ['v*', '!v0.13.*']
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -66,8 +64,6 @@ jobs:
     needs: binary
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -94,8 +90,10 @@ jobs:
         with:
           name: standalone
           path: dist/
-      - name: Stage a draft for manual review
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes dist/*
+          if-no-files-found: error
+      - name: Check assembled release
+        run: |
+          cd dist
+          tail -n +2 flowfield-manifest-v1.txt | sha256sum -c -
+          FLOWFIELD_DIST_DIR="$PWD" FLOWFIELD_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/flowfield" --version

@@ -1,20 +1,10 @@
 name: Documentation
 
 on:
-  push:
-    branches: [main]
-    paths: ["docs/**", ".github/workflows/docs.yml"]
-  pull_request:
-    branches: [main]
-    paths: ["docs/**", ".github/workflows/docs.yml"]
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: docs-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 jobs:
   check:
