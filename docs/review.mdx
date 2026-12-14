@@ -16,6 +16,16 @@ flowfield logs RUN_ID verify
 flowfield logs RUN_ID build stderr
 ```
 
+## Inspect files
+
+Expand a file under **Outputs** or open **Files and logs** on a step. **Download** saves the original file after Flowfield checks its hash.
+
+- Read Markdown reports and inspect JSON, CSV and TSV files. **Show source** switches back to the original text. Files over 256 KiB open as plain text. Markdown cannot load remote images or run embedded HTML.
+- Open **Image gallery** to browse the images on the current page. Choose **Use as baseline** on one image, then open another image in the same project and tab. The two captions identify the runs and steps. **Clear baseline** returns to a single image.
+- Play audio and video in formats your browser supports.
+
+For files over 32 MiB, use [flowfield export](./cli.mdx) after the run passes.
+
 ## Answer a question
 
 Open **Inbox**, choose the run and enter a reason for the decision. If someone else has answered, check their decision before continuing.

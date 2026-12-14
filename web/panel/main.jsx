@@ -180,6 +180,7 @@ function App() {
     [busy, setBusy] = useState(false),
     [modal, dialog] = useState(null),
     [draft, setDraft] = useState(null),
+    [baseline, setBaseline] = useState(null),
     [open, menu] = useState(false);
   const previous = useRef(location.hash),
     positions = useRef(new Map()),
@@ -348,7 +349,17 @@ function App() {
   }
   const confirm = (prompt, label) =>
     new Promise((resolve) => dialog({ prompt, label, resolve }));
-  const props = { data, route, draft, setDraft, confirm, busy, act };
+  const props = {
+    data,
+    route,
+    baseline,
+    setBaseline,
+    draft,
+    setDraft,
+    confirm,
+    busy,
+    act,
+  };
   return (
     <>
       <Sidebar

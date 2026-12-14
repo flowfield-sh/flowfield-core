@@ -1,7 +1,6 @@
 {
-  "name": "flowfield-web",
+  "name": "flowfield-panel",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@11.19.0",
   "engines": {
@@ -10,54 +9,24 @@
   "scripts": {
     "build:panel": "node panel/build.mjs",
     "check:panel": "node panel/build.mjs --check",
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && eslint . && prettier --check . && pnpm check:panel",
-    "format": "prettier --write .",
-    "test:e2e": "playwright test",
-    "test:fixtures": "node --test e2e/service-lifecycle.test.mjs"
+    "check": "eslint . && prettier --check . && pnpm check:panel",
+    "format": "prettier --write ."
   },
   "dependencies": {
-    "@dnd-kit/dom": "^0.5.0",
-    "@dnd-kit/react": "^0.5.0",
-    "class-variance-authority": "^0.7.1",
-    "cmdk": "1.1.1",
-    "cn": "^0.4.0",
-    "diff": "9.0.0",
     "lucide-react": "^1.47.0",
     "papaparse": "^5.7.0",
-    "radix-ui": "^1.6.7",
     "react": "^19.0.0",
-    "react-diff-view": "^3.3.3",
     "react-dom": "^19.0.0",
-    "react-is": "19.3.0",
     "react-markdown": "^10.1.0",
-    "react-resizable-panels": "4.14.2",
-    "react-router": "^8.4.0",
-    "react-time-ago": "^7.4.4",
-    "recharts": "3.10.0",
-    "refractor": "^3.6.0",
-    "remark-gfm": "^4.0.1",
-    "sonner": "^2.0.8"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.51.0",
-    "@tailwindcss/vite": "^4.0.0",
-    "@types/node": "^24.0.0",
-    "@types/papaparse": "^5.5.2",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@types/refractor": "^2.8.0",
-    "@vitejs/plugin-react": "^6.1.1",
     "eslint": "^10.11.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.12.0",
-    "openapi-typescript": "^7.13.0",
     "prettier": "^3.5.0",
-    "tailwindcss": "^4.0.0",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.0.0",
     "vite": "^8.3.0"
   }
 }

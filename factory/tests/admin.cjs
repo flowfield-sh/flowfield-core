@@ -218,10 +218,113 @@ async function exercise(browser) {
   await output.getByRole("button", { name: "Resume" }).click();
   cli(["stop", live.id]);
   await output.waitFor({ state: "hidden" });
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const samples = {
+    "report.md": [
+      "# Release report",
+      "![remote](https://example.invalid/track.png)",
+      "<script>window.injected = true</script>",
+      "## Changes",
+      "Long report. ".repeat(850),
+      "|File|State|\n|---|---|\n|bundle|Ready|",
+    ].join("\n\n"),
+    "metrics.csv": 'File,Bytes\n"file,one",12\n' + "bundle,32\n".repeat(52),
+    "results.json": '{"success":true,"id":9007199254740993}',
+    "before.png": png,
+    "after.png": png,
+    "clip.webm": "invalid media",
+    "report.html": "<script>window.injected = true</script>",
+  };
+  for (const [name, value] of Object.entries(samples))
+    fs.writeFileSync(join(repo, name), value);
+  git("add", ".");
+  git("commit", "-qm", "Reports");
+  const capture = (outputs) => {
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        version: 1,
+        title: "Reports",
+        steps: [{ id: "files", capture: true, outputs }],
+      }),
+    );
+    return cli(["apply", file, "--repo", repo]).id;
+  };
+  const reports = capture(Object.keys(samples));
+  const next = capture(["after.png"]);
+  for (const p of [first, second]) {
+    const external = [];
+    p.on("request", (req) => {
+      if (req.url().includes("example.invalid")) external.push(req.url());
+    });
+    const visit = (id) => p.goto(url + "#view=runs&project=*&id=" + id);
+    const expand = (name) =>
+      p.locator("summary").filter({ hasText: name }).click();
+    await visit(reports);
+    await expand("report.md");
+    await p.getByRole("heading", { name: "Release report" }).waitFor();
+    await p.getByRole("cell", { name: "Ready" }).waitFor();
+    assert.equal(await p.locator(".report img, .report script").count(), 0);
+    await p.getByText("Show source").click();
+    await p
+      .locator(".file pre")
+      .filter({ hasText: "# Release report" })
+      .waitFor();
+    await expand("report.md");
+    await expand("report.html");
+    await p.locator(".file pre").filter({ hasText: "<script>" }).waitFor();
+    assert.equal(await p.evaluate(() => window.injected), undefined);
+    assert.deepEqual(external, []);
+    await expand("metrics.csv");
+    await p.getByRole("cell", { name: "file,one" }).waitFor();
+    await p.getByRole("button", { name: "Next", exact: true }).click();
+    await p.getByText("Page 2 of 2").waitFor();
+    assert.equal(await p.locator(".report tr").count(), 4);
+    await expand("results.json");
+    await p
+      .locator(".file pre")
+      .filter({ hasText: '"success": true' })
+      .waitFor();
+    await p
+      .locator(".file pre")
+      .filter({ hasText: "9007199254740993" })
+      .waitFor();
+    await expand("clip.webm");
+    await p.getByText("This browser can’t display the file.").waitFor();
+    await expand("Image gallery");
+    await p
+      .locator(".gallery button")
+      .filter({ hasText: "before.png" })
+      .click();
+    await p.locator("img.evidence-image").waitFor();
+    await p.getByText("Use as baseline").click();
+    await visit(next);
+    await p
+      .locator(".file")
+      .filter({ hasText: "before.png" })
+      .waitFor({ state: "detached" });
+    await expand("after.png");
+    await p.waitForFunction(() => {
+      const imgs = Array.from(document.querySelectorAll(".pair img"));
+      return imgs.length === 2 && imgs.every((img) => img.naturalWidth === 1);
+    });
+    assert.equal(
+      await p.evaluate(() => {
+        const el = document.querySelector("#pane");
+        return el.scrollWidth <= el.clientWidth + 1;
+      }),
+      true,
+    );
+    await p.getByText("Clear baseline").click();
+    await p.locator(".pair img").waitFor();
+  }
   assert(pages > 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Live updates, reconnect, draft safety, page navigation, downloads and decisions passed",
+    "Live updates, reconnect, draft safety, page navigation, file viewers, image comparison, downloads and decisions passed",
   );
 }
 async function run() {

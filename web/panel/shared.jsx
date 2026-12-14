@@ -154,7 +154,7 @@ export function Pager({ route, data, field = "page", name }) {
   const last = Math.ceil(total / size);
   if (total <= 10) return null;
   const jump = (n) =>
-    (location.hash = href(route, route.view, { ...route, [field]: n }));
+    location.assign(href(route, route.view, { ...route, [field]: n }));
   return (
     <div className="pager" role="group" aria-label={name + " pagination"}>
       <label>
@@ -219,8 +219,8 @@ export async function post(path, body, raw = false, signal) {
     );
   return raw ? r.blob() : r.json();
 }
-export const api = (route, action, raw) =>
-  post("/api", { project: route.scope || null, action }, raw);
+export const api = (route, action, raw, signal) =>
+  post("/api", { project: route.scope || null, action }, raw, signal);
 export async function download(route, action, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(await api(route, action, true));

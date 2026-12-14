@@ -1,3 +1,4 @@
+import { Outputs } from "./outputs";
 import React, { useState, useRef, useEffect } from "react";
 import {
   Table,
@@ -158,118 +159,6 @@ function LiveOutput({ scope, id, step, worker }) {
   );
 }
 
-function Output({ f, route, act }) {
-  const [value, setValue] = useState(null);
-  const args = { id: route.id, step: f.step, file: f.name };
-  const [open, setOpen] = useState(false);
-  const [url, setUrl] = useState(null);
-  const ext = f.name.split(".").at(-1).toLowerCase();
-  const mime = {
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    webp: "image/webp",
-  }[ext];
-  const image = typeof mime === "string" && f.bytes <= 16777216;
-  useEffect(() => {
-    if (!open || !image) return;
-    let stopped = false,
-      objectUrl;
-    api(
-      { scope: route.scope },
-      { op: "download", id: route.id, step: f.step, file: f.name },
-      true,
-    )
-      .then((blob) => {
-        if (stopped) return;
-        objectUrl = URL.createObjectURL(blob.slice(0, blob.size, mime));
-        setUrl(objectUrl);
-      })
-      .catch((e) => {
-        if (!stopped) setValue(e.message);
-      });
-    return () => {
-      stopped = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [open, image, route.scope, route.id, f.step, f.name, mime]);
-  async function toggle(e) {
-    if (image) {
-      setUrl(null);
-      setOpen(e.currentTarget.open);
-      return;
-    }
-    if (!e.currentTarget.open || value !== null) return;
-    try {
-      const text = await api(route, { op: "output", ...args });
-      setValue(
-        /[\u0000\ufffd]/.test(text) ? "Binary file" : text || "Empty file",
-      );
-    } catch (e) {
-      setValue(e.message);
-    }
-  }
-  return (
-    <details onToggle={toggle}>
-      <summary>
-        {route.step ? "" : f.step + " / "}
-        {f.name.replace(/^artifacts\//, "")}
-      </summary>
-      <section>
-        <div className="row">
-          <button
-            onClick={() =>
-              act(() =>
-                download(
-                  route,
-                  { op: "download", ...args },
-                  f.name.split("/").pop(),
-                ),
-              )
-            }
-          >
-            Download
-          </button>
-          <small>{fmt(f.bytes)} bytes</small>
-          {f.discarded > 0 && (
-            <small>{fmt(f.discarded)} earlier bytes discarded</small>
-          )}
-          <code>{f.hash}</code>
-        </div>
-        {url ? (
-          <img
-            className="evidence-image"
-            src={url}
-            alt={f.name}
-            onError={() => {
-              setUrl(null);
-              setValue("Unable to display image");
-            }}
-          />
-        ) : (
-          <pre>{value ?? "Loading…"}</pre>
-        )}
-      </section>
-    </details>
-  );
-}
-function Outputs({ route, data, act }) {
-  if (!data.files.total) return null;
-  return (
-    <section>
-      <h2>{route.step ? "Files and logs" : "Outputs"}</h2>
-      {data.files.rows.map((f) => (
-        <Output
-          key={[f.step, f.name, f.hash].join("/")}
-          f={f}
-          route={route}
-          act={act}
-        />
-      ))}
-      <Pager route={route} field="files" data={data.files} name="Outputs" />
-    </section>
-  );
-}
 function Text({ name, children }) {
   return (
     <section>
@@ -278,7 +167,8 @@ function Text({ name, children }) {
     </section>
   );
 }
-function Step({ route, data, act }) {
+function Step(props) {
+  const { route, data } = props;
   const { definition: s, result: o } = data.steps.rows[0];
   const [op, env] = operation(s);
   const est = o?.session?.api_estimate;
@@ -396,7 +286,7 @@ function Step({ route, data, act }) {
           <p>{o.note}</p>
         </section>
       )}
-      <Outputs data={data} route={route} act={act} />
+      <Outputs {...props} />
       <details>
         <summary>Step definition</summary>
         <pre>{JSON.stringify(s, null, 2)}</pre>
@@ -554,7 +444,7 @@ export function Actions({ route, data, act, confirm, busy, setDraft }) {
   );
 }
 function Run(props) {
-  const { route, data, act } = props;
+  const { route, data } = props;
   const { row: r, run, related } = data;
   const usage = run.usage;
   const value = (usd, n) =>
@@ -608,7 +498,7 @@ function Run(props) {
         </div>
       )}
       <Steps route={route} data={data} />
-      <Outputs route={route} data={data} act={act} />
+      <Outputs {...props} />
       {run.decisions.length > 0 && (
         <section>
           <h2>Decisions</h2>

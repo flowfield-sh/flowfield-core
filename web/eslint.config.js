@@ -1,29 +1,23 @@
 import js from "@eslint/js";
 import globals from "globals";
-import tseslint from "typescript-eslint";
 import hooks from "eslint-plugin-react-hooks";
 
-export default tseslint.config(
-  { ignores: ["test-results/**", "playwright-report/**", "src/api-schema.ts"] },
+export default [
+  js.configs.recommended,
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["**/*.mjs", "**/*.js"],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ["panel/**/*.jsx"],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+    plugins: { "react-hooks": hooks },
     rules: {
-      "no-alert": "error",
-      "no-restricted-globals": ["error", "alert", "confirm", "prompt"],
-      "no-restricted-properties": [
-        "error",
-        ...["alert", "confirm", "prompt"].map((property) => ({
-          property,
-          message: "Use shared rendered feedback or an accessible app dialog.",
-        })),
-      ],
+      ...hooks.configs.recommended.rules,
+      "no-unused-vars": ["error", { varsIgnorePattern: "^[A-Z]" }],
     },
   },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
-  {
-    languageOptions: { globals: { ...globals.browser, ...globals.node } },
-    plugins: { "react-hooks": hooks },
-    rules: hooks.configs.recommended.rules,
-  },
-);
+];

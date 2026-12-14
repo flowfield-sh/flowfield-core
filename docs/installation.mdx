@@ -39,7 +39,7 @@ curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/downlo
 "$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-The Python app and the Rust app use different stores. Upgrading the Python package keeps you on the Python app. If you have a 0.13.0 workspace under `~/.flowfield`, leave it there. Choose a new home for 0.14.0 and use it in both your shell and your agent.
+If you have a 0.13.0 workspace under `~/.flowfield`, keep it there. Choose a separate home for 0.14.0 and use it in both your shell and your agent.
 
 ```sh
 export FLOWFIELD_HOME="$HOME/.local/share/flowfield/0.14"

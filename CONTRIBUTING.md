@@ -10,7 +10,7 @@ Report security vulnerabilities [privately](SECURITY.md).
 
 ## Development checks
 
-Use the Rust crate in [factory](factory/README.md), the React dashboard in [web/panel](web/panel/) and the [documentation](docs/). The Python application and wheel tooling belong to 0.13.0.
+Use the Rust crate in [factory](factory/README.md), the React dashboard in [web/panel](web/panel/) and the [documentation](docs/).
 
 Install stable Rust with rustfmt and Clippy, Node.js 24, pnpm 11.19.0, Git, tar and Python 3. Run `make setup` once. After changing the dashboard, run `pnpm --dir web build:panel` to update the embedded script.
 
