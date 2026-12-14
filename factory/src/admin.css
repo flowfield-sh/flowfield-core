@@ -550,42 +550,38 @@ dialog::backdrop,
     padding: 16px 14px 24px;
     gap: 18px;
   }
-  table,
-  thead,
-  tbody,
-  tr,
-  td {
+  .grid :is(table, thead, tbody, tr, td) {
     display: block;
   }
-  thead {
+  .grid thead {
     position: absolute;
     height: 1px;
     width: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  tbody tr {
+  .grid tbody tr {
     padding: 10px 12px;
     border-bottom: 1px solid var(--border);
   }
-  tbody tr:last-child {
+  .grid tbody tr:last-child {
     border: none;
   }
-  td {
+  .grid td {
     border: none;
     padding: 3px 0;
   }
-  td:first-child {
+  .grid td:first-child {
     width: 100%;
     margin-bottom: 4px;
   }
-  td:not(:first-child) {
+  .grid td:not(:first-child) {
     display: grid;
     grid-template-columns: minmax(88px, 32%) 1fr;
     align-items: center;
     gap: 6px;
   }
-  td:not(:first-child):before {
+  .grid td:not(:first-child):before {
     content: attr(data-label);
     color: var(--muted-foreground);
     font-size: 12px;
@@ -773,27 +769,9 @@ dialog::backdrop,
 .report h1 {
   font-size: 20px;
 }
-.report table {
-  display: table;
-  table-layout: auto;
-  width: 100%;
-}
-.report thead {
-  display: table-header-group;
-}
-.report tbody {
-  display: table-row-group;
-}
-.report tr {
-  display: table-row;
-}
 .report :is(td, th) {
-  display: table-cell;
   width: auto;
-  padding: 6px 12px;
+  padding: 6px 10px;
   white-space: pre-wrap;
-  min-width: 6em;
-}
-.report td:not(:first-child):before {
-  content: none;
+  min-width: 4.5em;
 }

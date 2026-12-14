@@ -267,6 +267,13 @@ async function exercise(browser) {
     await expand("report.md");
     await p.getByRole("heading", { name: "Release report" }).waitFor();
     await p.getByRole("cell", { name: "Ready" }).waitFor();
+    const heading = p.locator(".report thead");
+    assert(
+      await heading.evaluate(
+        (el) =>
+          el.offsetHeight > 10 && getComputedStyle(el).clipPath === "none",
+      ),
+    );
     assert.equal(await p.locator(".report img, .report script").count(), 0);
     await p.getByText("Show source").click();
     await p

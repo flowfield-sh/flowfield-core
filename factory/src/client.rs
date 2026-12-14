@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::process::CommandExt,
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::Path,
     process::{Command, Stdio},
     time::Duration,
@@ -66,8 +66,25 @@ pub fn active(root: &Path) -> Result<Option<Endpoint>> {
     if !f.try_exists()? || lock(&root.join("locks/service"))?.is_some() {
         return Ok(None);
     }
-    ensure!(f.symlink_metadata()?.is_file(), "invalid service file");
-    Ok(Some(read(&f)?))
+    read_endpoint(&f)
+}
+
+fn read_endpoint(path: &Path) -> Result<Option<Endpoint>> {
+    // Shutdown unlinks the endpoint before releasing the service lock. Inspect
+    // and parse one open file so a concurrent unlink is a normal stop.
+    let file = match fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).context("open service file"),
+    };
+    ensure!(file.metadata()?.is_file(), "invalid service file");
+    Ok(Some(
+        serde_json::from_reader(file).context("parse service file")?,
+    ))
 }
 pub fn connected(home: &Path) -> Result<bool> {
     Ok(active(crate::db::scope(home)?.0)?.is_some())
@@ -173,12 +190,15 @@ pub fn manage(root: &Path, action: &Service) -> Result<Value> {
                 }
                 ep.call(None, Action::Shutdown)?;
                 for _ in 0..100 {
-                    if active(root)?.is_none() {
-                        break;
+                    if lock(&root.join("locks/service"))?.is_some() {
+                        return Ok(json!({"running":false}));
                     }
                     std::thread::sleep(Duration::from_millis(30));
                 }
-                ensure!(active(root)?.is_none(), "service still finishing requests");
+                ensure!(
+                    lock(&root.join("locks/service"))?.is_some(),
+                    "service still finishing requests"
+                );
             }
             Ok(json!({"running":false}))
         }
@@ -210,5 +230,27 @@ pub fn finish(home: &Path, v: Value, detach: bool) -> Result<(Value, bool)> {
             "no supervisor for {id}. Inspect queue and supervisor.log before recovery"
         );
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disappearing_endpoint_is_stopped_but_invalid_endpoints_fail() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("service.json");
+        save(&path, &Endpoint { port: 1234 })?;
+        assert_eq!(read_endpoint(&path)?.unwrap().port, 1234);
+        fs::remove_file(&path)?;
+        assert!(read_endpoint(&path)?.is_none());
+        fs::write(&path, "{")?;
+        assert!(read_endpoint(&path).is_err());
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert!(read_endpoint(&link).is_err());
+        assert!(read_endpoint(root.path()).is_err());
+        Ok(())
     }
 }
