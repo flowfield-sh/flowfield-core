@@ -127,11 +127,63 @@ pub fn copy(src: &Path, dest: &Path) -> Result<()> {
     each(src, src, &mut |path, rel| {
         let p = dest.join(rel);
         fs::create_dir_all(p.parent().unwrap())?;
-        fs::copy(path, p)?;
+        private_copy(path, &p)
+    })
+}
+
+// A worker may overwrite or chmod anything in its workspace. Only the immutable
+// snapshot side shares inodes. Let APFS clone via std::fs::copy and request a
+// filesystem clone explicitly on Linux. Other volumes get an independent copy.
+fn private_copy(path: &Path, dest: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(target_os = "linux")]
+    let cloned = {
+        let to = File::create_new(dest)?;
+        let cloned = rustix::fs::ioctl_ficlone(&to, File::open(path)?).is_ok();
+        if !cloned {
+            fs::remove_file(dest)?;
+        }
+        cloned
+    };
+    #[cfg(not(target_os = "linux"))]
+    let cloned = false;
+    if !cloned {
+        fs::copy(path, dest)?;
+    }
+    let mode = path.metadata()?.permissions().mode() & 0o777;
+    fs::set_permissions(dest, fs::Permissions::from_mode(mode | 0o600))?;
+    Ok(())
+}
+
+/// Repeating a frozen snapshot never copies its bytes on a hard-link volume.
+/// Older writable snapshots are copied once before sharing.
+pub fn repeat_source(src: &Path, dest: &Path) -> Result<()> {
+    fs::create_dir(dest)?;
+    each(src, src, &mut |path, rel| {
+        let to = dest.join(rel);
+        fs::create_dir_all(to.parent().unwrap())?;
+        if !path.metadata()?.permissions().readonly() || fs::hard_link(path, &to).is_err() {
+            fs::copy(path, to)?;
+        }
         Ok(())
     })
 }
+
+fn digest_entry(h: &mut blake3::Hasher, rel: &Path, mode: u32, hash: &str) {
+    h.update(rel.as_os_str().as_encoded_bytes());
+    h.update(&[0]);
+    h.update(&(mode & 0o111).to_le_bytes());
+    h.update(hash.as_bytes());
+}
+
 pub fn tree(base: &Path) -> Result<String> {
+    fingerprint(base, None)
+}
+pub fn freeze(home: &Path, base: &Path) -> Result<String> {
+    fingerprint(base, Some(home))
+}
+
+fn fingerprint(base: &Path, home: Option<&Path>) -> Result<String> {
     use std::os::unix::fs::PermissionsExt;
     ensure!(
         base.symlink_metadata()?.is_dir(),
@@ -139,14 +191,63 @@ pub fn tree(base: &Path) -> Result<String> {
     );
     let mut h = blake3::Hasher::new();
     each(base, base, &mut |path, rel| {
-        h.update(rel.as_os_str().as_encoded_bytes());
-        h.update(&[0]);
-        h.update(&(path.metadata()?.permissions().mode() & 0o111).to_le_bytes());
-        h.update(hash(path)?.hash.as_bytes());
+        let mode = path.metadata()?.permissions().mode();
+        let digest = hash(path)?.hash;
+        digest_entry(&mut h, rel, mode, &digest);
+        if let Some(home) = home {
+            let mode = mode & 0o555;
+            if path.metadata()?.permissions().mode() & 0o7777 != mode {
+                fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+            }
+            // Link only complete files, scoped to this project. Racing writers
+            // either install one object or validate the winning object's bytes.
+            let pool = home.join("objects");
+            let bucket = pool.join(&digest[..2]);
+            for dir in [&pool, &bucket] {
+                if !dir.try_exists()? {
+                    fs::create_dir_all(dir)?;
+                }
+                ensure!(dir.symlink_metadata()?.is_dir(), "invalid object directory");
+            }
+            let object = bucket.join(format!("{digest}-{mode:o}"));
+            match fs::hard_link(path, &object) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let meta = object.symlink_metadata()?;
+                    use std::os::unix::fs::MetadataExt;
+                    let origin = path.metadata()?;
+                    if meta.dev() == origin.dev() && meta.ino() == origin.ino() {
+                        return Ok(());
+                    }
+                    ensure!(
+                        meta.is_file()
+                            && meta.permissions().mode() & 0o7777 == mode
+                            && hash(&object)?.hash == digest,
+                        "changed snapshot object {digest}"
+                    );
+                    // Only the private staging directory is changed. A link count
+                    // limit must not prevent another run.
+                    let link = bucket.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
+                    if fs::hard_link(&object, &link).is_ok()
+                        && let Err(e) = fs::rename(&link, path)
+                    {
+                        let _ = fs::remove_file(&link);
+                        return Err(e.into());
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.raw_os_error(),
+                        Some(libc::EOPNOTSUPP | libc::EPERM | libc::EMLINK | libc::EXDEV)
+                    ) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
         Ok(())
     })?;
     Ok(h.finalize().to_hex().to_string())
 }
+
 pub fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let r = Command::new("git").current_dir(repo).args(args).output()?;
     ensure!(
@@ -156,7 +257,90 @@ pub fn git(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
     );
     Ok(r.stdout)
 }
-pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, String)> {
+fn tracked(
+    base: &Path,
+    probe: Option<&Path>,
+    mut visit: impl FnMut(&Path, &Path) -> Result<()>,
+) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    // Read modes, merge stages and paths from a single view of the index.
+    let paths = git(base, &["ls-files", "--stage", "-z"])?;
+    if let Some(dir) = probe {
+        check_git_names(dir, &paths)?;
+    }
+    let mut spellings = std::collections::HashMap::new();
+    for p in paths.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let tab = p
+            .iter()
+            .position(|&b| b == b'\t')
+            .context("invalid index entry")?;
+        let entry = &p[..tab];
+        ensure!(
+            entry.ends_with(b" 0"),
+            "unmerged index entries. Resolve the merge or select a commit with --at"
+        );
+        ensure!(
+            entry.starts_with(b"100644 ") || entry.starts_with(b"100755 "),
+            "submodules and symlinks are unsupported"
+        );
+        let rel = Path::new(std::ffi::OsStr::from_bytes(&p[tab + 1..]));
+        // A missing tracked file is a deletion. A dangling link is still a link.
+        match base.join(rel).symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+            Ok(_) => {
+                let path = file(base, rel)?;
+                // A case-only rename may still resolve under the old index spelling.
+                // Read each directory at most once, even for large flat repositories.
+                let mut parent = base.to_path_buf();
+                for part in rel.iter() {
+                    let names = match spellings.entry(parent.clone()) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                            fs::read_dir(&parent)?
+                                .map(|e| e.map(|f| f.file_name()))
+                                .collect::<std::io::Result<std::collections::HashSet<_>>>()?,
+                        ),
+                    };
+                    ensure!(
+                        names.contains(part),
+                        "tracked spelling differs on disk: {}. Stage the rename first",
+                        rel.display()
+                    );
+                    parent.push(part);
+                }
+                visit(&path, rel)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+// Match the sorted depth-first traversal of tree() without writing a second
+// snapshot or relying on Git's index timestamps.
+pub fn working_tree(base: &Path) -> Result<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut entries = std::collections::BTreeMap::new();
+    tracked(base, None, |path, rel| {
+        entries.insert(
+            rel.to_owned(),
+            (path.metadata()?.permissions().mode(), hash(path)?.hash),
+        );
+        Ok(())
+    })?;
+    let mut h = blake3::Hasher::new();
+    for (rel, (mode, hash)) in entries {
+        digest_entry(&mut h, &rel, mode, &hash);
+    }
+    Ok(h.finalize().to_hex().to_string())
+}
+
+pub fn snapshot(
+    home: &Path,
+    dir: &Path,
+    repo: Option<&Path>,
+    rev: &str,
+) -> Result<(String, String)> {
     let src = dir.join("source");
     fs::create_dir(&src)?;
     let source = if let Some(base) = repo {
@@ -167,61 +351,16 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
             "--repo must point at the Git root"
         );
         if rev == "working" {
-            use std::os::unix::ffi::OsStrExt;
-            // Read modes, merge stages and paths from a single view of the index.
-            let paths = git(base, &["ls-files", "--stage", "-z"])?;
-            check_git_names(dir, &paths)?;
-            let mut spellings = std::collections::HashMap::new();
-            for p in paths.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                let tab = p
-                    .iter()
-                    .position(|&b| b == b'\t')
-                    .context("invalid index entry")?;
-                let entry = &p[..tab];
+            tracked(base, Some(dir), |path, rel| {
+                let dest = src.join(rel);
+                fs::create_dir_all(dest.parent().unwrap())?;
+                fs::copy(path, &dest)?;
                 ensure!(
-                    entry.ends_with(b" 0"),
-                    "unmerged index entries. Resolve the merge or select a commit with --at"
+                    hash(path)?.hash == hash(&dest)?.hash,
+                    "source changed while copying"
                 );
-                ensure!(
-                    entry.starts_with(b"100644 ") || entry.starts_with(b"100755 "),
-                    "submodules and symlinks are unsupported"
-                );
-                let rel = Path::new(std::ffi::OsStr::from_bytes(&p[tab + 1..]));
-                // A missing tracked file is a deletion. A dangling link is still a link.
-                match base.join(rel).symlink_metadata() {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(e.into()),
-                    Ok(_) => {
-                        let path = file(base, rel)?;
-                        // A case-only rename may still resolve under the old index spelling.
-                        // Read each directory at most once, even for large flat repositories.
-                        let mut parent = base.to_path_buf();
-                        for part in rel.iter() {
-                            let names = match spellings.entry(parent.clone()) {
-                                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                                std::collections::hash_map::Entry::Vacant(e) => e.insert(
-                                    fs::read_dir(&parent)?
-                                        .map(|e| e.map(|f| f.file_name()))
-                                        .collect::<std::io::Result<std::collections::HashSet<_>>>()?
-                                ),
-                            };
-                            ensure!(
-                                names.contains(part),
-                                "tracked spelling differs on disk: {}. Stage the rename first",
-                                rel.display()
-                            );
-                            parent.push(part);
-                        }
-                        let dest = src.join(rel);
-                        fs::create_dir_all(dest.parent().unwrap())?;
-                        fs::copy(&path, &dest)?;
-                        ensure!(
-                            hash(&path)?.hash == hash(&dest)?.hash,
-                            "source changed while copying"
-                        );
-                    }
-                }
-            }
+                Ok(())
+            })?;
             "working (tracked only)".to_owned()
         } else {
             let sha = String::from_utf8(git(
@@ -267,7 +406,7 @@ pub fn snapshot(dir: &Path, repo: Option<&Path>, rev: &str) -> Result<(String, S
         !src.join(".inputs").exists(),
         "snapshot contains reserved .inputs"
     );
-    Ok((source, tree(&src)?))
+    Ok((source, freeze(home, &src)?))
 }
 pub fn load(home: &Path, key: &str) -> Result<Run> {
     crate::db::load(home, key)

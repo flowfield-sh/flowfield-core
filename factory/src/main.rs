@@ -7,6 +7,7 @@ use control::Action as Op;
 mod context;
 mod dashboard;
 mod db;
+mod drift;
 mod engine;
 mod execute;
 mod gateway;
@@ -218,12 +219,18 @@ enum Action {
         id: String,
         #[arg(long)]
         repo: Option<PathBuf>,
+        /// Link a pending commit review to this checkout for future drift checks.
+        #[arg(long, requires = "repo")]
+        track: bool,
     },
     /// Answer a paused recipe step and continue its remaining work.
     Answer {
         id: String,
         step: String,
         answer: String,
+        /// Only answer if the review and checkout still match this revision from show.
+        #[arg(long)]
+        revision: Option<String>,
         /// Hold keeps the question open. Changes requested and decline stop the run.
         #[arg(long, conflicts_with = "reject", value_enum)]
         decision: Option<Verdict>,
@@ -534,14 +541,22 @@ fn summary(home: &Path, r: &Run) -> Value {
         }
         status
     }).collect();
-    json!({
+    let mut result = json!({
         "id":r.id, "actor":r.actor, "title":r.plan.title, "state":r.state,
         "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
         "elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),
         "source":r.source, "snapshot":r.snapshot,"recipe_hash":r.recipe_hash, "steps":steps,"decisions":r.decisions,
         "event_hash":r.input.as_ref().map(|v|&v.hash),"budget":r.budget,"policy":r.policy,
         "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
-    })
+    });
+    if r.state == State::Waiting {
+        let status = drift::status(home, r);
+        result["revision"] = json!(drift::revision(r, &status).ok());
+        if !status.is_null() {
+            result["review_source"] = status;
+        }
+    }
+    result
 }
 /// Keep controller metadata in local reports and explicit audit history.
 /// Shared output, titles, questions and logs are still trusted project data.
@@ -730,7 +745,15 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 start.detach,
             );
         }
-        Action::Context { id, repo } => return context::inspect(home, &id, repo.as_deref()),
+        Action::Context { id, repo, track } => {
+            let (mut info, ok) = context::inspect(home, &id, repo.as_deref())?;
+            if track {
+                let run = load(home, &id)?;
+                drift::track(home, &run, repo.as_deref().context("expected --repo")?)?;
+                info["review_source"] = drift::status(home, &run);
+            }
+            return Ok((info, ok));
+        }
         Action::Agent {
             start,
             guidance,
@@ -789,6 +812,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             id,
             step,
             answer,
+            revision,
             decision,
             reject,
             detach,
@@ -805,7 +829,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                         } else {
                             decision
                         },
-                        revision: None,
+                        revision,
                     },
                 )?;
                 return client::finish(home, v, detach);
@@ -820,7 +844,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 } else {
                     decision
                 },
-                None,
+                revision.as_deref(),
             )?;
             if r.state == State::Waiting {
                 return Ok((summary(home, &r), false));
@@ -1397,6 +1421,9 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             state.as_str().context("invalid response")?,
             v["elapsed_ms"]
         );
+        if let Some(message) = v["review_source"]["warning"].as_str() {
+            println!("Warning   {message}");
+        }
         for step in v["steps"].as_array().context("invalid step list")? {
             println!(
                 "  {}   {}   {}",
@@ -1433,7 +1460,30 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         ExitCode::FAILURE
     })
 }
+// A launching process can accidentally pass unrelated pipe writers. If a
+// supervisor inherits one, the other caller waits for EOF until the job ends.
+// Restrict inheritance before starting any threads or child processes.
+fn isolate_descriptors() {
+    #[cfg(target_os = "linux")]
+    let dir = "/proc/self/fd";
+    #[cfg(not(target_os = "linux"))]
+    let dir = "/dev/fd";
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Ok(fd) = entry.file_name().to_string_lossy().parse::<libc::c_int>()
+                && fd > 2
+            {
+                // SAFETY: F_SETFD takes an integer flag and neither closes the
+                // descriptor nor changes the parent's descriptor flags.
+                unsafe {
+                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                }
+            }
+        }
+    }
+}
 fn main() -> ExitCode {
+    isolate_descriptors();
     unsafe {
         libc::umask(0o077);
     }

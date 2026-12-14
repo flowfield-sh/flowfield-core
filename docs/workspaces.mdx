@@ -44,7 +44,7 @@ If you lose a reply, retry the same key. A request for a registered recipe belon
 
 ## Share capacity
 
-Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time. Resource locks apply within a project. Run all jobs that compete for a physical device in the same project on that controller.
+Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time. Resource names apply within a project. Run all jobs that compete for a physical device in the same project on that controller.
 
 ```sh
 flowfield --project web project --parallel 4
@@ -52,6 +52,8 @@ flowfield --project web run --repo . --resource simulator --resource-timeout 90 
 ```
 
 A recipe’s `parallel` setting limits one run. A step waiting for a resource or an answer leaves the project slot free. The project limit applies to new supervisors. Use `project --parallel 0` to remove it.
+
+Flowfield queues eligible steps in arrival order for each resource. SQLite keeps the queue and the reservation until the step finishes. A cancelled waiter gives up its place. If a supervisor disappears while holding a resource, [check for surviving work](./troubleshooting.mdx) before releasing it.
 
 ## Schedule repeated checks
 
@@ -81,6 +83,12 @@ flowfield --project web retention --apply
 ```
 
 The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. For long-lived evidence, [back up the controller](#back-up-a-controller).
+
+### Snapshot storage
+
+Within a project, Flowfield shares unchanged files across Git snapshots using hard links where supported. Each step gets its own writable copy. The filesystem can save space with copy-on-write. Allow space for a full checkout during capture and for simultaneous steps.
+
+Keep the store private. Editing a shared snapshot file can damage multiple runs. Use a backup tool that preserves hard links to keep the same space savings.
 
 ## Back up a controller
 

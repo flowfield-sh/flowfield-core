@@ -437,6 +437,11 @@ function Review({ data, route, draft, setDraft, act, confirm, busy }) {
         <StepLink route={route} id={q.id} />
       </div>
       <h2>{q.question}</h2>
+      {run.review_source?.warning && (
+        <div className="notice" role="status">
+          {run.review_source.warning}
+        </div>
+      )}
       {changed && (
         <div className="notice">
           This review changed. Your draft is still here.{" "}

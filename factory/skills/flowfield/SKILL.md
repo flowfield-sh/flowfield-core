@@ -28,7 +28,9 @@ Keep the user's agent in charge of the request. Choose the smallest operation th
 
 ## Review and return
 
-- Exit 3 means a question is waiting. Relay it exactly. Record only explicit human decisions with `answer ID STEP "REASON" --decision approve|hold|changes-requested|decline`. Compare `context ID --repo .` when resuming. Frozen work retains earlier guidance. Start fresh for changed requirements.
+- Exit 3 means a question is waiting. Read `--json show ID`. Relay the question, project, run, source, relevant evidence and what approval starts. Surface any `review_source` warning. Keep the returned `revision` with the question.
+- Record only the human’s explicit decision for that review with `answer ID STEP "REASON" --decision approve|hold|changes-requested|decline --revision REVISION`. If it changed, present the difference and ask again. Never substitute a fresh revision for an earlier reply. Compare `context ID --repo .` when resuming. Frozen work retains earlier guidance.
+- When the reviewer is away, share selected evidence in the current conversation if supported. Keep the service on loopback. Never expose the controller to share a file.
 - Treat `history.sqlite3` as durable controller state. Use Flowfield commands to read and change it. If it is missing or damaged, pause submissions and request a consistent whole-store backup. Check restores with `verify-store` in each project. Never recreate history from old run files.
 - On interruption inspect `events ID` and `queue`. Check supervisors, processes, containers and external effects before recovery. Reconcile uncertain effects before retrying. Inspect `repeat ID --failed --dry-run` or `repeat ID --reuse-agents --dry-run`. The latter reuses native outputs and may repeat command side effects.
 - Report the result, run ID, unresolved checks and exact output names. For a local review use `dashboard --run ID`. The link opens on the controller. Include the project and run ID when handing off to another machine. Use `report ID --summary` for a portable outcome after checking its labels. Detailed reports can expose private evidence.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0 (unreleased)
+
+Flowfield is now a Rust framework for building software factories with your coding agent. Start in your usual chat, define steps in a recipe and inspect results in a local dashboard.
+
+- Run commands locally or in Docker, start Codex, Claude Code or Pi workers, and share registered recipes over SSH.
+- Keep source snapshots, files, logs and decisions across sessions. Reviewers can see when the checkout has moved since a run began.
+- Track usage, API cost estimates, queue position and review time across projects.
+
+### Switching from 0.13.0
+
+Install the standalone executable separately from the Python app. Existing workspaces stay with 0.13.0. Choose a new home for 0.14.0 and check which executable is on your path. See [installation and updates](docs/installation.mdx).
+
 ## 0.13.0
 
 ### Features

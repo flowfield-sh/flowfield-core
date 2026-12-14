@@ -14,6 +14,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Save an external input | `flowfield capture event.json --check-json < event.json` |
 | Run one command | `flowfield run --image IMAGE -- PROGRAM ARG` |
 | Call a native worker | `flowfield agent HARNESS "REQUEST" --repo .` |
+| Link a pending commit review to its checkout | `flowfield context ID --repo . --track` |
 | Inspect worker guidance and references | `flowfield context ID` or `flowfield context ID --repo .` |
 | [Find recipes](./recipes.mdx) | `flowfield recipes QUERY --repo .` or `flowfield recipes --examples` |
 | Save a file or completed plan | `flowfield save NAME FILE` or `flowfield save NAME --from ID` |
@@ -29,7 +30,7 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Find runs | `flowfield list` (50 per page), `flowfield list --page 2` or `flowfield show ID` |
 | Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
-| [Record a decision](./review.mdx#answer-a-question) | `flowfield answer ID STEP "REASON" --decision hold` keeps the question open. Use `approve`, `changes-requested` or `decline` for a final decision. |
+| [Record a decision](./review.mdx#answer-a-question) | `flowfield answer ID STEP "REASON" --decision hold` keeps the question open. Use `approve`, `changes-requested` or `decline` for a final decision. Include `--revision REVISION` from `flowfield --json show ID` to reject a stale reply. |
 | Rebuild local HTML | `flowfield report ID` or `flowfield dashboard --export --refresh` |
 | Compare stdout | `flowfield compare FIRST SECOND --step STEP` |
 | Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield repeat ID --reuse-agents --dry-run` |

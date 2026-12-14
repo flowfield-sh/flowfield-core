@@ -194,6 +194,23 @@ function App() {
     (route.view === "streams" && route.id) ||
     views[route.view];
   const dirty = !!draft;
+  // A checkout can move without any writes to the controller database.
+  const reviewing = !!data?.run?.review_source;
+  const watchingCommit = !!data?.run?.review_source?.head;
+  useEffect(() => {
+    if (!reviewing) return;
+    const recheck = () => {
+      if (!document.hidden) invalidate.current?.();
+    };
+    const poll = watchingCommit ? setInterval(recheck, 15000) : null;
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [reviewing, watchingCommit]);
   function change(fields) {
     const q = { ...route, ...fields, page: 1 };
     history.replaceState(null, "", href(route, route.view, q));

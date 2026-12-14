@@ -23,6 +23,24 @@ use std::{fs, path::Path, process::Command};
 fn database(d: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open(d.join("history.sqlite3")).unwrap()
 }
+// A synthetic supervisor lets queue tests control when a resource becomes free.
+struct BusyDevice<'a>(&'a Path, String, fs::File);
+impl Drop for BusyDevice<'_> {
+    fn drop(&mut self) {
+        database(self.0)
+            .execute("DELETE FROM resource_queue WHERE id=?", [&self.1])
+            .unwrap();
+        self.2.unlock().unwrap();
+    }
+}
+fn reserve(d: &Path, held: bool) -> BusyDevice<'_> {
+    let r = ff(d, &["run", "--allow-local", "--", "true"], 0);
+    let id = r["id"].as_str().unwrap().to_owned();
+    let lock = fs::File::open(d.join("runs").join(&id).join("owner")).unwrap();
+    lock.lock().unwrap();
+    database(d).execute("INSERT INTO resource_queue(project,resource,id,step,held) SELECT project,'device',id,step,? FROM steps WHERE id=?",rusqlite::params![held,&id]).unwrap();
+    BusyDevice(d, id, lock)
+}
 fn clear_outcomes(d: &Path, id: &str, state: &str) {
     let db = database(d);
     db.execute("UPDATE runs SET state=?,ended=NULL WHERE id=?", [state, id])
@@ -600,7 +618,7 @@ fn interrupted_reservation_and_recovery() {
         )
         .unwrap();
     database(d).execute("UPDATE steps SET outcome=json_set(outcome,'$.state','running') WHERE id=? AND step='hold'",[id]).unwrap();
-    fs::write(d.join("locks/test.claim"), json!(id).to_string()).unwrap();
+    database(d).execute("INSERT INTO resource_queue(project,resource,id,step,held) VALUES ('','test',?,'hold',1)",[id]).unwrap();
     let failed = ff(d, &["apply", &p, "--allow-local"], 1);
     assert!(failed["steps"][0]["note"].as_str().unwrap().contains(id));
     let owner = fs::File::open(dir.join("owner")).unwrap();
@@ -723,17 +741,23 @@ fn supervisor_loss_never_restarts_work() {
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
-    let marker = d.join("locks/unit.claim");
+    let holder = || {
+        database(d)
+            .query_row(
+                "SELECT id FROM resource_queue WHERE held=1 AND resource='unit'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+    };
     let id = loop {
-        if let Ok(bytes) = fs::read(&marker) {
-            let id: String = serde_json::from_slice(&bytes).unwrap();
-            if ff(d, &["logs", &id, "bounded"], 0)
+        if let Some(id) = holder()
+            && ff(d, &["logs", &id, "bounded"], 0)
                 .as_str()
                 .unwrap()
                 .contains("started")
-            {
-                break id;
-            }
+        {
+            break id;
         }
         assert!(Instant::now() < deadline);
         sleep(Duration::from_millis(15));
@@ -750,7 +774,7 @@ fn supervisor_loss_never_restarts_work() {
             break;
         }
         assert_eq!(q[0]["live_workers"], json!(["bounded"]));
-        assert!(marker.exists());
+        assert_eq!(holder().as_ref(), Some(&id));
         assert!(Instant::now() < deadline);
         sleep(Duration::from_millis(20));
     }
@@ -763,7 +787,7 @@ fn supervisor_loss_never_restarts_work() {
     assert_eq!(r["steps"][1]["state"], "skipped");
     assert_eq!(ff(d, &["logs", &id, "bounded"], 0), "started\ndone\n");
     assert!(!dir.join("steps/later").exists());
-    assert!(!marker.exists());
+    assert!(holder().is_none());
 }
 
 #[test]

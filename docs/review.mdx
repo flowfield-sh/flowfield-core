@@ -39,7 +39,23 @@ A plain answer without a decision resumes the run too. Use `--decision hold` if 
 
 Flowfield verifies the saved snapshot and retained files before recording your reply. If they changed, the question stays open.
 
-A newer commit in your repository leaves the review on its original revision. Compare the source in `flowfield show RUN_ID` with the commit you intend to approve. For a newer revision, apply the recipe again. A repeat uses the original source.
+## When the source changes
+
+The dashboard and `flowfield show RUN_ID` warn when the checkout points to a different commit. For a run started with `--at working`, Flowfield compares tracked files instead. The decision always applies to the saved snapshot. Apply the recipe again to review the latest source. A repeat uses the original.
+
+If an older review has no checkout or the repository moved, link the Git root containing the reviewed commit with `flowfield context RUN_ID --repo . --track`.
+
+## Review from another device
+
+Ask your agent on the controller for the project, run, source, question and relevant files. Check what an approval would start. Reply in the same conversation and specify which result you mean. Local dashboard URLs only work on the controller.
+
+An agent can use `flowfield --json show RUN_ID` to read the pending question and `review_source`. Keep the returned `revision` with the question. Pass it back with `answer` after the reviewer replies.
+
+```sh
+flowfield answer RUN_ID review "Keep this archive" --decision approve --revision REVISION
+```
+
+If the review or checkout changed, Flowfield refuses the stale reply. Show the reviewer what changed before asking again.
 
 ## Take a copy
 

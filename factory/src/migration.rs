@@ -1,4 +1,4 @@
-//! The only reader of the pre-database controller layout. Never called on a v2 store.
+//! One-time migrations. Only pre-database stores import run records from files.
 use crate::{db, model::*, store};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, params};
@@ -39,6 +39,19 @@ fn key(path: &Path) -> Result<&str> {
 }
 
 pub fn upgrade(tx: &Connection, root: &Path, version: u32) -> Result<()> {
+    if version == 2 {
+        tx.execute_batch(include_str!("v3.sql"))?;
+        for project in db::strings(tx, "SELECT project FROM projects", [])? {
+            let home = if project.is_empty() {
+                root.to_owned()
+            } else {
+                name(&project)?;
+                root.join("projects").join(&project)
+            };
+            check_resources(tx, &home, &project)?;
+        }
+        return Ok(());
+    }
     // v1 was a disposable cache. Import from its actual source, including runs the
     // dashboard never saw. All DDL rolls back if any record fails to import.
     if version == 1 {
@@ -70,6 +83,7 @@ pub fn upgrade(tx: &Connection, root: &Path, version: u32) -> Result<()> {
         );
     }
     tx.execute_batch(include_str!("schema.sql"))?;
+    tx.execute_batch(include_str!("v3.sql"))?;
     import(tx, root, "")?;
     for dir in entries(&root.join("projects"))? {
         if !dir.join("runs").try_exists()? {
@@ -105,8 +119,33 @@ pub fn upgrade(tx: &Connection, root: &Path, version: u32) -> Result<()> {
     crate::history::save_rates(tx)?;
     Ok(())
 }
+fn check_resources(tx: &Connection, home: &Path, project: &str) -> Result<()> {
+    for id in db::strings(
+        tx,
+        "SELECT id FROM runs WHERE project=? AND state IN ('queued','running')",
+        [project],
+    )? {
+        name(&id)?;
+        let owner = home.join("runs").join(&id).join("owner");
+        if owner.try_exists()? {
+            regular(&owner)?;
+            ensure!(
+                store::lock(&owner)?.is_some(),
+                "wait for supervisor {id} before migration"
+            );
+        }
+    }
+    for path in entries(&home.join("locks"))? {
+        ensure!(
+            path.extension().is_none_or(|ext| ext != "claim"),
+            "resolve outstanding resource reservations with the previous Flowfield before migration"
+        );
+    }
+    Ok(())
+}
 fn import(tx: &Connection, home: &Path, p: &str) -> Result<()> {
     tx.execute("INSERT INTO projects VALUES (?)", [p])?;
+    check_resources(tx, home, p)?;
     let config = home.join("project.json");
     if config.try_exists()? {
         regular(&config)?;

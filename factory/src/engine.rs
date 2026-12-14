@@ -1,7 +1,7 @@
 use crate::{
     execute,
     model::*,
-    queue::{Claim, Queue},
+    queue::{self, Claim},
     report,
     store::*,
 };
@@ -35,6 +35,7 @@ pub fn create(
 pub struct Staged {
     dir: tempfile::TempDir,
     pub run: Run,
+    checkout: Option<PathBuf>,
 }
 impl Staged {
     fn publish(self, home: &Path) -> Result<Run> {
@@ -55,6 +56,7 @@ impl Staged {
                 crate::project::reserve(tx, p, key, &r.id)?;
             }
             crate::db::insert(tx, p, r)?;
+            crate::drift::bind(tx, p, r, self.checkout.as_deref())?;
             extra(tx, p, r)?;
             fs::rename(self.dir.path(), target)?;
             Ok(())
@@ -76,7 +78,7 @@ pub fn prepare(
         _ => None,
     };
     let input = crate::intake::bind(&plan, event)?;
-    stage(
+    let mut staged = stage(
         home,
         plan,
         local,
@@ -90,9 +92,13 @@ pub fn prepare(
             let Source::Git(repo, at) = source else {
                 unreachable!()
             };
-            snapshot(dir, repo, at)
+            snapshot(home, dir, repo, at)
         },
-    )
+    )?;
+    if let Source::Git(Some(repo), _) = source {
+        staged.checkout = Some(repo.canonicalize()?);
+    }
+    Ok(staged)
 }
 
 pub fn capture(home: &Path, name: String, data: &[u8]) -> Result<Run> {
@@ -214,12 +220,12 @@ fn stage(
     let id = id();
     let tmp = tempfile::Builder::new().prefix("stage-").tempdir_in(home)?;
     let (source, digest) = if let Some(prev) = parent {
-        copy(
+        repeat_source(
             &home.join("runs").join(&prev.id).join("source"),
             &tmp.path().join("source"),
         )?;
         ensure!(
-            tree(&tmp.path().join("source"))? == prev.snapshot,
+            freeze(home, &tmp.path().join("source"))? == prev.snapshot,
             "source has changed"
         );
         (prev.source.clone(), prev.snapshot.clone())
@@ -255,7 +261,11 @@ fn stage(
         results: Default::default(),
         events: vec![],
     };
-    Ok(Staged { dir: tmp, run: r })
+    Ok(Staged {
+        dir: tmp,
+        run: r,
+        checkout: None,
+    })
 }
 pub fn directory(home: &Path, r: &Run) -> PathBuf {
     home.join("runs").join(&r.id)
@@ -294,8 +304,13 @@ fn verify_checkpoint(dir: &Path, r: &Run) -> Result<()> {
 }
 
 /// Record changes of holder without writing the run on every poll.
-fn queue_for_resource(home: &Path, r: &mut Run, step: &Step, k: &str, position: usize) -> bool {
-    let holder = crate::maintenance::Lease::holder(home, k);
+fn queue_for_resource(
+    r: &mut Run,
+    step: &Step,
+    k: &str,
+    position: usize,
+    holder: Option<String>,
+) -> bool {
     let outcome = r.results.entry(step.id.clone()).or_insert_with(|| {
         let mut o = Outcome::new(State::Queued);
         o.worker_started = step.agent.as_ref().map(|_| false);
@@ -394,7 +409,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
     let plan = r.plan.clone();
     let parallel = crate::project::parallel(home)?;
     let mut workers = vec![];
-    let mut queue = Queue::default();
     let (tx, rx) = std::sync::mpsc::channel::<(String, Outcome)>();
     loop {
         let stopped = cancel.load(Ordering::Relaxed) || dir.join("stop").exists();
@@ -407,7 +421,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 continue;
             }
             if stopped {
-                queue.leave(&step.id);
                 finish_wait(&mut r, step, State::Stopped, String::new());
                 dirty = true;
                 continue;
@@ -419,7 +432,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 && let Some(limit) = step.resource_timeout_s
                 && now().saturating_sub(wait.since_ms) >= limit.saturating_mul(1000)
             {
-                queue.leave(&step.id);
                 finish_wait(
                     &mut r,
                     step,
@@ -456,7 +468,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 >= r.plan.parallel
             {
                 // A step that cannot launch must not block a ready step in another run.
-                queue.leave(&step.id);
                 if let Some(o) = r.results.get_mut(&step.id)
                     && let Some(wait) = &mut o.resource_wait
                     && wait.position.take().is_some()
@@ -492,7 +503,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                     }
                 }
                 if slot.is_none() {
-                    queue.leave(&step.id);
                     let o = r
                         .results
                         .entry(step.id.clone())
@@ -510,23 +520,20 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
             } else {
                 None
             };
-            let lease = if let Some(k) = &step.resource {
-                match queue.claim(home, k, key, &step.id) {
-                    Ok(Claim::Granted(l)) => Some(l),
-                    Ok(Claim::Waiting(position)) => {
-                        dirty |= queue_for_resource(home, &mut r, step, k, position);
+            if let Some(k) = &step.resource {
+                match queue::claim(home, k, key, &step.id) {
+                    Ok(Claim::Granted) => {}
+                    Ok(Claim::Waiting(position, holder)) => {
+                        dirty |= queue_for_resource(&mut r, step, k, position, holder);
                         continue;
                     }
                     Err(e) => {
-                        queue.leave(&step.id);
                         finish_wait(&mut r, step, State::Failed, e.to_string());
                         dirty = true;
                         continue;
                     }
                 }
-            } else {
-                None
-            };
+            }
             let mut active = Outcome::new(State::Running);
             active.resource_wait = r.results.remove(&step.id).and_then(|o| o.resource_wait);
             if let Some(wait) = &mut active.resource_wait {
@@ -546,7 +553,6 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 let result =
                     std::panic::catch_unwind(|| execute::perform(&dir, &run, &step, &cancel))
                         .unwrap_or_else(|_| Outcome::new(State::Failed));
-                drop(lease);
                 drop(slot);
                 let _ = tx.send((step.id, result));
             }));
@@ -605,7 +611,7 @@ pub fn answer(
     ensure!(r.state == State::Waiting, "no pending question");
     if let Some(expected) = revision {
         ensure!(
-            crate::control::revision(&r)? == expected,
+            crate::drift::revision(&r, &crate::drift::status(home, &r))? == expected,
             "review changed. Reload the run before deciding"
         )
     }

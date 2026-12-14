@@ -75,7 +75,30 @@ async function exercise(browser) {
     }),
   );
   cli(["save", "notes", file]);
-  const { id } = cli(["apply", "@notes", "--allow-local"], 3);
+  const repo = join(home, "checkout");
+  fs.mkdirSync(repo);
+  const git = (...args) => {
+    const proc = spawnSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo },
+    );
+    assert.equal(proc.status, 0, String(proc.stderr));
+  };
+  git("init", "-q");
+  git("commit", "--allow-empty", "-qm", "Original");
+  const { id, source } = cli(
+    ["apply", "@notes", "--repo", repo, "--allow-local"],
+    3,
+  );
   await first.locator("td a").filter({ hasText: "Release notes" }).click();
   await first.getByRole("columnheader", { name: "Environment" }).waitFor();
   await first.getByRole("link", { name: "prepare", exact: true }).click();
@@ -92,6 +115,17 @@ async function exercise(browser) {
   await second.locator("textarea").fill("Looks good");
   assert.equal(second.url(), cli(["dashboard", "--run", id]));
   assert(await second.evaluate(() => document.body.scrollWidth <= innerWidth));
+  git("commit", "--allow-empty", "-qm", "Update");
+  for (const page of [first, second]) {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page
+      .getByText("Reviewing " + source.slice(0, 8) + ".", { exact: false })
+      .waitFor();
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  }
+  await second.getByText(/review changed/).waitFor();
+  assert.equal(await second.locator("textarea").inputValue(), "Looks good");
+  await second.getByRole("button", { name: "Use latest review" }).click();
   const connections = changes;
   cli(["service", "stop"]);
   await first.locator("#status.lost").waitFor();

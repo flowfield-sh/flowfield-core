@@ -78,37 +78,6 @@ pub fn clean(home: &Path, id: &str) -> Result<Value> {
     Ok(json!({"id":id,"directories_removed":removed}))
 }
 
-pub struct Lease {
-    _lock: File,
-    record: std::path::PathBuf,
-}
-impl Lease {
-    pub fn holder(home: &Path, key: &str) -> Option<String> {
-        // The lock may have just changed hands while its marker is being written.
-        read::<String>(&home.join("locks").join(format!("{key}.claim"))).ok()
-    }
-    pub fn claim(home: &Path, key: &str, owner: &str) -> Result<Option<Self>> {
-        name(key)?;
-        let Some(f) = lock(&home.join("locks").join(key))? else {
-            return Ok(None);
-        };
-        let record = home.join("locks").join(format!("{key}.claim"));
-        if record.try_exists()? {
-            let old: String = read(&record)?;
-            anyhow::bail!(
-                "resource {key} still reserved by interrupted run {old}. Check its workers before recovery"
-            );
-        }
-        save(&record, &owner)?;
-        Ok(Some(Self { _lock: f, record }))
-    }
-}
-impl Drop for Lease {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.record);
-    }
-}
-
 pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     name(id)?;
     let dir = home.join("runs").join(id);
@@ -129,15 +98,6 @@ pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
         );
     }
     for step in &r.plan.steps {
-        if let Some(resource) = &step.resource {
-            name(resource)?;
-            if let Some(_guard) = lock(&home.join("locks").join(resource))? {
-                let marker = home.join("locks").join(format!("{resource}.claim"));
-                if marker.try_exists()? && read::<String>(&marker)? == id {
-                    fs::remove_file(marker)?;
-                }
-            }
-        }
         let o = r
             .results
             .entry(step.id.clone())

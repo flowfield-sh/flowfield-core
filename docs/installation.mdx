@@ -5,7 +5,7 @@ description: "Install Flowfield on macOS or Linux, check for updates and manage 
 
 ## Build from source
 
-For 0.14.0, use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
+To install 0.14.0 from this branch, use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
 
 ```sh
 cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
@@ -39,13 +39,21 @@ curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/downlo
 "$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-Flowfield 0.14.0 stores runs under `~/.flowfield`. If that directory contains a 0.13.0 workspace database, the CLI leaves it untouched. Set `FLOWFIELD_HOME` to another private directory before starting the service. See [storage and shared machines](./workspaces.mdx).
+The Python app and the Rust app use different stores. Upgrading the Python package keeps you on the Python app. If you have a 0.13.0 workspace under `~/.flowfield`, leave it there. Choose a new home for 0.14.0 and use it in both your shell and your agent.
+
+```sh
+export FLOWFIELD_HOME="$HOME/.local/share/flowfield/0.14"
+"$HOME/tools/flowfield/bin/flowfield" --version
+"$HOME/tools/flowfield/bin/flowfield"
+```
+
+Keep using 0.13.0 to access its workspaces. See [storage and shared machines](./workspaces.mdx).
 
 ## Updates
 
 Stop a running service with `flowfield service stop` before replacing the executable.
 
-If your current build stores run records in individual files, stop all writers before upgrading. To preserve a rollback option, [back up the controller](./workspaces.mdx#back-up-a-controller). The new build imports all projects into SQLite on first use. Use the same build for every client and supervisor that accesses the store.
+When switching between Rust builds, let active supervisors finish and resolve any interrupted reservations with the old binary first. Pending human reviews can stay open. To preserve a rollback option, [back up the controller](./workspaces.mdx#back-up-a-controller). On first use, Flowfield updates the store and imports projects from older file-based builds into SQLite. Use the same build for every client and supervisor that accesses the store.
 
 ```sh
 flowfield update --check

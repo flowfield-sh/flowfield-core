@@ -14,7 +14,7 @@ use std::{
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 const FILE: &str = "history.sqlite3";
 const GUARD: &str = ".store-version";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 pub fn scope(home: &Path) -> Result<(&Path, &str)> {
     let root = ROOT.get().context("missing controller home")?.as_path();
@@ -81,9 +81,10 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
     }
     let guard = root.join(GUARD);
     let installed = guard.try_exists()?;
+    let previous = installed && fs::read(&guard)? == b"2\n";
     if installed {
         ensure!(
-            fs::read(&guard)? == b"2\n",
+            previous || fs::read(&guard)? == b"3\n",
             "unexpected store version. Check the installed version of Flowfield"
         );
     }
@@ -92,7 +93,7 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
     ensure!(v <= VERSION, "database needs a newer Flowfield");
     if v < VERSION {
         ensure!(
-            !installed,
+            !installed || (previous && v == 2),
             "database has been replaced. Restore the complete store from backup"
         );
         ensure!(
@@ -117,8 +118,8 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
         }
     }
     ensure!(version(&db)? == VERSION, "unexpected database version");
-    if !verify && !installed {
-        store::atomic(&guard, b"2\n")?;
+    if !verify && (!installed || previous) {
+        store::atomic(&guard, b"3\n")?;
     }
     if !db.query_row(
         "SELECT EXISTS(SELECT 1 FROM projects WHERE project=?)",
@@ -333,6 +334,14 @@ pub fn checkpoint(db: &Connection, p: &str, r: &Run) -> Result<()> {
                 file.execute(params![p, r.id, key, path, f.hash, f.bytes])?;
             }
         }
+    }
+    // Commit the result and release ownership together. Queued work gives up
+    // its place when it loses eligibility for a parallel slot.
+    if r.plan.steps.iter().any(|s| s.resource.is_some()) {
+        db.execute("DELETE FROM resource_queue AS q WHERE project=? AND id=? AND NOT EXISTS (
+            SELECT 1 FROM steps s WHERE s.project=q.project AND s.id=q.id AND s.step=q.step AND
+            (s.state='running' OR (s.state='queued' AND json_extract(s.outcome,'$.resource_wait.position') IS NOT NULL))
+        )",[p,&r.id])?;
     }
     let count = |sql: &str| {
         db.prepare_cached(sql)?

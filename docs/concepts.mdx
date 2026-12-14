@@ -42,9 +42,9 @@ The CLI prepares sources and validates permissions locally. With the service run
 
 ## Where results live
 
-One SQLite database, `history.sqlite3`, holds every project’s runs, steps, decisions, recipes and usage. Each checkpoint saves the run state and its events together. The dashboard and your agent read the same committed history.
+One SQLite database, `history.sqlite3`, holds every project’s runs, steps, decisions, recipes, resource queues and usage. Each checkpoint saves the run state and its events together. The dashboard and your agent read the same committed history.
 
-Source snapshots, logs, artifacts and exported reports live alongside the database. Flowfield checks artifact hashes against the database when you retrieve a file. [Back up the entire store](./workspaces.mdx#back-up-a-controller).
+Source snapshots, logs, artifacts and exported reports live alongside the database. Unchanged files can [share storage](./workspaces.mdx#snapshot-storage) across snapshots. Flowfield checks artifact hashes against the database when you retrieve a file. [Back up the entire store](./workspaces.mdx#back-up-a-controller).
 
 ## What to keep
 

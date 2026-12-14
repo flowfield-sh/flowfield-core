@@ -135,11 +135,10 @@ fn case_only_move_requires_both_verified_names() {
 fn waiters_keep_arrival_order_across_cancellation_and_stale_tickets() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
-    let dir = d.join("locks/queue.d/device");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("12"), "").unwrap();
-    let device = fs::File::create(d.join("locks/device")).unwrap();
-    device.lock().unwrap();
+    let device = super::reserve(d, true);
+    let stale = super::reserve(d, false);
+    let stale_id = stale.1.clone();
+    stale.2.unlock().unwrap();
     let order = d.join("order");
     let mut ids = vec![];
     for item in ["first", "middle", "last"] {
@@ -164,7 +163,6 @@ fn waiters_keep_arrival_order_across_cancellation_and_stale_tickets() {
         assert!(seen, "missing queue position for {item}");
         ids.push(id);
     }
-    assert!(!dir.join("12").exists());
     ff(d, &["stop", &ids[1]], 0);
     ff(d, &["wait", &ids[1]], 1);
     drop(device);
@@ -172,6 +170,16 @@ fn waiters_keep_arrival_order_across_cancellation_and_stale_tickets() {
         let r = ff(d, &["wait", &ids[i]], 0);
         assert!(r["steps"][0]["resource_wait"]["position"].is_null());
     }
+    assert_eq!(
+        super::database(d)
+            .query_row(
+                "SELECT count(*) FROM resource_queue WHERE id=?",
+                [stale_id],
+                |r| r.get::<_, u32>(0)
+            )
+            .unwrap(),
+        0
+    );
     assert_eq!(fs::read_to_string(order).unwrap(), "first\nlast\n");
 }
 

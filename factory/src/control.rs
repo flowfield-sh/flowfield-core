@@ -97,13 +97,12 @@ pub fn project(root: &Path, project: Option<&str>) -> Result<PathBuf> {
 }
 pub fn detail(home: &Path, r: &Run) -> Result<Value> {
     let mut v = summary(home, r);
-    v["revision"] = json!(revision(r)?);
+    if v["revision"].is_null() {
+        v["revision"] = json!(crate::drift::revision(r, &Value::Null)?);
+    }
     v["plan"] = r.plan.definition();
     v["resolvedHash"] = json!(library::hash_plan(&r.plan)?);
     Ok(v)
-}
-pub fn revision(r: &Run) -> Result<String> {
-    Ok(blake3::hash(&serde_json::to_vec(r)?).to_hex().to_string())
 }
 pub fn output(home: &Path, id: &str, step: &str, file: &str) -> Result<PathBuf> {
     let r = load(home, id)?;

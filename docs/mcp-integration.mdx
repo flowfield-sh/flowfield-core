@@ -23,7 +23,7 @@ args = ["--project", "web", "mcp", "--tools", "read,dispatch"]
 | Start approved work | `read,dispatch` |
 | Assemble and execute work | `read,plan,apply,run,agent,repeat,stop` |
 
-`dispatch` can spend resources on an existing registration. `run`, `agent` and `apply` can start programs with the server account’s access. Give those tools only to trusted clients. `answer` is separate and requires an explicit decision. A client with a shell may have other ways to run programs.
+`dispatch` can spend resources on an existing registration. `run`, `agent` and `apply` can start programs with the server account’s access. Give those tools only to trusted clients. `answer` is separate and requires an explicit decision. Include the `revision` from the [pending review](./review.mdx#review-from-another-device) to detect changes before the answer takes effect. A client with a shell may have other ways to run programs.
 
 ## Inspect a project
 

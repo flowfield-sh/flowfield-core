@@ -222,10 +222,7 @@ fn request_key_survives_a_missing_latest_receipt() {
 fn resource_deadline_does_not_charge_a_worker_or_block_other_steps() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
-    fs::create_dir(d.join("locks")).unwrap();
-    let lock = fs::File::create(d.join("locks/device")).unwrap();
-    lock.lock().unwrap();
-    fs::write(d.join("locks/device.claim"), "\"owner\"").unwrap();
+    let lock = super::reserve(d, true);
     let p = recipe(
         d,
         json!({"version":1,"title":"Busy device","parallel":1,"steps":[
@@ -239,7 +236,7 @@ fn resource_deadline_does_not_charge_a_worker_or_block_other_steps() {
     let report = fs::read_to_string(r["report"].as_str().unwrap()).unwrap();
     assert!(report.contains("Waited ") && report.contains("for <code>device</code>"));
     assert_eq!(busy["state"], "failed");
-    assert_eq!(busy["resource_wait"]["holder"], "owner");
+    assert_eq!(busy["resource_wait"]["holder"], lock.1);
     assert!(busy["resource_wait"]["elapsed_ms"].as_u64().unwrap() >= 1000);
     assert!(busy["exit"].is_null());
     assert_eq!(r["steps"][1]["state"], "passed");
@@ -260,9 +257,7 @@ fn resource_deadline_does_not_charge_a_worker_or_block_other_steps() {
 fn resource_wait_is_visible_before_launch_and_survives_completion() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
-    fs::create_dir(d.join("locks")).unwrap();
-    let lock = fs::File::create(d.join("locks/device")).unwrap();
-    lock.lock().unwrap();
+    let lock = super::reserve(d, true);
     let mut p = json!({"version":1,"title":"Wait","steps":[{"id":"step","command":["true"],"resource_timeout_s":10}]});
     ff(d, &["plan", &recipe(d, p.clone())], 2);
     p["steps"][0]["resource"] = json!("device");

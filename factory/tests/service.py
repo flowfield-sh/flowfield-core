@@ -2,6 +2,8 @@
 import concurrent.futures
 import http.client
 import json
+import os
+import select
 from pathlib import Path
 import subprocess
 import sys
@@ -39,7 +41,17 @@ def exercise():
     global port
     scope = ["--project", "books"]
     # A fresh home can be opened directly on a project.
-    link = urlsplit(cli(*scope, "dashboard"))
+    # Simulate an agent starting a second job with a sibling's pipe open.
+    reader, writer = os.pipe()
+    try:
+        with os.fdopen(writer, "wb"):
+            result = subprocess.run([*cmd, "--json", *scope, "dashboard"],
+                                    capture_output=True, pass_fds=(writer,), check=True, timeout=20)
+        assert select.select([reader], [], [], 2)[0], "service inherited another caller's pipe"
+        assert os.read(reader, 1) == b""
+        link = urlsplit(json.loads(result.stdout))
+    finally:
+        os.close(reader)
     port = link.port
     assert parse_qs(link.fragment) == {"view":["runs"], "project":["books"]}
     assert urlsplit(cli(*scope,"dashboard")) == link
