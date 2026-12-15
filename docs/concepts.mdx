@@ -31,11 +31,16 @@ A **workstream** groups runs that belong together, even when the source or recip
 
 The **controller** is the machine that holds the store. The local **service** connects the dashboard, CLI and MCP clients. A separate **supervisor** runs each active job. At a question the supervisor saves the run and exits. An answer can start a new supervisor on the same snapshot.
 
-```text
-Coding agent → CLI ───┐
-MCP client → stdio ───┼─ Flowfield service → run supervisors → workers and commands
-Browser → dashboard ──┘          │
-                           Controller store
+```mermaid
+flowchart TD
+    agent["Coding agent"] --> cli["CLI or MCP"]
+    user["Reviewer"] --> browser["Dashboard"]
+    cli --> service["Flowfield service"]
+    browser --> service
+    service --> supervisor["Run supervisor"]
+    supervisor --> tasks["Commands and workers"]
+    service <--> store[("Controller store")]
+    supervisor --> store
 ```
 
 The CLI prepares sources and validates permissions locally. With the service running it hands off new runs and uses the service for status and decisions. Without it, the CLI and MCP can work directly with the same local store. A [shared controller](./workspaces.mdx) can also accept requests over SSH.

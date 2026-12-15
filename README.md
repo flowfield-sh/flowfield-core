@@ -21,10 +21,9 @@ Flowfield is a framework for building software factories with the coding agent y
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
-flowfield
 ```
 
-Open the dashboard URL that Flowfield prints. In a project you already work on, ask your agent to read `flowfield skill` and check for saved recipes. You can also [connect an MCP client](docs/mcp-integration.mdx).
+Run `flowfield` and open the dashboard URL it prints. In a project you already work on, ask your agent to read `flowfield skill` and check for saved recipes. You can also [connect an MCP client](docs/mcp-integration.mdx).
 
 The [installation guide](docs/installation.mdx) covers updates and [building from source](docs/installation.mdx#build-from-source).
 
@@ -37,8 +36,12 @@ The [installation guide](docs/installation.mdx) covers updates and [building fro
 
 See the [primitive reference](docs/primitives.mdx) for definitions and examples.
 
-## Inside the dashboard
+## Screenshots
 
 | [Runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png) | [Recipes](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png) | [Reports](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png) | [Image comparison](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png) |
 | --- | --- | --- | --- |
 | [![Recent runs and pending reviews](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png) | [![A saved recipe and its runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png) | [![Markdown report with measurements](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png) | [![Before and after screenshots](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png) |
+
+---
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Apache 2.0](LICENSE)
