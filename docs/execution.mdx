@@ -5,7 +5,7 @@ description: "Select an execution environment, share project settings and check 
 
 ## Keep work off the desktop
 
-Ask your agent to use an installed Docker image or a shared controller when a program might open a window.
+If a program might open a window, use a container or a shared controller.
 
 | Choice | Access |
 | --- | --- |
@@ -14,17 +14,17 @@ Ask your agent to use an installed Docker image or a shared controller when a pr
 | Native worker | A signed-in coding session with its own tools and permissions on the controller. |
 | `--detach` | A separate supervisor. Detaching changes how long the shell waits. The program keeps its original access. |
 
-A snapshot fixes source files. Tool versions and services may still vary. Use a consistent image for checks you want to compare.
+A snapshot fixes the source. Use the same image across runs to keep tool versions consistent.
 
 ## Keep commands in containers
 
-Use `flowfield --project checks project --containers-only true` on a controller for container checks. This project refuses host commands and native agent sessions, including new dispatches and attempts to resume those steps. Questions and saved inputs still work. Change the setting with `--containers-only false` on the same project.
+Run `flowfield --project checks project --containers-only true` to refuse host commands and native workers for new starts and resumptions. Questions and saved inputs still work. Use `--containers-only false` to remove the restriction.
 
-The setting affects new starts and resumptions. It leaves running processes alone. People with write access to the store can change it. Run native workers on a trusted machine with the access they need.
+Running processes keep their access. Anyone with write access to the store can change this setting.
 
 ## Share settings
 
-Save reusable choices in a JSON file your team reviews. This `settings.json` gives commands a named environment and workers an ordered reading list.
+This `settings.json` defines a command environment and a worker reading list.
 
 ```json
 {
@@ -36,14 +36,14 @@ Save reusable choices in a JSON file your team reviews. This `settings.json` giv
 }
 ```
 
-In your recipe, use `"environment":"tests"` on a command instead of an inline image. Provide the name of your actual test image. The environment can also define `resource`, `resource_timeout`, `log_bytes` and `requires`. Steps run without a time limit by default. Here, the environment sets a 60-second limit. Set `timeout` on a step to override it, or use `"timeout":null` to remove it.
+Set `"environment":"tests"` on a command to use this image and timeout. Steps normally have no deadline. Set `timeout` on a step to override the environment or `"timeout":null` to remove its limit. Environments can also define `resource`, `resource_timeout`, `log_bytes` and `requires`.
 
 ```sh
 flowfield plan check.json --settings settings.json
 flowfield apply check.json --settings settings.json --repo .
 ```
 
-Review the expanded plan. Each native worker reads shared guidance before its own step guidance. Reference files remain background material. Include those paths in the source revision if the recipe uses workers. Repeats use the expanded plan even if the settings file later changes.
+Workers read shared guidance first, then step guidance. Commit these files with the source. Repeats keep the expanded settings.
 
 ## Require a particular runner
 
@@ -53,7 +53,7 @@ Add `requires` to a command or worker. These conditions describe the controller 
 {"id":"build","requires":{"os":"macos","arch":"aarch64"},"command":["make","build"]}
 ```
 
-Flowfield checks every step before starting the run. Choose `macos` or `linux` and `aarch64` or `x86_64`. A container command can request `"requires":{"gpu":true}`. It needs a Linux host with the NVIDIA Docker runtime and requests all GPUs. A runtime check alone cannot confirm that a device is healthy.
+Flowfield checks the host before launch. Supported values are `macos` or `linux` and `aarch64` or `x86_64`. A container can request all GPUs with `"requires":{"gpu":true}` on a Linux host with the NVIDIA Docker runtime.
 
 ## Choose between controllers
 
@@ -63,13 +63,13 @@ flowfield remote team capabilities
 flowfield route build-v1 --host team --host lab --os macos --key build-17
 ```
 
-Use SSH aliases your team has configured. The agent can route a registered check to the first compatible controller that lists it as available. Add `--arch` or `--gpu` when needed. Use the same registered recipe definition on the candidate machines.
+Use configured SSH aliases and the same registered definition on each host. `route` chooses the first compatible controller that offers it. Add `--arch` or `--gpu` as needed.
 
-A route remembers its chosen host in the caller’s store before dispatch. Retry there with the same key. If the connection drops, Flowfield keeps the original destination. The default response confirms submission. Add `--wait 120` to wait up to two minutes for a passing result.
+Flowfield saves the chosen host before dispatch. Retry with the same key to reach that host. Add `--wait 120` to wait up to two minutes for a passing result.
 
 ## Run one step elsewhere
 
-Suppose an agent checks a website locally and needs a separate Mac to test a browser. It can use a host command step to call a registered recipe on the Mac. This example assumes the Mac already has the revision you need.
+A local host step can call a registered browser check on a Mac that already has the required revision.
 
 ```json
 {
@@ -82,23 +82,23 @@ Suppose an agent checks a website locally and needs a separate Mac to test a bro
 }
 ```
 
-Choose an absolute, persistent path for route receipts and a fresh key for each new check. Use a trusted SSH configuration and a host where `flowfield` is on the command path. Host steps require `--allow-local`. They use a temporary home and clear the environment. For a dedicated SSH configuration, add `--ssh-config` and its absolute path to the command.
+Use an absolute receipt directory and a fresh key per check. Host steps need `--allow-local`, a trusted SSH configuration and `flowfield` on PATH. For a dedicated configuration, pass `--ssh-config` with an absolute path.
 
-A step that needs `browser` can proceed only after the remote check passes. The step’s stdout records the host, remote run ID and result. If the local wait ends first, inspect the remote run before trying again. Stopping the local step leaves remote work running.
+The next step can read the remote host, run ID and result from stdout. Stopping or timing out locally leaves remote work running. Inspect it before retrying.
 
-Each controller uses its own recipe, snapshot and budget. To send fresh data, pass an [event](./automation.mdx). To move reviewed files, [transfer a package](./transfer.mdx).
+Controllers keep separate snapshots and budgets. Send [events](./automation.mdx) for fresh data or [transfer reviewed files](./transfer.mdx).
 
 ## Follow output
 
-Open a running step in the dashboard and choose `stdout` or `stderr`. Scroll back to pause the display. Resume to catch up. From a terminal, use either stream.
+Open a step’s stdout or stderr. Scroll back to pause the display. Resume to catch up.
 
 ```sh
 flowfield logs RUN_ID STEP --follow
 flowfield logs RUN_ID STEP stderr --follow
 ```
 
-Flowfield keeps the last 4 MiB of each stream by default. Older bytes roll off while the process continues. Use `flowfield project --log-bytes 8388608` for 8 MiB per stream. An environment can override the project setting. A step can override both with `"log_bytes":1048576`. For a single command or worker use `--log-bytes`.
+Streams retain the last 4 MiB by default. Rotation leaves the program running. Set `flowfield project --log-bytes 8388608` for 8 MiB per stream. Environment and step `log_bytes` override that in order. For a single command use `--log-bytes`.
 
-Declare required data as a file in `outputs`. Rotation leaves those files intact. A dependent step receives only complete logs. Selecting a truncated stream in `inputs`, testing its exact value or comparing it as a complete file fails explicitly. For native agents, stderr is live and stdout contains the completed answer. Harness protocol events stay private.
+Keep required data in `outputs`. Dependencies receive only complete logs. Selecting or comparing a truncated stream fails. For workers, stderr is live and stdout holds the final answer.
 
-For automation, `flowfield --json logs RUN_ID STEP --follow` emits a JSON object per update. `cursor` is an absolute byte offset. `skipped_bytes` counts the gap since the previous read, including any bytes omitted on the first read. `discarded_bytes` counts bytes lost to rotation. [MCP clients](./mcp-integration.mdx) can resume from a cursor.
+With `--json`, each update includes a byte `cursor`, `skipped_bytes` since the last read and `discarded_bytes` lost to rotation. [MCP clients](./mcp-integration.mdx) can resume from that cursor.

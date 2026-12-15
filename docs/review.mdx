@@ -1,16 +1,13 @@
 ---
 title: "Review and keep a result"
-description: "Check the inputs, evidence and files before you decide what happens next."
+description: "Inspect the files a run produced and decide what happens next."
 ---
 
 ## Read the run
 
-Open **Runs** and choose a run. Select a step to see the command or assignment, dependencies, files and logs. Bookmark the page to return to that step on the same controller. Look for skipped steps and missing measurements. A passing run only proves the checks it actually performed. Read the output before trusting a generated test.
-
-For the [site archive recipe](./tasks.mdx), replace `RUN_ID` with the ID printed by `apply`.
+In **Runs**, select a step to see its command or assignment, dependencies, files and logs. Check for skipped steps and missing measurements. For the [site archive](./tasks.mdx), inspect what the verifier actually found.
 
 ```sh
-flowfield dashboard --run RUN_ID
 flowfield show RUN_ID --step verify
 flowfield logs RUN_ID verify
 flowfield logs RUN_ID build stderr
@@ -18,19 +15,19 @@ flowfield logs RUN_ID build stderr
 
 ## Inspect files
 
-Expand a file under **Outputs** or open **Files and logs** on a step. **Download** saves the original file after Flowfield checks its hash.
+Expand **Outputs** or open **Files and logs** on a step.
 
-- Read Markdown reports and inspect JSON, CSV and TSV files. **Show source** switches back to the original text. Files over 256 KiB open as plain text. Markdown cannot load remote images or run embedded HTML.
-- Open an image and choose **Compare with…**. Open a second image in this run or another run in the same project and browser tab. Choose **End comparison** to keep only the second image open.
+- Read Markdown, JSON, CSV and TSV. **Show source** reveals the original text. Files over 256 KiB open as plain text. Markdown blocks remote images and embedded HTML.
+- Open an image, choose **Compare with…**, then open another image in the same project and tab. **End comparison** leaves the second image open.
 - Play audio and video in formats your browser supports.
 
-For files over 32 MiB, use [flowfield export](./cli.mdx) after the run passes.
+**Download** verifies the original file. For files over 32 MiB, use [`flowfield export`](./cli.mdx) after the run passes. `flowfield logs` shows only the last 8 KiB by default. Use a [bundle](#take-a-copy) for complete files.
 
 ![Two versions of a mobile chart shown side by side. The second label now fits.](/images/compare-images.png)
 
 ## Answer a question
 
-Open **Inbox**, choose the run and enter a reason for the decision. If someone else has answered, check their decision before continuing.
+Open **Inbox** and enter a reason. Check which commands or workers approval would start.
 
 ```mermaid
 flowchart TD
@@ -40,77 +37,62 @@ flowchart TD
     review -->|Decline or request changes| stop["Stop this run"]
 ```
 
-While the run waits, `flowfield bundle RUN_ID build` shows the exact files and review hash. You can copy, pin or transfer them once the run passes.
-
-Check that `verify` listed all three site files. If the run is waiting and the list is correct, record your decision.
+For the site archive, check that `verify` listed all three files. If the archive is correct, approve it.
 
 ```sh
 flowfield answer RUN_ID review "Keep the archive" --decision approve
 ```
 
-| Decision | Effect |
-| --- | --- |
-| `hold` | Keep the question open with a reason. Exit code 3 means it is still waiting. |
-| `changes-requested` | Stop dependent work and record what needs another pass. |
-| `decline` | Reject the proposed result. |
-| `approve` | Record approval and continue eligible work. |
-
-A plain answer without a decision resumes the run too. Use `--decision hold` if you want to wait. The run report keeps the decision history and reasons. Approval can resume commands or workers already authorized in the recipe.
-
-Flowfield verifies the saved snapshot and retained files before recording your reply. If they changed, the question stays open.
+A plain answer also resumes work. Use `--decision hold` to wait, `changes-requested` to ask for another pass or `decline` to reject the result. Flowfield verifies the snapshot and retained files before recording a reply.
 
 ## When the source changes
 
-The dashboard and `flowfield show RUN_ID` warn when the checkout points to a different commit. For a run started with `--at working`, Flowfield compares tracked files instead. The decision always applies to the saved snapshot. Apply the recipe again to review the latest source. A repeat uses the original.
+The dashboard and `flowfield show RUN_ID` warn if the checkout moved to another commit or tracked files changed since a working snapshot. Decisions and repeats use the saved snapshot. Apply the recipe again to review current code.
 
-If an older review has no checkout or the repository moved, link the Git root containing the reviewed commit with `flowfield context RUN_ID --repo . --track`.
+If a checkout moved, link the Git root containing the reviewed commit with `flowfield context RUN_ID --repo . --track`.
 
 ## Review from another device
 
-Ask your agent on the controller for the project, run, source, question and relevant files. Check what an approval would start. Reply in the same conversation and specify which result you mean. Local dashboard URLs only work on the controller.
+Ask your agent for the project, run, source, question, supporting files and what approval would start. Reply in the same chat and identify the result.
 
-An agent can use `flowfield --json show RUN_ID` to read the pending question and `review_source`. Keep the returned `revision` with the question. Pass it back with `answer` after the reviewer replies.
+The agent reads `flowfield --json show RUN_ID`, reports any `review_source` warning and keeps the returned `revision` with the question. After an explicit decision, it sends that revision back.
 
 ```sh
 flowfield answer RUN_ID review "Keep this archive" --decision approve --revision REVISION
 ```
 
-If the review or checkout changed, Flowfield refuses the stale reply. Show the reviewer what changed before asking again.
+If the review or checkout changed, Flowfield refuses the reply. Show the reviewer what changed and ask again.
 
 ## Take a copy
 
-Inspect the files of a passed run. The `content_hash` lets you compare files and removals across runs. Use the full `hash` from this run and step for the copy.
+Inspect a bundle while the run waits. Once it passes, use the full `hash` from that step to copy the files. Use `content_hash` to compare files and removals across runs.
 
 ```sh
 flowfield bundle RUN_ID build
 flowfield bundle RUN_ID build --to ./site-review --hash HASH
 ```
 
-You get a new directory containing `site.tar`. Flowfield checks every file again and refuses an existing destination. Bundles contain regular files and omit executable modes. To give another controller a verified copy, [pack the bundle](./transfer.mdx).
+Flowfield verifies each file and requires a new directory. Bundles omit executable modes. To share files across controllers, [pack the bundle](./transfer.mdx).
 
 ## Ask for another check
 
-| What you want | What to ask for |
+| Goal | Command |
 | --- | --- |
-| Run everything again | `flowfield repeat RUN_ID` uses the original snapshot. Reauthorize any host commands and workers. |
-| Retry a transient failure | `flowfield repeat RUN_ID --failed` reuses verified successes and retries failed and skipped steps. |
-| Same worker files, same tests | `flowfield repeat RUN_ID --reuse-agents` reuses passed native steps and reruns the commands and questions. The recipe must have a worker. |
-| Same files, different tests | `flowfield pin RUN_ID build --as candidate` prints a step to put in a new recipe. |
+| Repeat on the original snapshot | `flowfield repeat RUN_ID` |
+| Reuse verified successes after a failure | `flowfield repeat RUN_ID --failed` |
+| Reuse passed worker outputs and rerun commands and questions | `flowfield repeat RUN_ID --reuse-agents` |
+| Test the same files with different checks | `flowfield pin RUN_ID build --as candidate` |
 
-Add `--dry-run` to any repeat command to see the steps, worker allowance and host permissions before starting. Check for partial side effects first. A failed upload, for instance, may already have created a file.
-
-Selective retry requires a failed run with no decision already made. It can still reach a new question. Use a full repeat when a passed step needs a fresh result. For changed source, start a new run.
+Add `--dry-run` to a repeat command to inspect steps and permissions. Check for external effects before retrying. Reauthorize host commands and workers. `--failed` requires a failed run with no decision already made.
 
 ## Test a saved candidate
 
-For a new test, put the printed step into `steps`. Give the test `"needs": ["candidate"]` and read `.inputs/candidate/artifacts/site.tar`. A pin verifies file hashes and needs the original project and its files. It carries declared files and removal records and excludes logs and diagnostics.
+Put the step printed by `pin` in a new recipe. Give the test `"needs":["candidate"]` and read `.inputs/candidate/artifacts/site.tar`. A pin needs the original project and verified files. It carries declared outputs and removals, excluding logs and diagnostics.
 
-For tools that need files at the project root, set `"workspace_from": "candidate"` on the test. This overlays files onto its snapshot. Add `"protect_snapshot": true` to fail if a candidate file would overwrite an existing file, such as the test script. That protects preparation only. You still need to isolate code when it runs.
+For tools that expect files at their usual paths, set `"workspace_from":"candidate"` on the test. Add `"protect_snapshot":true` to block overwrites and removals during preparation. [Isolate execution](./execution.mdx) separately.
 
 ## Review moved or deleted files
 
-If `app.js` moved to `assets/app.js`, check both `artifacts/assets/app.js` and `removals/app.js`. Include both in an explicit input selection to reproduce the move. An overlay removes the old file only in the private copy after checking the original bytes. A missing or changed target stops the check. Protected overlays refuse removals.
+For a move, select both `artifacts/assets/app.js` and `removals/app.js`. An overlay removes the old file in its private copy only if the original bytes match. The bundle hash covers the removal list. Copying the bundle leaves the checkout untouched.
 
-For a case-only file rename such as `app.js` to `App.js`, move through an intermediate name and declare both spellings. Check the filename as well as the content. An old spelling can still resolve on a case-insensitive disk. For a working snapshot, stage the rename in Git first. Use a case-sensitive store for a revision that contains both names at once.
-
-`bundle` shows the removal list and binds it to the review hash. Delivery copies declared files into a new directory. It leaves your checkout untouched.
+For a case-only rename, move through an intermediate name and declare both spellings. Stage the rename before taking a working snapshot. A revision containing both names at once needs a case-sensitive store.

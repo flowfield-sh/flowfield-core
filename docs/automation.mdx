@@ -3,11 +3,11 @@ title: "Trigger a recipe"
 description: "Send fresh issue data to a tested recipe and handle duplicate requests safely."
 ---
 
-You can ask an agent to investigate a ticket, start work from a label, or run a scheduled sweep. The caller decides which events qualify. Flowfield runs the registered code and records which input it received.
+The caller selects events. Flowfield runs the registered code and records its input.
 
 ## Try one issue
 
-Save the [GitHub adapter](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/github-issue.py) and the [issue review recipe](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/issue-review.json) in a tools directory. Use Python 3.9 or later, a signed-in GitHub CLI and Docker with `python:3.13-alpine` installed locally.
+Set up the [GitHub adapter](./integrations.mdx#pick-up-an-issue). Save the [issue review recipe](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/issue-review.json) beside it. Install the Docker image `python:3.13-alpine` locally.
 
 Replace `OWNER/REPO` and `42` with your issue. Run each command after the previous one succeeds.
 
@@ -17,7 +17,7 @@ flowfield plan issue-review.json
 flowfield apply issue-review.json --event ticket.json
 ```
 
-The recipe selects the issue URL, title, labels and update time. Inspect the output before making the recipe available to others.
+Check the URL, title, labels and update time before registering the recipe.
 
 ```sh
 flowfield logs RUN_ID review artifacts/review.json
@@ -26,13 +26,13 @@ flowfield register issues-v1 RUN_ID
 
 ## Accept a fresh event
 
-The recipe declares the fields it accepts. Here’s a smaller example for an adapter that sends two fields.
+Declare the input fields in one event step.
 
 ```json
 {"id":"ticket","event":{"number":"integer","revision":"string"}}
 ```
 
-An event step accepts one JSON object up to 32 KiB. All declared fields are required. Extra fields fail validation. Types are `string`, `integer`, `boolean` and `strings` for a list of strings. A recipe can have one event step with up to 64 fields.
+Supply a JSON object up to 32 KiB with exactly the declared fields. Use up to 64 fields of type `string`, `integer`, `boolean` or `strings` (a list of strings).
 
 A step with `"needs":["ticket"]` can read `.inputs/ticket/artifacts/event.json`. Keep event text out of commands and instructions. Validation checks the shape of the input. Your integration verifies the sender and decides which repository and actions to allow.
 
@@ -47,7 +47,7 @@ python3 github-issue.py OWNER/REPO 43 --event --require-label investigate > next
 
 Use `flowfield wait RUN_ID --seconds 30` to check completion. For an [SSH controller](./workspaces.mdx), use `flowfield remote team dispatch` with the same arguments. The client reads the file and sends its data.
 
-Choose a stable key for each issue revision. A retry with the same recipe, key and data returns the original run, even from another team member. A changed event requires a new key. Different keys can start independent runs at the same time.
+Retrying the same recipe, key and data returns the original run across callers. Changed data needs a new key. Different keys can run concurrently.
 
 ## Group revisions of an issue
 
@@ -58,11 +58,11 @@ python3 github-issue.py OWNER/REPO 43 --dispatch issues-v1 --require-label inves
 flowfield streams
 ```
 
-The caller chooses the recipe and optional label. An identical event on the same recipe returns the previous run. A changed event gets a new key. The adapter reads GitHub and submits work locally. It never posts a reply.
+The adapter reads GitHub without posting replies. It reuses an identical event’s run and starts a new one for a changed event.
 
 ## Schedules
 
-A timer can invoke `flowfield tick` for [fixed recipes](./workspaces.mdx). For event recipes, run the adapter from an existing scheduler or trusted webhook handler. Fetch the current data each time. Repeating a completed run always uses its original input.
+For [scheduled checks](./workspaces.mdx#schedule-repeated-checks), use `tick`. For events, schedule the adapter and fetch fresh data each time. Repeating a run reuses the original input.
 
 ## Attempt budgets
 
@@ -75,9 +75,9 @@ flowfield budget repair-42 --kind ci --key build-1
 flowfield budget repair-42
 ```
 
-A run consumes one attempt when it is created. Repeats and dispatches inherit its budget. A matrix charges one attempt per applicable target. A dry run consumes none. Reservations survive failure and cancellation.
+Runs consume one attempt at creation, including repeats, dispatches and applicable matrix targets. Dry runs cost none. Failure and cancellation keep the reservation.
 
-For an external job, start it only if the reservation returns `"reserved":true`. A repeated key returns false. Each run can contain several workers, so set `--agents` separately. A budget does not measure money, tokens or attempts started outside the integration.
+Start external jobs only on `"reserved":true`. A repeated key returns false. Set `--agents` separately to limit workers. Budgets count attempts, independent of tokens or cost.
 
 ## Writeback
 

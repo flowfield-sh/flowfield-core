@@ -3,11 +3,11 @@ title: "Define reusable steps"
 description: "Give agents access to a project tool through a named step in a settings file."
 ---
 
-Use a step template when several recipes call the same tool. An agent can write one alongside your project, inspect the expanded plan and run it with the usual permissions.
+Define a template when several recipes call the same tool.
 
 ## Define a command
 
-Suppose your team keeps release notes in `CHANGELOG.md`. Save this as `settings.json`. The command copies the committed notes into a file that other steps can use.
+Save this as `settings.json` in a project with a committed `CHANGELOG.md`.
 
 ```json
 {
@@ -36,7 +36,7 @@ Save this as `release.json`.
 }
 ```
 
-Inspect the plan first. To execute it, use a Git project with a committed `CHANGELOG.md` and Docker with `alpine:3.22` installed.
+With `alpine:3.22` installed locally, inspect the plan and run it.
 
 ```sh
 flowfield plan release.json --settings settings.json
@@ -49,7 +49,7 @@ Open **Runs** and select **notes** to inspect the command and `notes.txt`. The r
 
 The template supplies the operation. The recipe supplies `id` and may set `needs`, `inputs`, `workspace_from`, `protect_snapshot` or `unless`. It cannot override the template’s command or add another operation. Templates can use [named environments](./execution.mdx#share-settings).
 
-Flowfield reads settings only when you pass `--settings`. A saved recipe keeps the expanded steps. Changing the template leaves earlier runs and saved versions intact.
+Pass `--settings` explicitly. Saved recipes keep the expanded steps.
 
 ## When to use a different approach
 

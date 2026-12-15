@@ -6,6 +6,7 @@ Flowfield is a framework for building software factories. Your agent chooses how
 
 - [Getting started](getting-started.mdx)
 - [Installation and updates](installation.mdx)
+- [Keep work in a repository](repository.mdx)
 - [How Flowfield works](concepts.mdx)
 - [Dashboard and usage](metrics.mdx)
 
@@ -21,7 +22,6 @@ Flowfield is a framework for building software factories. Your agent chooses how
 
 - [Choose a workflow](introduction.mdx)
 - [Package a site](tasks.mdx)
-
 - [GitHub and other inputs](integrations.mdx)
 - [Trigger a recipe](automation.mdx)
 - [Check multiple revisions](matrix.mdx)

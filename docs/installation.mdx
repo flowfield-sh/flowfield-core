@@ -1,58 +1,50 @@
 ---
 title: "Installation and updates"
-description: "Install Flowfield on macOS or Linux, check for updates and manage the executable separately from your data."
+description: "Install the command on macOS or Linux. Both support ARM64 and x86-64."
 ---
 
 ## Install on macOS or Linux
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
 flowfield --version
-flowfield doctor
 ```
 
-The installer selects the binary for your operating system and processor, checks its SHA-256 digest and installs it in `$HOME/.local/bin`. Add the export to your shell profile if that directory isn’t on your path. Flowfield uses Git and tar to take repository snapshots.
+The installer checks the binary’s SHA-256 digest and puts it in `$HOME/.local/bin`. If your shell can’t find it, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. Git snapshots require Git and tar.
 
-Run `flowfield` to open the dashboard. For a headless session, run `flowfield --no-open` to print the URL.
+Choose a [checkout-local store](./repository.mdx) if you prefer to keep runs in your repository. Run `flowfield` to open the dashboard or `flowfield --no-open` to print the URL.
 
 ## Already have a flowfield command?
 
-Check `command -v flowfield` first. The installer refuses to overwrite a different installation. To keep an existing command, install into a separate directory and use the absolute path.
+Check `command -v flowfield`. The installer refuses to overwrite an unrelated executable. To install alongside it, choose a separate directory.
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | FLOWFIELD_INSTALL_DIR="$HOME/tools/flowfield/bin" sh
-"$HOME/tools/flowfield/bin/flowfield" --version
 ```
 
-If you have a 0.13.0 workspace under `~/.flowfield`, keep it there. Choose a separate home for 0.14.0 and use it in both your shell and your agent.
+Keep 0.13 workspaces with 0.13. For 0.14, set a separate home in both your shell and your agent.
 
 ```sh
 export FLOWFIELD_HOME="$HOME/.local/share/flowfield/0.14"
-"$HOME/tools/flowfield/bin/flowfield" --version
 "$HOME/tools/flowfield/bin/flowfield"
 ```
 
-Keep using 0.13.0 to access its workspaces. See [storage and shared machines](./workspaces.mdx).
-
 ## Updates
 
-Stop a running service with `flowfield service stop` before replacing the executable.
+Interactive standalone installations check at most once a day. Set `FLOWFIELD_UPDATE_CHECKS=0` to disable background checks. Run `flowfield update --check` for a fresh answer or `flowfield --json doctor` for the cached version.
 
-When switching between Rust builds, let active supervisors finish and resolve any interrupted reservations with the old binary first. Pending human reviews can stay open. To preserve a rollback option, [back up the controller](./workspaces.mdx#back-up-a-controller). On first use, Flowfield updates the store and imports projects from older file-based builds into SQLite. Use the same build for every client and supervisor that accesses the store.
+Let active jobs finish and [resolve interruptions](./troubleshooting.mdx#the-supervisor-disappeared) before updating. Pending reviews can stay open. For rollback, [back up the store](./workspaces.mdx#back-up-a-controller).
 
 ```sh
-flowfield update --check
+flowfield service stop
 flowfield update
 ```
 
-The first command checks the release channel. The second explicitly installs a newer version for a standalone installation. It leaves the run store alone. For a source build, rebuild with Cargo.
-
-Interactive standalone installations check in the background at most once a day. A later invocation can show a notice on stderr. Set `FLOWFIELD_UPDATE_CHECKS=0` to disable background checks. Use `flowfield --json doctor` for cached information or `flowfield --json update --check` for a fresh answer without installing anything.
+Use the same build for clients and supervisors sharing a store. For a source installation, rebuild with Cargo.
 
 ## Build from source
 
-Use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
+Use Git and Rust 1.90 or later. Choose HTTPS or SSH. For a specific revision, replace `--branch experiment/rust-factory` with `--rev COMMIT`.
 
 ```sh
 cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
@@ -64,7 +56,7 @@ CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowf
 
 ## Offline installation
 
-Copy `install.sh`, `flowfield-manifest-v1.txt` and the binary for your platform from the same trusted release into one directory. Run this from that directory. The same setting works for an offline update.
+Copy `install.sh`, `flowfield-manifest-v1.txt` and your platform binary from one trusted release into a directory. Run this there to install or update.
 
 ```sh
 FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
@@ -72,4 +64,4 @@ FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
 
 ## Uninstall
 
-Stop the service with `flowfield service stop`. For a standalone install, remove the `flowfield` executable and its adjacent `.flowfield-install` receipt from the installation directory. For Cargo, use `cargo uninstall flowfield`. Both leave run records intact.
+Stop the service. Remove the standalone executable and its adjacent `.flowfield-install` receipt, or use `cargo uninstall flowfield`. Both leave your data intact.

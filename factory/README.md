@@ -21,7 +21,7 @@ target/release/flowfield plan examples/site.json
 
 See [repeatable checks](docs/trials.md) and [sharing one controller](docs/controller.md).
 
-Use `--json` for structured output. Run IDs point into `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` for a separate store. Keep the store private and on a local filesystem. Only use trusted recipes. Artifacts, commands and local logs can contain sensitive material. Never pass secrets as command arguments or include sensitive files in snapshots.
+Use `--json` for structured output. The default store is `~/.flowfield`. See [repository setup](../docs/repository.mdx) for a private store in a checkout. Keep the store private and on a local filesystem. Only use trusted recipes. Artifacts, commands and local logs can contain sensitive material. Never pass secrets as command arguments or include sensitive files in snapshots.
 
 ## Operations
 

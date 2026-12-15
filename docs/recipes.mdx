@@ -1,68 +1,44 @@
 ---
 title: "Save and share recipes"
-description: "Save a procedure for another session, project or team."
+description: "Keep a workflow in Git or save it in a project’s recipe library."
 ---
 
-A recipe defines steps, dependencies and outputs. An agent can assemble one for a single run. Give it a name when you want another session to find it.
+## Where to save a recipe
 
-## What belongs in a skill?
-
-| What you want to keep | Where it belongs |
+| You want to… | Use |
 | --- | --- |
-| When a release needs an archive check and what reviewers should look for | A skill or project instructions |
-| Which files to build, which checks must pass and where to pause | A recipe |
-| The files, logs and decision from last Friday | A run |
-| Permission for a controller to repeat a proven run on its original source | A registered recipe |
+| Share steps with everyone who checks out the code | A [repository recipe](./repository.mdx) like `@repo/site` |
+| Reuse a plan across sessions or repositories | A library entry like `@handoff` |
+| Let others start a tested plan on its original source | A [registration](./workspaces.mdx#register-a-recipe) |
 
-A skill can tell an agent which recipe to look up. Keep the commands in one place so a new agent follows the same checks. If a task only needs judgment or a quick one-off command, a skill may be enough.
+Keep criteria for choosing and evaluating a recipe in your [agent’s instructions](./agents/overview.mdx). Review commands, permissions and prompts before saving or running a plan.
 
 ## Try a saved recipe
 
-These commands inspect and save the [site recipe](./tasks.mdx). They start no work.
+Inspect the built-in [site example](./tasks.mdx) and save a copy in the current project.
 
 ```sh
-flowfield recipes --examples
 flowfield plan @example/site
 flowfield save handoff @example/site
 flowfield recipes handoff
 flowfield plan @handoff
 ```
 
-In a Git project with the three [site files](./tasks.mdx#prepare-the-run) and the Docker image available, run the saved plan against the latest commit.
+Search matches names, titles, descriptions, tags and steps. Add `--repo .` at a Git root to include committed recipes.
+
+To run the saved copy, use a checkout with the [site files and Docker image](./tasks.mdx#prepare-the-run).
 
 ```sh
 flowfield apply @handoff --repo .
 ```
 
-Flowfield saves the recipe and its revisions in the project’s SQLite library. Any agent using the same home and project can find it. Use `--project NAME` consistently when saving, inspecting and running a recipe.
-
-| Reference | What the agent gets |
-| --- | --- |
-| `@handoff` | The latest version in this project’s library |
-| `@handoff:HASH` | A specific saved version |
-| `@repo/handoff` | The recipe committed alongside the source in Git |
-| `@example/site` | An example included with the executable |
-
-Saving gives a recipe a name. Starting it still requires the usual [execution permissions](./execution.mdx). Review the commands and worker instructions first. A recipe may contain sensitive arguments or prompts.
-
 ## Inspect a saved recipe
 
-Open **Recipes** and select a name. Choose a step to see its command, dependencies and outputs. **Matching runs** shows how that revision has been used.
+Open **Recipes**, choose a revision and select a step for its command, inputs or worker instructions. **Matching runs** shows where that revision ran.
 
 ![The handoff recipe with build, verify and review steps and its matching run.](/images/recipe.png)
 
-## Find a recipe
-
-Ask your agent to find the team's handoff recipe, show the steps and tell you what it would run locally. Agents can search by name, title, description, tag or step.
-
-```sh
-flowfield --json recipes handoff --repo .
-flowfield dashboard
-```
-
-Open **Recipes** and select a name to see its steps, revisions and matching runs. Select a step for its command, inputs or worker instructions. The live panel reads the store. Browse committed recipes with `recipes --repo .` or save a copy to the store.
-
-To improve discovery, add `"description": "Check the archive before handoff"` and `"tags": ["archive", "release"]` alongside the title in your JSON file.
+The dashboard shows the store’s library. To keep an independent copy of a committed recipe there, use `flowfield save handoff @repo/site --repo .`.
 
 ## Keep a useful run
 
@@ -70,23 +46,9 @@ To improve discovery, add `"description": "Check the archive before handoff"` an
 flowfield save handoff-v2 --from RUN_ID
 ```
 
-This keeps the steps from a finished run, including resolved Docker image IDs. It leaves the source, answers, event values and outputs in the original run. To follow an image tag instead, save the original file with `flowfield save NAME FILE`. Add `--settings FILE` to expand shared settings at save time. Referenced guidance files still come from the source you run against.
+This saves the finished plan with resolved Docker image IDs. The source, answers, event values and results stay in the original run. Pins and captures still depend on its retained files.
 
-Recipes with pins or captures depend on retained files. Use [repeat options](./review.mdx#ask-for-another-check) to reuse that work, or replace the fixed data with an [event](./automation.mdx#accept-a-fresh-event) for future calls.
-
-## Standardize a team check
-
-Commit a reviewed JSON plan under `.flowfield/recipes/handoff.json` in your repository. A plain recipe works as is. For a recipe with separate settings, use `flowfield plan FILE --settings SETTINGS` to produce a self-contained plan. Review the output before committing it.
-
-```sh
-flowfield recipes --repo .
-flowfield plan @repo/handoff --repo . --at COMMIT
-flowfield apply @repo/handoff --repo . --at COMMIT
-```
-
-Replace `COMMIT` with the revision you reviewed. Flowfield reads both the recipe and the code from that commit. Omit `--at` for HEAD. To try edits before committing, use `flowfield plan .flowfield/recipes/handoff.json`.
-
-The local name `@handoff` and team name `@repo/handoff` can coexist. Use `flowfield save my-copy @repo/handoff --repo . --at COMMIT` for an independent copy. Later changes in Git leave that copy alone. For a shared controller, [register a passed run](./workspaces.mdx) when the team needs a fixed, dispatchable version. Use `flowfield remote HOST recipes` to browse the controller's summaries.
+To follow an image tag, save the recipe file with `flowfield save NAME FILE`. Add `--settings FILE` to expand shared settings at save time. Guidance files come from the source you run against.
 
 ## Update a saved version
 
@@ -96,4 +58,4 @@ flowfield save handoff revised.json --replace CURRENT_HASH
 flowfield plan @handoff:OLD_HASH
 ```
 
-Use the full hashes from the listing. A stale replacement fails. Older versions stay available. Use the exact reference from the listing for a reproducible recipe or pass `--recipe-hash HASH` to `apply` to stop if the chosen plan has changed. Pin the Git revision separately when the source must also stay fixed.
+Use full hashes from the listing. Replacement fails if someone else changed the recipe. `@handoff` follows the latest version. Use `@handoff:HASH` for a particular version or `--recipe-hash HASH` to reject changes at launch. Pin the Git revision separately with `--at COMMIT`.

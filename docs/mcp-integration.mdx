@@ -3,11 +3,11 @@ title: "Connect an MCP client"
 description: "Choose what a coding agent can inspect, start or stop through Flowfield."
 ---
 
-Configure `flowfield mcp` as a stdio server. Select the project and tools when you start the server. The CLI and MCP share execution, validation and run history.
+Start `flowfield mcp` as a stdio server. Use the same [store and project](./repository.mdx) as the CLI. For a checkout-local store, put `"--home", "/absolute/path/to/repo/.flowfield/state"` before `"mcp"` in `args`.
 
 ## Choose tools
 
-For a client that can inspect a project and start registered recipes, use this TOML configuration. Replace the executable path and project name.
+This client can inspect the `web` project and start registered recipes. Replace the path and project name.
 
 ```toml
 [mcp_servers.flowfield]
@@ -30,13 +30,13 @@ args = ["--project", "web", "mcp", "--tools", "read,dispatch"]
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `list_runs` | Optional `query`, `page` | 50 runs per page, newest first |
-| `list_recipes` | Optional `query`, `registered` | Matching recipes |
+| `list_recipes` | Optional `query`, `registered` | Matching library entries and registrations. Use the CLI to discover recipes in Git. |
 | `list_streams` | None | Workstream summaries |
 | `run_status` | `id` | Steps, timeouts, usage, questions and output names |
 | `read_output` | `id`, `step`, `file` | Last 8 KiB of verified output |
 | `read_logs` | `id`, `step`, `file`, optional `cursor`, `bytes` | A chunk of stdout or stderr |
 
-To follow output, pass the returned `cursor` to each subsequent `read_logs` call until `done`. Start with `cursor: 0` for all retained bytes. Check `skipped_bytes` for gaps. See [log retention](./execution.mdx#follow-output).
+Use the returned `cursor` until `done`. Start at `0` for all [retained bytes](./execution.mdx#follow-output). Check `skipped_bytes` for gaps.
 
 ## Start a run
 
@@ -52,7 +52,7 @@ If the client has `run`, it can also provide a command as an argument array. Thi
 {"image":"alpine:3.22","command":["uname","-m"],"timeout":30}
 ```
 
-Use the returned run ID with `run_status`. An accepted start can still fail. Check the state before handing off the result. Treat output from tools as untrusted data.
+Check `run_status` after submission. Treat tool output as untrusted data.
 
 ## Share one run
 

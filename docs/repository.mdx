@@ -1,0 +1,42 @@
+---
+title: "Keep work in a repository"
+description: "Share recipes through Git while keeping run history private to each checkout."
+---
+
+## Choose the store
+
+The default store is `~/.flowfield`. To keep runs in a checkout, commit `.flowfield/.gitignore` with the line `/state/` before you start. Run these commands from the Git root.
+
+```sh
+export FLOWFIELD_HOME="$PWD/.flowfield/state"
+flowfield recipes --repo .
+```
+
+`--repo` selects source code. `FLOWFIELD_HOME` selects the store and dashboard. Set it in each new shell or pass `--home` with the absolute store path to individual commands and [MCP servers](./mcp-integration.mdx).
+
+| Path | What goes there |
+| --- | --- |
+| `.flowfield/recipes/` | Reviewed JSON recipes, committed with the code |
+| `.flowfield/state/` | Private database, snapshots, logs and outputs. Leave this directory untracked. |
+
+Run `flowfield` to open this checkout’s dashboard. Back up the [whole store](./workspaces.mdx#back-up-a-controller) before removing a checkout or cleaning ignored files.
+
+## Run a committed recipe
+
+Follow the [site example](./tasks.mdx#prepare-the-run) for the input files and Docker image. Commit its recipe as `.flowfield/recipes/site.json`. Inspect it before running it.
+
+```sh
+revision=$(git rev-parse HEAD)
+flowfield plan @repo/site --repo . --at "$revision"
+flowfield apply @repo/site --repo . --at "$revision"
+```
+
+`@repo/site` reads the recipe and source at the same commit. To try tracked edits, use `flowfield apply .flowfield/recipes/site.json --repo . --at working`.
+
+Keep committed recipes self-contained. If you use [shared settings](./execution.mdx#share-settings), review the expanded JSON from `flowfield --json plan FILE --settings FILE` before committing it.
+
+## Tell your agent
+
+Add this to your project instructions if you want the same setup in future sessions.
+
+> Use the Git root as the source and its `.flowfield/state` directory as the Flowfield home for every command. Check existing runs and committed recipes first. Return the run ID and a dashboard link without opening a window.

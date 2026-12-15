@@ -1,65 +1,46 @@
 ---
 title: "Configure your agent"
-description: "Decide what your agent can run and what a separate worker should read."
+description: "Give your usual agent the project’s conventions and choose what a separate worker should read."
 ---
 
-Ask your coding agent to read `flowfield skill`. For recurring use, save the output as `flowfield/SKILL.md` in your agent’s skill directory after checking for an existing file. The agent can use the CLI with its usual model and project instructions.
-
-To share a run without opening a browser, have the agent use `flowfield dashboard --run RUN_ID --no-open`.
-
-## Where settings live
-
-| Scope | Set it here |
-| --- | --- |
-| Project conventions and when to use Flowfield | Your agent’s instructions and skills |
-| Storage and project | `--home DIR` or `FLOWFIELD_HOME`, then optional `--project NAME` |
-| Shared execution settings | `--settings FILE` for [step templates](../extensions.mdx), environments and worker reading lists |
-| Attempt limit | `--budget NAME` links runs to a shared [budget](../automation.mdx#attempt-budgets) |
-| Source, host access and worker allowance | `--repo`, `--at`, `--allow-local` and `--agents N` when starting a run |
-| Concurrency | `parallel` on the recipe |
-| Command environment, timeout and files | `image`, `timeout`, `inputs`, `outputs` and `diagnostics` on a step |
-| Worker | `harness`, `model`, `effort`, `prompt`, `write`, `guidance` and `references` inside the step’s `agent` object |
-
-A project skill can tell the agent when to check a release and what to look for. Keep the repeatable steps in a [saved recipe](../recipes.mdx). Ask the agent to search with `flowfield --json recipes --repo .` before writing a new one.
-
-Edit a recipe yourself or ask an agent to generate one. Run `flowfield plan FILE` to validate it. Review the plan and requested permissions before applying it. An [MCP client](../mcp-integration.mdx) can inspect one run or use selected project tools to start work.
+Ask your agent to read `flowfield skill`. For a persistent installation, save that output as `flowfield/SKILL.md` in the agent’s skill directory after checking for an existing file. Refresh it when you upgrade.
 
 ## Give the next session a starting point
 
-Keep the project name, recipe selection rules and review criteria in the project’s existing instructions. For example, a documentation team could add this to its publishing skill.
+In your project instructions, name the store, any named project, when to use a recipe and what needs human approval. See [repository setup](../repository.mdx#tell-your-agent) for a short example.
 
-> Use the `web` project. For a release handoff, look up `@repo/handoff` at the requested commit. Inspect the plan and check for an existing run first. Return the run ID, source revision, archive and any open question. Wait for the reviewer’s decision.
+| Choice | Where to set it |
+| --- | --- |
+| Store and project | `--home DIR` or `FLOWFIELD_HOME`, then optional `--project NAME` |
+| Source | `--repo PATH` and `--at REVISION` |
+| Shared steps and worker reading lists | [Settings file](../execution.mdx#share-settings) |
+| Host access and worker allowance | `--allow-local` and `--agents N` when starting work |
+| Tools available to an MCP client | [Server configuration](../mcp-integration.mdx) |
 
-The calling agent can run the whole recipe without starting another model session. Add a worker only when a step needs independent judgment.
-
-## Share guidance across workers
-
-Use a reviewed [settings file](../execution.mdx#share-settings) to attach the same ordered guidance and references to each native session in a recipe. Put instructions that apply to only one worker on its own step. Use `flowfield plan FILE --settings settings.json` to inspect the result.
+An agent can run a recipe itself. Start a worker when a step needs another session.
 
 ## Delegate a review
 
-A native worker starts a separate session. Give it the task, relevant files and a stopping point. This example assumes the two listed files are committed.
+This command starts one signed-in Codex session on the controller. It can incur charges. Use paths committed in your project.
 
 ```sh
-flowfield agent codex "Review the release checklist against the packaging scripts. Report any missing files." --repo . \
+flowfield agent codex "Check the release checklist against the packaging scripts. Report missing files." --repo . \
   --guidance skills/review/SKILL.md --references docs/release.md
 ```
 
-Use `claude` for Claude Code or `pi` for Pi. The direct command starts one signed-in session on the controller and may incur charges. With a recipe, `--agents N` limits declared sessions and defaults to zero. Track token usage and cost separately. Commands can also call external tools.
+Choose `codex`, `claude` or `pi`. Set `--model MODEL` for any harness. Codex also accepts `--effort medium` and runs with `--ignore-user-config`. In a recipe, set `model` and `effort` inside `agent`. Check the [reported model](../metrics.mdx#read-the-numbers) after execution.
 
-To select a Codex model and reasoning effort for one worker, use `--model MODEL --effort medium` or add `"model":"MODEL","effort":"medium"` inside its `agent` object. Choose a combination available to your account. Flowfield passes the request to the harness. The worker can fail if the model rejects it. Codex workers run with `--ignore-user-config`, so an omitted setting may differ from the desktop conversation. Other harnesses accept `model` and use their own effort defaults.
-
-Workers start with read-oriented tools. For edits, request `--write` and declare each `--outputs FILE`. Check results in a separate step. A test container only isolates that test.
+Recipe workers require `--agents N`, which defaults to zero. For edits, request `--write` and declare each `--outputs FILE`. Check the results in a separate step.
 
 ## Select context and check for drift
 
-Pass trusted instructions with repeated `--guidance` in reading order. Use `--references` for background. Both select paths from the source snapshot. Workers can still read other files. For external material, [capture an extract](../integrations.mdx) with its revision.
+Pass trusted instructions with repeated `--guidance` in reading order. Use `--references` for background. Both select files from the snapshot. Workers can still read other files. For external material, [capture an extract](../integrations.mdx#write-a-local-adapter) with its revision.
 
 ```sh
 flowfield context RUN_ID
 flowfield context RUN_ID --repo .
 ```
 
-The first command lists selected paths and hashes. The second compares them with current files and exits 1 for changes or missing files. It cannot detect an edit to a remote wiki unless you refresh the extract.
+The first command lists paths and hashes. The second compares them with current files and exits 1 for changes or missing files. Refresh external extracts before comparing them.
 
-A paused run resumes with its original snapshot. To require a fresh review, have the caller run the comparison before `answer` and stop on differences. Start a new run to adopt changed guidance. For a mandatory gate, [track a policy file](../workspaces.mdx#watch-a-policy-file) on the controller.
+A paused run keeps its original instructions. Start a new run for changed guidance. To block approvals automatically when a file changes, [track a policy file](../workspaces.mdx#watch-a-policy-file).

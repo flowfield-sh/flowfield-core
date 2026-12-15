@@ -1,57 +1,41 @@
 ---
 title: "Dashboard and usage"
-description: "Follow runs across projects, answer questions and inspect the steps behind a result."
+description: "Follow active work, find a result and see what each run cost."
 ---
 
 ## Open the dashboard
 
-Run `flowfield` in a terminal to start the local service and open the dashboard in your browser. Use `flowfield --no-open` to print the URL instead. JSON output and redirected input or output never open a browser.
+Run `flowfield` or open a specific run with `flowfield dashboard --run RUN_ID`. Add `--no-open` to print the URL. JSON and redirected input or output keep the browser closed.
 
-The address is local to the controller. For [review on another device](./review.mdx#review-from-another-device), ask your agent to share selected evidence in your usual chat. Anyone who can reach this local port can read the projects and make review decisions.
+The address works on the controller. Anyone who can reach it can read the projects and make decisions. For [mobile review](./review.mdx#review-from-another-device), ask your agent to share the relevant files in chat.
 
-```sh
-flowfield dashboard --run RUN_ID
-flowfield --project web dashboard --run RUN_ID --no-open
-flowfield service status
-flowfield service stop
-```
-
-The project selector filters the view. Closing a tab leaves the service up. Stopping the service leaves active runs under their supervisors. After a restart, `flowfield` opens the current address. To manage the process yourself, use `flowfield service serve --port 7410` in the foreground.
+Closing a tab leaves the service running. Use `flowfield service status` to find it or `flowfield service stop` to stop it. Active runs continue under their supervisors. For a fixed port in the foreground, use `flowfield service serve --port 7410`.
 
 ## Find your work
 
 ![Run history with two reviews waiting and five finished runs.](/images/runs.png)
 
-Open tabs follow changes automatically. Filter before paging through results. Usage totals cover the whole selection. If a review changes while you type, check the latest decision before submitting your draft.
+Views update automatically. Filter by project and status before paging through results. Totals cover the whole selection.
 
-| View | What you can do |
+| View | What to look for |
 | --- | --- |
-| Inbox | Inspect pending questions, record a decision or put a run on hold. |
-| Runs | Filter by project and status. Open a step for its command, inputs, logs and files. |
-| Recipes | Inspect definitions and earlier versions. Pause or resume a registration. |
-| Workstreams | Follow related runs across sessions. |
-| Usage | Compare worker time, requested and reported models, tokens, estimated API cost and reported cost. |
-
-Open an active step to [follow its output](./execution.mdx#follow-output). Open a file in **Outputs** to [read a report or compare images](./review.mdx#inspect-files).
+| Inbox | Pending [review decisions](./review.mdx#answer-a-question) |
+| Runs | Step commands, inputs, [live logs](./execution.mdx#follow-output) and [files](./review.mdx#inspect-files) |
+| Recipes | Definitions, earlier versions and controls to pause or resume registrations |
+| Workstreams | Related runs across sessions |
+| Usage | Worker time, models, tokens and costs |
 
 ![A Markdown report with a table of measurements and controls for downloading or reading the source.](/images/report.png)
 
-For a pending review, use **Download** to inspect a local copy of the evidence. The `export` command delivers a file from a passed run and checks the reviewed hash.
-
 ## Take a result with you
 
-- **Outputs** are the files produced by the run. Expand a file to inspect it or choose **Download** to save a verified copy. Use [export](./review.mdx#take-a-copy) for files over 32 MiB.
-- **Export summary** saves the result as HTML. It includes the run title, identifiers, step states and output names. Review these before sharing. Commands, prompts, answers, logs and file contents stay out of the summary.
-- **Private reports** include detailed evidence. Keep them with the project. `flowfield dashboard --export` writes an offline history in the store. Its report links depend on that directory.
-
-```sh
-flowfield report RUN_ID --summary
-flowfield report RUN_ID
-```
+- **Download** saves a [verified output file](./review.mdx#inspect-files).
+- **Export summary** or `flowfield report RUN_ID --summary` saves HTML with the run title, identifiers, step states and file names. Check those labels before sharing.
+- `flowfield report RUN_ID` includes private evidence. `flowfield dashboard --export` writes an offline history whose links depend on the store directory.
 
 ## Group related work
 
-A workstream groups runs in one project. The same run can belong to several streams. Adding it again to the same stream has no effect.
+Group runs within a project and export their usage. A run can belong to several workstreams and counts once in each.
 
 ```sh
 flowfield stream release FIRST_ID SECOND_ID
@@ -62,12 +46,12 @@ flowfield --json usage release > usage.json
 
 ## Read the numbers
 
-Run duration includes waits for decisions. Worker attempts can overlap. Requested model settings can differ from what the harness reports. A dash means the harness supplied no measurement.
+Run duration includes waits for decisions. Worker attempts can overlap. A dash indicates a missing measurement.
 
-Tokens cover native workers launched by Flowfield. They include input and output. Cached input counts once. Your original chat and tools called inside shell commands are outside that count.
+**Tokens** cover native workers launched by Flowfield. Cached input counts once. The original chat and tools invoked by commands are outside that count.
 
-**API estimate** values token counts at standard short-context [OpenAI](https://developers.openai.com/api/docs/pricing) or [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) rates. Flowfield uses the reported model when available and labels estimates based on a requested model. Cache reads use the cached rate. Other inputs use the input rate. Subscription fees, special tiers, cache write premiums and long-context premiums are excluded. The usage export records the rate table version and model for each estimate.
+**API estimate** uses standard short-context [OpenAI](https://developers.openai.com/api/docs/pricing) or [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) rates, including cached reads. It excludes subscriptions, special tiers, cache write premiums and long-context premiums. Flowfield uses the reported model when available and labels estimates based on a requested model.
 
-**Reported cost** comes from the harness. Keep the two figures separate. A missing price, incomplete counters or an ambiguous model leaves the API estimate blank. Check coverage before comparing totals.
+**Reported cost** comes from the harness. Keep it separate from the estimate. Missing prices, incomplete counters or ambiguous models leave estimates blank.
 
-The usage export contains completed attempts. When combining streams, deduplicate by `id`, a run ID and step name separated by a slash. Preserve missing values. The file omits prompts and contents but includes timing, names and model activity.
+Usage exports include completed attempts, timing, names, model activity and the rate table version. Deduplicate by `id` when combining streams.

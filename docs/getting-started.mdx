@@ -3,36 +3,32 @@ title: "Getting started"
 description: "Flowfield is a framework for building software factories with the coding agent you already use."
 ---
 
-Your agent can turn a request into a set of steps, run them on your machine or a shared controller, and bring back files you can inspect. Flowfield keeps the source, results and decisions together so the work can continue across sessions.
-
-Use it when work takes time, needs an isolated environment, involves a handoff or is worth repeating. You choose the agent, model and tools. The agent can use one step or assemble a **recipe**.
+Your agent can run commands, delegate work and pause for a decision. Flowfield keeps the source, files and decisions together so another session can pick up the work. Save steps you want to repeat as a **recipe**.
 
 ## Give your agent access
 
-Install Flowfield on the Mac or Linux machine where your agent runs commands.
+Install Flowfield where your agent runs commands.
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
 ```
 
-See [installation and updates](./installation.mdx) for setup options. In your usual chat, ask the agent to read `flowfield skill` and look for recipes in your project. It can start with an existing Git repository.
-
-If you use a named [project](./workspaces.mdx#start-with-a-project), tell the agent which one. The project selects the history and recipe library. The Git repository supplies the code.
+Use the default store or [keep the work in your repository](./repository.mdx). See [installation](./installation.mdx) for other options.
 
 ## Make a first request
 
-Describe what you want back, where the work may run and where the agent should stop. For a project that already has a packaging command, try this request.
+Ask your agent to read `flowfield skill` and check for existing recipes. Tell it what you want back and where to stop. For a project with a build container, try this request.
 
 > Package the latest commit in our build container. Show me what’s in the archive and wait for my review before sharing anything.
 
-The agent can [inspect the plan](./recipes.mdx), start a **run** and return the run ID. Each run uses a **snapshot** of the source. Files the steps keep, such as the archive, are **artifacts**. For a complete example with commands, follow [Package a site](./tasks.mdx).
+Your agent can return the run ID and the file list. [Package a site](./tasks.mdx) shows the recipe and commands behind this request.
 
 ## Pick up the result
 
-Ask the agent for the result and any open questions. Run `flowfield` to open the dashboard in your browser. Select the run, then a step to see its inputs, command, logs and files. **Inbox** lists questions that need a decision.
+Run `flowfield` to open the [dashboard](./metrics.mdx). Select a run to see its steps and files. **Inbox** lists questions that need a decision.
 
 ![The archive has passed both checks and the run is waiting for a decision.](/images/run-review.png)
 
-Use **Copy run ID** to give your agent the exact run. Keep the project name with it. Another session can [continue from the same run](./troubleshooting.mdx#i-closed-the-chat). To repeat the procedure on a different commit, [save the recipe](./recipes.mdx).
+Use **Copy run ID** to [continue in another session](./troubleshooting.mdx#i-closed-the-chat).
 
-[How Flowfield works](./concepts.mdx) · [Dashboard](./metrics.mdx) · [Configure your agent](./agents/overview.mdx)
+[How Flowfield works](./concepts.mdx) · [Configure your agent](./agents/overview.mdx)

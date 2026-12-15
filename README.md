@@ -32,7 +32,7 @@ The [installation guide](docs/installation.mdx) covers updates and [building fro
 - A **step** runs a command, delegates work to an agent or asks a person to decide. Connect steps by their inputs and outputs so independent work can run in parallel.
 - An **environment** sets where and how a step runs. Use your machine, a Docker image or a shared controller with your existing tools.
 - A **run** ties the steps to a **snapshot** of the source. Its **artifacts** are the files you and other agents can inspect or reuse, even after the branch moves.
-- A **recipe** saves the steps for next time. Keep it in the project or share it in Git. A **workstream** groups related runs across sessions.
+- A **recipe** saves the steps for next time. Save it in the library or [keep it in Git](docs/repository.mdx). A **workstream** groups related runs across sessions.
 
 See the [glossary](docs/glossary.mdx) for definitions and examples.
 

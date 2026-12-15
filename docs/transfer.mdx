@@ -3,7 +3,7 @@ title: "Move files between stores"
 description: "Carry reviewed files to another project or controller with their original run and snapshot identifiers."
 ---
 
-Use a [pin](./review.mdx) inside one project. To move files between projects or controllers, transfer a package. A package contains declared files, removal records and their provenance. It excludes the rest of the checkout, logs and credentials used to run the tools. Inspect the files themselves for private data.
+Use a [pin](./review.mdx#test-a-saved-candidate) within one project. Between projects, transfer a package of declared files, removals and provenance. Check the files for private data.
 
 ## Pack the files you reviewed
 
@@ -14,7 +14,7 @@ flowfield bundle RUN_ID build
 flowfield pack RUN_ID build --hash HASH --to site.ff
 ```
 
-Send the file through an approved channel. Give the recipient the returned `package_hash` through a trusted channel. A checksum verifies bytes. It cannot identify who sent them.
+Send the package through an approved channel. Share `package_hash` through a trusted channel to verify the contents.
 
 ## Import into a different project
 

@@ -1,35 +1,33 @@
 ---
 title: "Share a controller"
-description: "Let a trusted team use the same recipes, run history and files over SSH."
+description: "Give a trusted team access to recipes, run history and files over SSH."
 ---
 
 ## Start with a project
 
-On a laptop the default store is `~/.flowfield`. Set `--home DIR` or `FLOWFIELD_HOME` to select a different store. Use `--project NAME` to select a project. Its records share the controller database and its files live under `projects/NAME`. Project names use lowercase letters, numbers, dashes and underscores.
+A project groups work inside a store. Anyone with access to that store can read every project. Use separate operating system accounts and private stores for groups that need isolation.
 
 ```sh
 flowfield --project web project --owner web-team --keep-days 30
 flowfield --project web list
 ```
 
-The owner is a label for the team responsible for the work. Everyone with access to this store can read its history and files. Project names organize data. For groups that should not share files, use separate operating system accounts and private stores.
+The owner is a label. Project names use lowercase letters, numbers, dashes and underscores. Use the same `--project` for each command that refers to this work.
 
 ## Register a recipe
 
-For a check that should follow the code, [commit a team recipe](./recipes.mdx#standardize-a-team-check). To let others run an approved version on the controller, register it.
-
-On a dedicated controller, run the [site recipe](./tasks.mdx) and answer its review question. Use the same project for every command.
+Use a [repository recipe](./repository.mdx) to follow changes in Git. Register a passed run when others should be able to repeat it on its original source.
 
 ```sh
 flowfield --project web register site-v1 RUN_ID
 flowfield --project web recipes --registered
 ```
 
-Registration makes a passed recipe runnable again on its original source. It grants future permission to use the controller’s tools, native sessions and credentials for those steps. Register only work the team may run. To change the code, run it again and register a new name.
+Registration authorizes future use of the controller’s tools, native sessions and credentials for those steps. Review that access first. For new code, run it again and register a new name.
 
 ## Connect over SSH
 
-Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) to bind an SSH alias to the project. For a trusted team, give each member an operator key with a distinct actor name. The server chooses the project. Use the corresponding alias on the client.
+Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) to bind an SSH alias to a project. Give teammates distinct actor names. The server selects the project.
 
 ```sh
 flowfield remote team recipes --registered
@@ -38,22 +36,20 @@ flowfield remote team show RUN_ID
 flowfield remote team logs RUN_ID verify
 ```
 
-Team members can inspect results, dispatch registered work and stop runs. A viewer key is available for read-only access. Keep registration, policy changes, review answers and recovery on the controller. The gateway accepts one request per SSH session and cannot run an arbitrary recipe from a client.
+Operators can inspect, dispatch and stop registered work. Viewers have read-only access. Registration, policy changes, decisions and recovery stay on the controller.
 
-If you lose a reply, retry the same key. A request for a registered recipe belongs to its caller and key. [Event recipes](./automation.mdx) share keys across callers. Distinct keys can run concurrently.
+If a reply is lost, retry with the same key. Ordinary keys belong to the caller. [Event keys](./automation.mdx#dispatch-from-a-label) are shared across callers. Distinct keys can overlap.
 
 ## Share capacity
-
-Set the number of steps that can run at once across the project. Use a named resource when only one step can use a device or workspace at a time. Resource names apply within a project. Run all jobs that compete for a physical device in the same project on that controller.
 
 ```sh
 flowfield --project web project --parallel 4
 flowfield --project web run --repo . --resource simulator --resource-timeout 90 --allow-local -- make check
 ```
 
-A recipe’s `parallel` setting limits one run. A step waiting for a resource or an answer leaves the project slot free. The project limit applies to new supervisors. Use `project --parallel 0` to remove it.
+`project --parallel` limits concurrent steps across the project for new supervisors. Use `0` to remove the limit. A recipe’s `parallel` limits one run.
 
-Flowfield queues eligible steps in arrival order for each resource. SQLite keeps the queue and the reservation until the step finishes. A cancelled waiter gives up its place. If a supervisor disappears while holding a resource, [check for surviving work](./troubleshooting.mdx) before releasing it.
+Give competing steps the same resource name in the same project on one controller. Eligible steps queue in arrival order. Waiting for a resource or decision leaves the project slot free. If a supervisor disappears, [check for surviving work](./troubleshooting.mdx#the-supervisor-disappeared) before releasing a reservation.
 
 ## Schedule repeated checks
 
@@ -62,7 +58,7 @@ flowfield --project web register nightly RUN_ID --every 86400 --count 7
 flowfield --project web tick
 ```
 
-Use a controller timer to invoke `tick`. The first run is due immediately. Missed intervals coalesce. A failed schedule waits for a successful manual dispatch. Use `pause nightly` and `resume nightly` to control future starts. Choose a recipe that can finish unattended.
+Have a controller timer invoke `tick`. The first run is due immediately. Missed intervals coalesce. A failed schedule waits for a successful manual dispatch. Use `pause nightly` and `resume nightly` to control future starts.
 
 ## Watch a policy file
 
@@ -71,9 +67,7 @@ flowfield --project web project --policy /path/to/release-rules.md
 flowfield --project web project
 ```
 
-Each new run records the current digest of the chosen file. A changed file blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection remains available. Review the new policy and apply the recipe in a fresh run. Register a new version for any recipe that should follow the change.
-
-Flowfield detects changes to the file. Your checks and instructions define how to enforce its contents. Use [worker guidance](./agents/overview.mdx) for the other material a worker should read.
+New runs record the file’s digest. A change blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection stays available. Review the new policy and apply the recipe again. Your checks enforce the policy’s contents.
 
 ## Manage working copies
 
@@ -82,20 +76,16 @@ flowfield --project web retention
 flowfield --project web retention --apply
 ```
 
-The first command lists finished runs older than the configured number of days. The second removes their working and scratch directories. Check for undeclared files first. Waiting and active runs stay intact. Snapshots, logs, declared files and reports remain available. For long-lived evidence, [back up the controller](#back-up-a-controller).
+Inspect the listed runs for undeclared files before applying retention. It removes working and scratch directories for finished runs older than the configured age. Snapshots, logs, declared files and reports stay available.
 
 ### Snapshot storage
 
-Within a project, Flowfield shares unchanged files across Git snapshots using hard links where supported. Each step gets its own writable copy. The filesystem can save space with copy-on-write. Allow space for a full checkout during capture and for simultaneous steps.
-
-Keep the store private. Editing a shared snapshot file can damage multiple runs. Use a backup tool that preserves hard links to keep the same space savings.
+Within a project, unchanged snapshot files share storage through hard links where supported. Never edit these files. Each step gets its own writable copy. Allow space for simultaneous checkouts even on filesystems with copy-on-write.
 
 ## Back up a controller
 
-Pause submissions and timers. Check `flowfield queue` in each project and let active runs finish. Stopping the service alone leaves supervisors running. Runs waiting for a human decision can stay paused.
+1. Pause submissions and timers. Check `flowfield queue` in each project and let active runs finish. Pending reviews can stay open.
+2. Run `flowfield service stop` and keep clients idle. Copy the entire private home, including hidden files, the database, SQLite journals and project directories. Preserve hard links to save space.
+3. Run `flowfield --home COPY verify-store`. Repeat with `--project NAME` for each named project.
 
-1. Run `flowfield service stop` and keep other clients idle.
-2. Copy the entire Flowfield home, including hidden files, `history.sqlite3`, any SQLite journal files and the project directories. Keep the copy private.
-3. Check the copy with `flowfield --home COPY verify-store`. Repeat with `--project NAME` for each named project.
-
-Restore the database and files from the same backup. See [restore checks](./troubleshooting.mdx#a-backup-was-only-partly-restored).
+Restore files and database together. See [restore checks](./troubleshooting.mdx#a-backup-was-only-partly-restored).

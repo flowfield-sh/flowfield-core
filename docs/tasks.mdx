@@ -3,7 +3,7 @@ title: "Package a site"
 description: "Build an archive, check the files inside it and pause for review."
 ---
 
-Suppose your agent is preparing a small static site for a teammate. The site works locally, but the last handoff was missing the stylesheet. Have the agent check the archive the teammate will actually receive.
+The last handoff was missing a stylesheet. Verify the archive your teammate will receive.
 
 ## Prepare the run
 
@@ -44,7 +44,7 @@ flowfield plan site.json
 flowfield apply site.json --repo .
 ```
 
-`plan` checks the recipe and dependencies. `apply` takes a snapshot of the last commit. The build step creates the archive. The second step lists its contents and checks the exact names and order. If they match, the run pauses with exit code 3. [Review the file list and answer](./review.mdx).
+If the file names and order match, the run pauses with exit code 3. [Inspect the file list and answer](./review.mdx#answer-a-question).
 
 ## Pass only the files a step needs
 

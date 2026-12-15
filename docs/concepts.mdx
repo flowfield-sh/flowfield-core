@@ -1,37 +1,33 @@
 ---
 title: "How Flowfield works"
-description: "Your agent plans the work. Flowfield executes it and keeps a record that survives the conversation."
+description: "Your agent plans the work. Flowfield runs it and keeps a record across sessions."
 ---
 
 ## Describe the work
 
-The basic [building blocks](./glossary.mdx#building-blocks) let your agent describe a job once and repeat it on another revision.
-
-A **step** is one operation. It can run a command, start a worker, collect files, accept input, reuse a result or ask a question. A **recipe** connects steps through dependencies. Independent steps can run in parallel.
+A **step** can run a command, start a worker, collect files, accept input, reuse a result or ask a question. A **recipe** connects steps through dependencies. Independent steps can run in parallel.
 
 ```json
 {"id":"archive","image":"alpine:3.22","command":["tar","-cf","site.tar","index.html"],"outputs":["site.tar"]}
 ```
 
-The step above publishes one file. Another step can name `archive` in `needs` and read `.inputs/archive/artifacts/site.tar`. See [how to connect steps](./tasks.mdx).
-
-A **skill** guides the agent’s judgment about when to use a recipe and how to evaluate the result. Your agent can [define reusable steps](./extensions.mdx) and save a recipe without changing the engine.
+This step keeps `site.tar`. A step with `"needs":["archive"]` can read `.inputs/archive/artifacts/site.tar`. [See the full recipe](./tasks.mdx).
 
 ## Run it
 
-A **run** records one execution. It has an ID, a resolved recipe and a **snapshot** of its source. With `--repo .` the default source is the last Git commit. Each executable step starts with a fresh copy. Only declared dependencies pass files between steps.
+A **run** records one execution on a **snapshot** of the source. By default, `--repo .` uses the last Git commit. Each executable step starts with a fresh copy. Declared dependencies pass files between steps.
 
-The **environment** determines where a command runs. A host command has your account’s access. A Docker command runs in an installed image with networking disabled. A **worker** starts a separate coding agent session on the controller. [Choose an environment](./execution.mdx).
+The [environment](./execution.mdx) determines which tools and permissions a step gets. A **worker** is a separate coding agent session. A [skill](./agents/overview.mdx) guides the agent’s judgment about which steps to use.
 
 ## Return to the result
 
-An **artifact** is a file a step produced or collected. The live panel shows the run, step definitions, files, logs and review decisions. A downloaded **summary** records the outcome at that moment. The original files stay in the store until exported or removed.
+An **artifact** is a file a step produced or collected. Open the [dashboard](./metrics.mdx) to see it alongside the steps, logs and decisions.
 
-A **workstream** groups runs that belong together, even when the source or recipe changes. A **project** keeps a separate history, library and execution settings. A project name helps organize the store. Anyone with access to that store can read its projects.
+A **workstream** groups related runs. A **project** has its own history, recipe library and settings within a store. One project can include several Git repositories.
 
 ## Where work happens
 
-The **controller** is the machine that holds the store. The local **service** connects the dashboard, CLI and MCP clients. A separate **supervisor** runs each active job. At a question the supervisor saves the run and exits. An answer can start a new supervisor on the same snapshot.
+The **controller** holds the store. Its **service** connects the dashboard, CLI and MCP clients. A **supervisor** runs each active job. At a question it saves the run and exits. An answer can start a new supervisor on the same snapshot.
 
 ```mermaid
 flowchart TD
@@ -45,21 +41,12 @@ flowchart TD
     supervisor --> store
 ```
 
-The CLI prepares sources and validates permissions locally. With the service running it hands off new runs and uses the service for status and decisions. Without it, the CLI and MCP can work directly with the same local store. A [shared controller](./workspaces.mdx) can also accept requests over SSH.
+Without the service, CLI and MCP can work directly with the local store. A [shared controller](./workspaces.mdx) can also accept SSH requests.
 
 ## Where results live
 
-One SQLite database, `history.sqlite3`, holds every project’s runs, steps, decisions, recipes, resource queues and usage. Each checkpoint saves the run state and its events together. The dashboard and your agent read the same committed history.
+`history.sqlite3` holds runs, steps, decisions, recipes, resource queues and usage for all projects. Each checkpoint saves the run and its events together.
 
-Source snapshots, logs, artifacts and exported reports live alongside the database. Unchanged files can [share storage](./workspaces.mdx#snapshot-storage) across snapshots. Flowfield checks artifact hashes against the database when you retrieve a file. [Back up the entire store](./workspaces.mdx#back-up-a-controller).
-
-## What to keep
-
-| Need | Keep |
-| --- | --- |
-| The same procedure on another revision | A [saved recipe](./recipes.mdx) |
-| The exact source and files from an earlier attempt | A [run](./review.mdx) |
-| Several attempts at the same goal | A [workstream](./metrics.mdx#group-related-work) |
-| A fixed recipe and source that others may start | A [registration](./automation.mdx) |
+Snapshots, logs, artifacts and reports live alongside the database. Flowfield verifies file hashes when you retrieve artifacts. [Back up the entire store](./workspaces.mdx#back-up-a-controller).
 
 [Glossary](./glossary.mdx) · [Command reference](./cli.mdx)

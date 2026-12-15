@@ -7,7 +7,7 @@ Start with a focused test that exposes the reported behavior. Run the existing s
 
 ## Prepare the checks
 
-Suppose a project builds a website. A change should include a stylesheet in each release. Save this as `check.json` and adjust the paths and test target to your project.
+Save this as `check.json` and adjust the paths and test target.
 
 ```json
 {
@@ -41,11 +41,11 @@ Flowfield resolves all targets to distinct commits before starting. It runs the 
 | `failed` | Check the failed step and its logs before deciding on a backport. |
 | `inapplicable` | A required path is absent. Check whether this branch uses a different layout or lacks the feature. |
 
-The command returns a row for every target and groups executed runs in the workstream. Save its JSON output if you also need the skipped targets. A failed target or a matrix with no applicable targets exits 1.
+Executed runs join the workstream. Save the command’s JSON output to include skipped targets. Failed targets and matrices with no applicable targets exit 1.
 
 ```sh
 flowfield stream releases
-flowfield dashboard --export --refresh
+
 ```
 
 Use up to 16 revisions. Repeat `--requires-file` for each prerequisite. A matrix accepts checks, captures, events and pins. Run native workers and questions separately. To compare a specific candidate, pin its files and use a [workspace overlay](./review.mdx) in the test step.

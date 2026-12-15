@@ -3,8 +3,6 @@ title: "Glossary"
 description: "Look up a Flowfield term and see how to use it."
 ---
 
-A **recipe** connects **steps**. A **run** executes a recipe on a **snapshot** and keeps the **artifacts** it produces.
-
 - [Building blocks](#building-blocks)
 - [Connecting steps](#connecting-steps)
 - [Agents and reusable instructions](#agents-and-reusable-instructions)
@@ -266,7 +264,7 @@ A group of runs, recipes, settings and budgets in one controller database. A pro
 
 The controller’s local directory. Its SQLite database holds the history of all projects. Snapshots, logs, artifacts and reports live alongside it.
 
-`flowfield --home ./run-store list` reads a separate store. Keep private stores outside the project checkout.
+See [checkout-local storage](./repository.mdx) for keeping runs in a repository.
 
 ### Controller
 
@@ -298,7 +296,7 @@ A view of active runs and the supervisors or worker groups that still own them.
 
 ### Lease
 
-An exclusive claim on a resource. A live process holds a lock. An interrupted step can leave a reservation behind until you [check for surviving workers](./troubleshooting.mdx#the-supervisor-disappeared).
+An exclusive claim on a resource in the project’s queue. An interrupted step can leave a reservation behind until you [check for surviving workers](./troubleshooting.mdx#the-supervisor-disappeared).
 
 `flowfield queue` shows supervisor status and live worker groups.
 

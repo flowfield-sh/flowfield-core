@@ -5,78 +5,70 @@ description: "Find the last known state before starting another attempt."
 
 ## I closed the chat
 
-Give the new session the controller, project and run ID. It can inspect the original run before starting anything else. If you lost the ID, search by title or workstream.
+Give the next agent the store, project and run ID. If the ID is missing, search by title or workstream.
 
 ```sh
-flowfield --project web list --query handoff
-flowfield --project web show RUN_ID
-flowfield --project web dashboard --run RUN_ID
+flowfield list --query handoff
+flowfield show RUN_ID
+flowfield dashboard --run RUN_ID
 ```
 
-Omit `--project web` for the default project. If the list is empty, check the home and project first. Changing your Git directory does not select a project.
-
-A waiting job needs an [answer](./review.mdx). A detached job needs a host that lets its supervisor outlive the shell. Use `--detach` on `run` or `apply` for future background work.
+An empty list often means a different `--home` or `--project`. [Restore the checkout’s settings](./repository.mdx) in a new shell. A waiting run needs an [answer](./review.mdx#answer-a-question).
 
 ## It passes in my checkout but fails in Flowfield
 
-Look at the source revision and check which files Git tracks. A commit snapshot omits local edits and ignored dependencies. A working snapshot includes tracked edits, including staged new files. Neither includes the Git directory. A local command also gets a temporary home and a reduced environment. Put required tools in the test image or add a reproducible preparation step.
+Check the revision and tracked files. A commit snapshot excludes local edits and ignored dependencies. `--at working` includes tracked edits and staged new files. Neither includes `.git`.
+
+A host command gets a temporary home and a reduced environment. Check for tools that depend on a user profile or cache. Supply them in a prepared image or an explicit build step.
 
 ## The check failed
 
-Read `flowfield logs RUN_ID STEP stderr` and inspect the report. A missing output, an unexpected answer or a timeout can fail a step even if the program exited normally. Check the revision and the candidate before paying for a new worker. A broken test may only need a [new check on saved files](./review.mdx).
+Read `flowfield logs RUN_ID STEP stderr`. A missing output, unexpected answer or timeout can fail a step even if the program exited normally. If the test was wrong, [check the saved files again](./review.mdx#ask-for-another-check).
 
 ## A step is queued
 
-Run `flowfield show RUN_ID`. If another job holds a resource, look for its ID, elapsed wait and queue position. Ready steps take turns in order of arrival at that resource within the project. A step that loses its parallel slot rejoins when it can run. Other ready steps can still run. A resource wait is unlimited by default. Set `"resource": "renderer", "resource_timeout": 60` on a step to fail after a minute of contention. Its program timeout starts separately at launch.
+Use `flowfield show RUN_ID` to see who holds a resource, the elapsed wait and the queue position. Set `resource_timeout` to bound a [resource wait](./workspaces.mdx#share-capacity). Retrying a dispatch key returns the original run.
 
-If a resource in the default project stays busy without a run ID, check its name. The local controller uses `service` and `start` for its own locks. Choose a device-specific name such as `ios-simulator` for your step.
-
-After a controller interruption, a stale reservation needs [supervisor recovery](#the-supervisor-disappeared). Retrying a recorded dispatch key returns the original run, even if that run never started.
-
-## A backup was only partly restored
-
-Keep dispatchers and timers stopped. If `history.sqlite3` is missing or damaged, restore the [whole controller](./workspaces.mdx#back-up-a-controller) from a consistent backup. The database holds decisions and dispatch receipts that cannot be reconstructed from artifacts.
-
-Save a copy before repairs. Check database integrity, snapshots, references and artifact hashes for the selected project.
-
-```sh
-flowfield --json verify-store
-```
-
-A nonempty `issues` list means the check failed. Review missing snapshots, changed evidence, broken references and conflicting receipts. Recover those from a consistent backup. For missing dispatch receipts, run `flowfield verify-store --repair-receipts` to recreate only entries that can be matched to a saved registration and run. Run the read-only check again before restarting.
-
-A clean result means the remaining records agree. It cannot detect every deletion. If both a receipt and its reservation were lost, or an older build kept no reservation for that key, confirm what already ran before submitting anything.
+After an interruption, [check the supervisor](#the-supervisor-disappeared) before releasing reservations.
 
 ## An input is missing
 
-Inspect `flowfield --json show RUN_ID`. Compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved a needed diagnostic, retrying the consumer alone cannot restore it. Request the file as an output and rerun the producer.
+In `flowfield --json show RUN_ID`, compare the consumer’s `needs` and `inputs` with the producer’s `files`. If the producer never saved the file, declare it in `outputs` and rerun the producer.
 
 ## Docker can’t find the image
 
-Check the local engine and pull the requested image separately if you trust it. Flowfield won’t download it or silently run the command on your host. If a window opened, look for a host command or a local native tool.
+Check the local engine and pull the image separately if you trust it. Flowfield uses installed images only. If a window opened, check for a host command or native worker.
 
 ## I need to stop a run
 
-Request `flowfield stop RUN_ID`. Wait for a terminal state with `flowfield wait RUN_ID --seconds 30`. A timeout here only ends your wait. Inspect any side effects before repeating.
+Request `flowfield stop RUN_ID`. Check with `flowfield wait RUN_ID --seconds 30`. A timeout ends only the wait. Inspect side effects before repeating.
 
 ## The supervisor disappeared
 
-Run `flowfield queue` on the controller. The store distinguishes three situations.
+Run `flowfield queue` on the controller.
 
-| Action | Meaning |
+| Action | What to do |
 | --- | --- |
-| `supervised` | Another process holds the run lock. Inspect the run and wait. |
-| `resume` | Work was queued but its supervisor is gone. Inspect the plan and use `flowfield resume-queued RUN_ID` to take the exclusive lock and continue. |
-| `reconcile` | The controller lost contact during execution. Check the worker groups listed under `live_workers` and investigate effects before recovery. |
+| `supervised` | A process holds the run lock. Inspect the run and wait. |
+| `resume` | A queued run lost its supervisor. Review the plan and use `flowfield resume-queued RUN_ID`. |
+| `reconcile` | Execution was interrupted. Investigate `live_workers` and external effects before recovery. |
 
-The operating system releases the supervisor’s lock when its last handle closes. A worker may still be running. A leftover lock file alone says nothing about ownership. Use `queue` and leave the lock files in place. Inspect the host processes, worker logs and containers named `ff-RUN_ID-STEP`. If ownership is uncertain, leave the record alone.
+Check host processes, worker logs and containers named `ff-RUN_ID-STEP`. Leave lock files alone. If ownership is uncertain, keep the reservation.
 
-Only after confirming that the workers are gone and accounting for external effects, use `flowfield recover RUN_ID --confirm-clean`. It closes the interrupted record and releases stale reservations. It cannot kill live work or undo changes. Record what happened with `flowfield reconcile RUN_ID "Verified no upload occurred"`, replacing the example with your own findings. Only repeat if those findings establish that replay is safe. Reconciliation records your evidence. It cannot undo an external change.
+Once workers are gone and you’ve checked their effects, use `flowfield recover RUN_ID --confirm-clean` to close the record and release reservations. This cannot stop live work or reverse an external action. Record your findings with `flowfield reconcile RUN_ID "FINDINGS"`. Repeat only when safe.
 
 ## An approval stopped after a policy change
 
-Inspect `flowfield project` and compare its policy hash with the one in `flowfield --json show RUN_ID`. Read the current policy and start a fresh run to use it. You can still decline the old question.
+Compare the policy hash in `flowfield project` with `flowfield --json show RUN_ID`. Read the current policy and start a new run. You can still decline the old question.
 
 ## The store is growing
 
-After a run finishes, check for important undeclared files before using `flowfield clean RUN_ID`. It discards scratch and working directories. Snapshots, declared files, logs and reports remain. Pins and registered recipes can depend on those originals.
+Check for undeclared files before running `flowfield clean RUN_ID` on a finished run. It removes scratch and working directories. Snapshots, declared files, logs and reports remain.
+
+## A backup was only partly restored
+
+Keep timers and dispatchers stopped. For a missing or damaged database, restore a [whole controller backup](./workspaces.mdx#back-up-a-controller). Artifacts alone cannot reconstruct decisions or receipts.
+
+Run `flowfield --json verify-store` in each project. Restore missing snapshots, changed evidence and broken references from a consistent backup.
+
+Before repairing receipts, save a copy. `flowfield verify-store --repair-receipts` can restore a receipt from a matching registration and run. Verify again before restarting. If both the receipt and reservation are missing, check what ran externally before submitting more work.

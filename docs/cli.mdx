@@ -3,7 +3,9 @@ title: "Command reference"
 description: "Use flowfield --help to see all commands. Add --help after a command for its options."
 ---
 
-Add `--json` for machine-readable output. Replace uppercase placeholders with your values. Use `--home DIR` to choose the store, `--project NAME` to choose a history within it and `--repo PATH` to supply Git source. Keep the same home and project for every command that refers to a run.
+Use `--json` for machine output. Replace uppercase placeholders. [Choose the store](./repository.mdx) with `--home DIR`, the project with `--project NAME` and the Git source with `--repo PATH`.
+
+## Setup
 
 | Goal | Command |
 | --- | --- |
@@ -11,6 +13,11 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Install the latest release | `flowfield update` |
 | Check available tools | `flowfield doctor` |
 | Print agent guidance | `flowfield skill` |
+
+## Plan and run
+
+| Goal | Command |
+| --- | --- |
 | Save an external input | `flowfield capture event.json --check-json < event.json` |
 | Run one command | `flowfield run --image IMAGE -- PROGRAM ARG` |
 | Call a native worker | `flowfield agent HARNESS "REQUEST" --repo .` |
@@ -20,6 +27,11 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Save a file or completed plan | `flowfield save NAME FILE` or `flowfield save NAME --from ID` |
 | Apply a saved or team recipe | `flowfield apply @NAME --repo .` or `flowfield apply @repo/NAME --repo .` |
 | Validate or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
+
+## Inspect and review
+
+| Goal | Command |
+| --- | --- |
 | [Open the dashboard](./metrics.mdx) | `flowfield` or `flowfield dashboard --run ID` |
 | Manage the service | `flowfield service start`, `status`, `stop` or `serve --port PORT` |
 | Inspect the executed step | `flowfield show ID --step STEP` |
@@ -29,10 +41,15 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Search titles, IDs and streams | `flowfield list --query TEXT` |
 | Follow live output | `flowfield logs ID STEP --follow` or `flowfield logs ID STEP stderr --follow` |
 | Find runs | `flowfield list` (50 per page), `flowfield list --page 2` or `flowfield show ID` |
-| Read the history or output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
+| Read events or the last 8 KiB of output | `flowfield events ID` or `flowfield logs ID STEP stderr` |
 | Wait or request cancellation | `flowfield wait ID --seconds 30` or `flowfield stop ID` |
 | [Record a decision](./review.mdx#answer-a-question) | `flowfield answer ID STEP "REASON" --decision hold` keeps the question open. Use `approve`, `changes-requested` or `decline` for a final decision. Include `--revision REVISION` from `flowfield --json show ID` to reject a stale reply. |
 | Rebuild local HTML | `flowfield report ID` or `flowfield dashboard --export --refresh` |
+
+## Retry and reuse results
+
+| Goal | Command |
+| --- | --- |
 | Compare stdout | `flowfield compare FIRST SECOND --step STEP` |
 | Inspect work and permissions | `flowfield repeat ID --dry-run` or `flowfield repeat ID --reuse-agents --dry-run` |
 | Repeat all steps or reuse worker results | `flowfield repeat ID` or `flowfield repeat ID --reuse-agents` |
@@ -42,6 +59,11 @@ Add `--json` for machine-readable output. Replace uppercase placeholders with yo
 | Copy a single reviewed file | `flowfield export ID STEP artifacts/FILE NEW_PATH --hash HASH` |
 | See workstreams and review time | `flowfield streams` |
 | Group runs or export measurements | `flowfield stream NAME ID` or `flowfield usage NAME` |
+
+## Storage and recovery
+
+| Goal | Command |
+| --- | --- |
 | Check a restored store | `flowfield verify-store` |
 | Restore missing receipts from reservations | `flowfield verify-store --repair-receipts` |
 | Remove working copies | `flowfield clean ID` |
@@ -93,15 +115,15 @@ CLI options use hyphens between words. Recipe fields and MCP arguments use under
 
 ## Limits and exits
 
-Steps have no time limit by default. To stop a command or agent after a given number of seconds, use `--timeout SECONDS` with `run` or `agent`. In a recipe, set `timeout` on the step or its environment. Use a positive whole number of seconds.
+Steps run indefinitely by default. Set a positive `timeout` in seconds on a step or environment.
 
-Use `resource_timeout` (positive seconds) to limit how long a step waits for a resource. The execution timer starts when the program launches. The `wait` command only limits how long the caller waits.
+The execution timer starts at launch, after any resource wait. `wait` limits only how long the caller waits.
 
-Each stream retains its last 4 MiB by default. [Follow output and set retention](./execution.mdx#follow-output). Optional diagnostic files have a 16 MiB limit each. The store has no automatic expiry.
+See [log retention](./execution.mdx#follow-output). Diagnostics have a 16 MiB limit per file. The store has no automatic expiry.
 
 A command normally needs exit 0. For a specific expected failure, set `--expect-exit` to a code from 1 to 124 and give `--expect` the exact message. In a recipe use `"expect_exit": 1, "expect": "missing required field"`. Flowfield compares stdout exactly after removing trailing line endings. A timeout, a signal or a different message still fails.
 
-The table describes the CLI’s exit status. The run record also keeps each program’s own exit status.
+The CLI reports these exit codes. Each step records its program’s own exit status.
 
 | Exit | Meaning |
 | --- | --- |
@@ -109,5 +131,3 @@ The table describes the CLI’s exit status. The run record also keeps each prog
 | 1 | An unsuccessful outcome or expired wait. Inspect the current state. |
 | 2 | The request could not be processed. Read the error. |
 | 3 | The run paused for a question. |
-
-See [team operations](./workspaces.mdx) for registration, dispatch and scheduling, and [recovery](./troubleshooting.mdx) before retrying work.
