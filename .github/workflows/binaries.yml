@@ -11,58 +11,68 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            target: aarch64-apple-darwin
-            asset: darwin-arm64
-          # Test Intel binaries under Rosetta on routine builds. Tags use native Intel.
-          - os: ${{ github.ref_type == 'tag' && 'macos-15-intel' || 'macos-15' }}
-            target: x86_64-apple-darwin
-            asset: darwin-x86_64
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-            asset: linux-x86_64
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            asset: linux-arm64
+        os: [macos-26, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        tag:
+          - ${{ github.ref_type == 'tag' }}
+        exclude:
+          - os: macos-15-intel
+            tag: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
-      TARGET: ${{ matrix.target }}
-      ASSET: ${{ matrix.asset }}
       FLOWFIELD_UPDATE_CHECKS: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Prepare target
+      - name: Prepare Linux tools
+        if: runner.os == 'Linux'
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update
-            sudo apt-get install -y musl-tools
-          fi
-          rustup target add "$TARGET"
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
       - name: Build, test and install in a temporary directory
         working-directory: factory
+        shell: bash
         run: |
-          cargo build --locked --release --target "$TARGET"
-          cargo test --locked --release --target "$TARGET"
-          bin="target/$TARGET/release/flowfield"
-          python=(python3)
-          if [ "$ASSET" = darwin-x86_64 ]; then
-            test "$(lipo -archs "$bin")" = x86_64
-            # The installer chooses the asset by the calling process's architecture.
-            python=(arch -x86_64 /usr/bin/python3)
-          fi
-          for suite in install github_issue dashboard service; do
-            "${python[@]}" "tests/$suite.py" "$bin"
-          done
+          build_binary() {
+            local target=$1 asset=$2 bin="target/$1/release/flowfield"
+            local -a python=(python3)
+            echo "::group::Build and test $asset"
+            rustup target add "$target"
+            cargo build --locked --release --target "$target"
+            cargo test --locked --release --target "$target"
+            if [[ $asset == darwin-* ]]; then
+              test "$(lipo -archs "$bin")" = "${asset#darwin-}"
+            fi
+            if [[ $asset == darwin-x86_64 ]]; then
+              # Exercise the installer from an Intel process so uname selects the Intel asset.
+              python=(arch -x86_64 /usr/bin/python3)
+            fi
+            for suite in install github_issue dashboard service; do
+              "${python[@]}" "tests/$suite.py" "$bin"
+            done
+            cp "$bin" "dist/flowfield-$asset"
+            "$bin" --version | cut -d' ' -f2 > "dist/$asset.version"
+            echo "::endgroup::"
+          }
+
           mkdir dist
-          cp "$bin" "dist/flowfield-$ASSET"
-          "$bin" --version | cut -d' ' -f2 > "dist/$ASSET.version"
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            macOS/ARM64)
+              build_binary aarch64-apple-darwin darwin-arm64
+              # One Mac runner covers both builds with Rosetta. Tags add a native Intel runner.
+              if [[ $GITHUB_REF_TYPE != tag ]]; then
+                build_binary x86_64-apple-darwin darwin-x86_64
+              fi
+              ;;
+            macOS/X64) build_binary x86_64-apple-darwin darwin-x86_64 ;;
+            Linux/ARM64) build_binary aarch64-unknown-linux-musl linux-arm64 ;;
+            Linux/X64) build_binary x86_64-unknown-linux-musl linux-x86_64 ;;
+            *) echo "Unexpected runner $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: flowfield-${{ matrix.asset }}
+          name: flowfield-${{ matrix.os }}
           path: factory/dist/
           if-no-files-found: error
 
