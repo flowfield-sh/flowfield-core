@@ -50,7 +50,7 @@ jobs:
           bin="target/$TARGET/release/flowfield"
           python=(python3)
           if [ "$ASSET" = darwin-x86_64 ]; then
-            lipo -verify_arch x86_64 "$bin"
+            test "$(lipo -archs "$bin")" = x86_64
             # The installer chooses the asset by the calling process's architecture.
             python=(arch -x86_64 /usr/bin/python3)
           fi
