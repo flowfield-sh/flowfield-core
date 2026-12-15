@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import Papa from "papaparse";
@@ -79,7 +79,7 @@ function useFile({ scope, id, step, name }, mime) {
   return file;
 }
 
-function Media({ f, thumbnail = false }) {
+function Media({ f }) {
   const mime = media.get(ext(f));
   const file = useFile(f, mime);
   const [failed, fail] = useState(false);
@@ -90,13 +90,7 @@ function Media({ f, thumbnail = false }) {
     );
   const props = { src: file.url, onError: () => fail(true) };
   if (mime.startsWith("image/"))
-    return (
-      <img
-        {...props}
-        className={thumbnail ? "thumbnail" : "evidence-image"}
-        alt={label(f)}
-      />
-    );
+    return <img {...props} className="evidence-image" alt={label(f)} />;
   const Player = mime.startsWith("audio/") ? "audio" : "video";
   return (
     <Player
@@ -239,20 +233,43 @@ function format(text, type) {
   }
   return null;
 }
-function Document({ f }) {
+
+function Actions({ f, route, act, children }) {
+  return (
+    <div className="row file-actions">
+      <button
+        onClick={() =>
+          act(() => download(route, request(f), f.name.split("/").pop()))
+        }
+      >
+        Download
+      </button>
+      {children}
+      {f.discarded > 0 && <small>Earlier output discarded</small>}
+    </div>
+  );
+}
+
+function Document(props) {
+  const { f } = props;
   const file = useFile(f);
   const [source, toggle] = useState(false);
   const type = ext(f);
   const formatted = useMemo(() => format(file?.text, type), [file, type]);
-  if (!file) return <small>Loading…</small>;
-  if (file.error) return <small>{file.error}</small>;
-  if (!formatted) return <Plain text={file.text} />;
   return (
     <>
-      <button onClick={() => toggle(!source)}>
-        {source ? "Show formatted" : "Show source"}
-      </button>
-      {source ? (
+      <Actions {...props}>
+        {formatted && (
+          <button onClick={() => toggle(!source)}>
+            {source ? "Show formatted" : "Show source"}
+          </button>
+        )}
+      </Actions>
+      {!file ? (
+        <small>Loading…</small>
+      ) : file.error ? (
+        <small>{file.error}</small>
+      ) : source || !formatted ? (
         <Plain text={file.text} />
       ) : (
         <ReportBoundary text={file.text}>{formatted}</ReportBoundary>
@@ -261,67 +278,84 @@ function Document({ f }) {
   );
 }
 
-function ImagePair({ f, baseline, setBaseline }) {
-  const compare = baseline && !same(baseline, f);
+function ImagePair({ first, second }) {
+  const differentRuns = first.id !== second.id;
   return (
-    <>
-      {!baseline && (
-        <button onClick={() => setBaseline(f)}>Use as baseline</button>
-      )}
-      <div className="pair">
-        {(compare ? [baseline, f] : [f]).map((item, i) => (
-          <figure key={JSON.stringify(item)}>
-            <figcaption>
-              {compare && (i ? "Current · " : "Baseline · ")}
-              {item.id.slice(0, 8)} · {item.step} / {label(item)}
-            </figcaption>
-            <Media f={item} />
-          </figure>
-        ))}
-      </div>
-    </>
+    <div className="image-pair">
+      {[first, second].map((item, i) => (
+        <figure key={i}>
+          <figcaption>
+            {differentRuns && (
+              <>
+                {item.title} · {item.id.slice(0, 8)} ·{" "}
+              </>
+            )}
+            {first.step !== second.step && item.step + " / "}
+            {label(item)}
+          </figcaption>
+          <Media f={item} />
+        </figure>
+      ))}
+    </div>
   );
 }
 
-function Output({ f, route, act, baseline, setBaseline }) {
+function Output({ first, choose, paired, ...props }) {
+  const { f, route } = props;
   const [open, setOpen] = useState(false);
   const mime = media.get(ext(f));
+  const image = mime?.startsWith("image/") && f.bytes <= maxDownload;
+  const current = first && same(first, f);
+  const comparing = first && image && !current;
+  const disclosure = useRef(null);
   return (
-    <details className="file" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="file"
+      name={image ? "output-image" : undefined}
+      ref={disclosure}
+      onToggle={(e) => {
+        const expanded = e.currentTarget.open;
+        setOpen(expanded);
+        if (image) paired(f, expanded);
+      }}
+    >
       <summary>
-        {route.step ? "" : f.step + " / "}
         {label(f)}
+        {!route.step && <small>{f.step}</small>}
       </summary>
       {open && (
         <section>
-          <div className="row">
-            {f.bytes <= maxDownload && (
-              <button
-                onClick={() =>
-                  act(() =>
-                    download(route, request(f), f.name.split("/").pop()),
-                  )
-                }
-              >
-                Download
-              </button>
-            )}
-            <small>{fmt(f.bytes)} bytes</small>
-            {f.discarded > 0 && (
-              <small>{fmt(f.discarded)} earlier bytes discarded</small>
-            )}
-            <code>{f.hash}</code>
-          </div>
           {f.bytes > maxDownload ? (
             <p>
               Over 32 MiB. Use <code>flowfield export</code> to save this file.
             </p>
-          ) : mime?.startsWith("image/") ? (
-            <ImagePair f={f} baseline={baseline} setBaseline={setBaseline} />
-          ) : mime ? (
-            <Media f={f} />
+          ) : !mime ? (
+            <Document {...props} />
           ) : (
-            <Document f={f} />
+            <>
+              <Actions {...props}>
+                {image &&
+                  (!first ? (
+                    <button
+                      onClick={() => {
+                        disclosure.current.open = false;
+                        choose(f);
+                      }}
+                    >
+                      Compare with…
+                    </button>
+                  ) : (
+                    <button onClick={() => choose(null)}>
+                      {current ? "Cancel comparison" : "End comparison"}
+                    </button>
+                  ))}
+              </Actions>
+              {comparing ? (
+                <ImagePair first={first} second={f} />
+              ) : (
+                <Media f={f} />
+              )}
+            </>
           )}
         </section>
       )}
@@ -329,76 +363,47 @@ function Output({ f, route, act, baseline, setBaseline }) {
   );
 }
 
-function Gallery({ images }) {
-  const [open, show] = useState(false);
-  const [page, set] = useState(0);
-  const total = Math.ceil(images.length / 6);
-  const start = Math.min(page, total - 1) * 6;
-  return (
-    <details onToggle={(e) => show(e.currentTarget.open)}>
-      <summary>Image gallery ({images.length})</summary>
-      {open && (
-        <>
-          <Pages page={start / 6} set={set} total={total} />
-          <div className="gallery">
-            {images.slice(start, start + 6).map((f) => (
-              <button
-                key={JSON.stringify(f)}
-                onClick={(e) => {
-                  const files = e.currentTarget
-                    .closest("section")
-                    .querySelectorAll("details.file");
-                  const target = files[f.index];
-                  target.open = true;
-                  target.querySelector("summary").focus();
-                  target.scrollIntoView({ block: "start" });
-                }}
-              >
-                <Media f={f} thumbnail />
-                <span>
-                  {f.step} / {label(f)}
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </details>
-  );
-}
-export function Outputs({ route, data, act, baseline, setBaseline }) {
-  if (!data.files.total) return null;
-  const files = data.files.rows.map((f, index) => ({
+export function Outputs({ route, data, act, comparison, setComparison }) {
+  const [opened, setOpened] = useState(null);
+  const prompt = useRef(null);
+  const first = comparison?.scope === route.scope ? comparison : null;
+  const files = data.files.rows.map((f) => ({
     ...f,
     id: route.id,
     scope: route.scope,
-    index,
+    title: data.row.title,
   }));
-  const images = files.filter(
-    (f) => media.get(ext(f))?.startsWith("image/") && f.bytes <= maxDownload,
-  );
-  const selected = baseline?.scope === route.scope ? baseline : null;
+  const showingPair =
+    first &&
+    opened &&
+    !same(first, opened) &&
+    files.some((f) => same(f, opened));
+  function paired(f, expanded) {
+    setOpened((prev) => (expanded ? f : prev && same(prev, f) ? null : prev));
+  }
+  function choose(f) {
+    setComparison(f);
+    if (f) {
+      setOpened(null);
+      requestAnimationFrame(() => prompt.current?.focus());
+    }
+  }
+  if (!data.files.total) return null;
   return (
-    <section>
+    <section className="outputs">
       <h2>{route.step ? "Files and logs" : "Outputs"}</h2>
-      {selected && (
-        <div className="row">
-          <small>
-            Baseline · {selected.id.slice(0, 8)} · {selected.step} /{" "}
-            {label(selected)}
-          </small>
-          <button onClick={() => setBaseline(null)}>Clear baseline</button>
+      {first && !showingPair && (
+        <div className="row compare-prompt" ref={prompt} tabIndex={-1}>
+          <span role="status">
+            Open another image to compare with <strong>{label(first)}</strong>.
+          </span>
+          <button onClick={() => choose(null)}>Cancel</button>
         </div>
       )}
-      {images.length > 1 && <Gallery images={images} />}
       {files.map((f) => (
         <Output
-          key={JSON.stringify(f)}
-          f={f}
-          route={route}
-          act={act}
-          baseline={selected}
-          setBaseline={setBaseline}
+          key={JSON.stringify([f.scope, f.id, f.step, f.name, f.hash])}
+          {...{ f, route, act, first, choose, paired }}
         />
       ))}
       <Pager route={route} field="files" data={data.files} name="Outputs" />

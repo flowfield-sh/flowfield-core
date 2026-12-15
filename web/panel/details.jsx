@@ -323,7 +323,7 @@ function Review({ data, route, draft, setDraft, act, confirm, busy }) {
   return (
     <section className="panel">
       <div className="row">
-        <small>Review</small>
+        <small>Step</small>
         <StepLink route={route} id={q.id} />
       </div>
       <h2>{q.question}</h2>
@@ -393,6 +393,7 @@ export function Actions({ route, data, act, confirm, busy, setDraft }) {
     const active = ["running", "queued"].includes(run.state);
     return (
       <>
+        <CopyRun key={run.id} id={run.id} act={act} />
         {!active && (
           <button
             disabled={busy}
@@ -443,6 +444,26 @@ export function Actions({ route, data, act, confirm, busy, setDraft }) {
     </button>
   );
 }
+function CopyRun({ id, act }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      onClick={() =>
+        act(async () => {
+          await navigator.clipboard.writeText(id);
+          setCopied(true);
+        })
+      }
+    >
+      {copied ? "Copied" : "Copy run ID"}
+    </button>
+  );
+}
 function Run(props) {
   const { route, data } = props;
   const { row: r, run, related } = data;
@@ -455,6 +476,16 @@ function Run(props) {
         items={[
           ["Project", project(r)],
           ["State", <State value={run.state} />],
+          ...(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(run.source)
+            ? [
+                [
+                  "Commit",
+                  <code title={run.source}>{run.source.slice(0, 8)}</code>,
+                ],
+              ]
+            : run.source === "working (tracked only)"
+              ? [["Source", "Working tree"]]
+              : []),
           ["Started", <Stamp at={run.created_ms} />],
           [
             "Duration",
@@ -514,30 +545,11 @@ function Run(props) {
           ))}
         </section>
       )}
-      <details>
-        <summary>Source and identifiers</summary>
-        <section>
-          {[
-            ["Source", run.source],
-            ["Snapshot", run.snapshot],
-            ["Run", run.id],
-            ["Recipe", run.recipe_hash || run.resolvedHash],
-            ["Event", run.event_hash],
-          ]
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <section key={k}>
-                <small>{k}</small>
-                <code>{v}</code>
-              </section>
-            ))}
-          {run.parent && (
-            <RunLink route={route} r={{ ...r, id: run.parent }}>
-              Previous run
-            </RunLink>
-          )}
-        </section>
-      </details>
+      {run.parent && (
+        <RunLink route={route} r={{ ...r, id: run.parent }}>
+          Previous run
+        </RunLink>
+      )}
     </>
   );
 }

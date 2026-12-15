@@ -700,61 +700,51 @@ dialog::backdrop,
   overflow-anchor: none;
   font-variant-ligatures: none;
 }
-.evidence-image {
+.outputs { gap: 4px; }
+.outputs h2 { margin-bottom: 4px; }
+.outputs .file { border: 0; padding: 0; }
+.file summary {
+  width: fit-content;
   max-width: 100%;
-  height: auto;
-  margin: 12px auto;
-  border-radius: 6px;
-}
-.file section {
-  min-width: 0;
   overflow-wrap: anywhere;
+  padding: 6px 0;
 }
-.file :is(video, audio) {
-  display: block;
-  width: 100%;
-  max-height: 70vh;
+.file summary:hover { color: var(--primary); }
+.file summary small { margin-left: 10px; font-weight: 400; }
+.file[open] > summary { margin-bottom: 4px; }
+.file section { min-width:0; overflow-wrap:anywhere; padding-bottom: 12px; }
+.file-actions button { flex: 0 0 auto; }
+.compare-prompt { padding-block:6px; }
+.file :is(video,audio) {
+  display:block;
+  align-self:flex-start;
+  max-width:100%;
 }
-.file .pair,
-.gallery {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+.file video {
+  width:auto;
+  height:auto;
+  max-width:min(100%,720px);
+  max-height:min(55vh,480px);
+  border-radius:6px;
 }
-.file .pair {
-  align-items: start;
+.image-pair {
+  display:grid;
+  gap:12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px,100%),1fr));
+  align-items:start;
 }
-.file .pair figure {
-  margin: 0;
-  min-width: 0;
-}
-.file .pair figcaption,
-.gallery span {
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
+.image-pair figure { margin:0; min-width:0; }
+.image-pair figcaption { font-size:12px; color:var(--muted-foreground); }
 .evidence-image {
-  display: block;
-  max-height: 75vh;
+  display:block;
+  align-self:flex-start;
+  width:auto;
+  height:auto;
+  max-width:100%;
+  max-height:75vh;
+  border-radius:6px;
 }
-.gallery {
-  margin: 12px 0;
-  grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
-}
-.gallery button {
-  display: grid;
-  height: auto;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.thumbnail {
-  width: 100%;
-  height: 94px;
-  object-fit: contain;
-}
+.image-pair .evidence-image {margin:8px auto 0;}
 .report {
   overflow: auto;
   max-height: 65vh;

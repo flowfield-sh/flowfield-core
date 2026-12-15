@@ -18,6 +18,8 @@ The project selector filters the view. Closing a tab leaves the service up. Stop
 
 ## Find your work
 
+![Run history with two reviews waiting and five finished runs.](/images/runs.png)
+
 Open tabs follow changes automatically. Filter before paging through results. Usage totals cover the whole selection. If a review changes while you type, check the latest decision before submitting your draft.
 
 | View | What you can do |
@@ -30,11 +32,13 @@ Open tabs follow changes automatically. Filter before paging through results. Us
 
 Open an active step to [follow its output](./execution.mdx#follow-output). Open a file in **Outputs** to [read a report or compare images](./review.mdx#inspect-files).
 
+![A Markdown report with a table of measurements and controls for downloading or reading the source.](/images/report.png)
+
 For a pending review, use **Download** to inspect a local copy of the evidence. The `export` command delivers a file from a passed run and checks the reviewed hash.
 
 ## Take a result with you
 
-- **Outputs** are the files produced by the run. Open a file to read its last 8 KiB or download the verified file. Use [export](./review.mdx#take-a-copy) for files over 32 MiB.
+- **Outputs** are the files produced by the run. Expand a file to inspect it or choose **Download** to save a verified copy. Use [export](./review.mdx#take-a-copy) for files over 32 MiB.
 - **Export summary** saves the result as HTML. It includes the run title, identifiers, step states and output names. Review these before sharing. Commands, prompts, answers, logs and file contents stay out of the summary.
 - **Private reports** include detailed evidence. Keep them with the project. `flowfield dashboard --export` writes an offline history in the store. Its report links depend on that directory.
 

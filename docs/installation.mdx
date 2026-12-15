@@ -3,23 +3,7 @@ title: "Installation and updates"
 description: "Install Flowfield on macOS or Linux, check for updates and manage the executable separately from your data."
 ---
 
-## Build from source
-
-To install 0.14.0 from this branch, use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
-
-```sh
-cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
-```
-
-```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
-```
-
-## Standalone installation
-
-For [releases](https://github.com/flowfield-sh/flowfield-core/releases/latest) that include `install.sh`, use the shell installer.
-
-The shell installer selects an Apple Silicon, Intel Mac, Linux ARM64 or Linux x86-64 binary. It checks the download against the release’s SHA-256 digest before installing into `$HOME/.local/bin`. Use Git and tar for repository snapshots.
+## Install on macOS or Linux
 
 ```sh
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
@@ -28,7 +12,7 @@ flowfield --version
 flowfield doctor
 ```
 
-Add the export to your shell profile to keep it across sessions. Flowfield leaves shell profiles unchanged.
+The installer selects the binary for your operating system and processor, checks its SHA-256 digest and installs it in `$HOME/.local/bin`. Add the export to your shell profile if that directory isn’t on your path. Flowfield uses Git and tar to take repository snapshots.
 
 ## Already have a flowfield command?
 
@@ -63,6 +47,18 @@ flowfield update
 The first command checks the release channel. The second explicitly installs a newer version for a standalone installation. It leaves the run store alone. For a source build, rebuild with Cargo.
 
 Interactive standalone installations check in the background at most once a day. A later invocation can show a notice on stderr. Set `FLOWFIELD_UPDATE_CHECKS=0` to disable background checks. Use `flowfield --json doctor` for cached information or `flowfield --json update --check` for a fresh answer without installing anything.
+
+## Build from source
+
+Use Git and Rust 1.90 or later. Choose HTTPS or SSH. Use `--rev COMMIT` in place of the branch option for a specific build.
+
+```sh
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
+
+```sh
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+```
 
 ## Offline installation
 

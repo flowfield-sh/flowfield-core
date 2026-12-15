@@ -222,7 +222,29 @@ async function exercise(browser) {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
     "base64",
   );
+  const recording = await first.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext("2d");
+    const stream = canvas.captureStream(12);
+    const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+    const data = new Promise((resolve) => {
+      recorder.ondataavailable = (e) => resolve(e.data);
+    });
+    recorder.start();
+    for (const color of ["#448b77", "#882a46", "#f4ecd6"]) {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 320, 180);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    recorder.stop();
+    const blob = await data;
+    stream.getTracks().forEach((t) => t.stop());
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
   const samples = {
+    "layout.webm": Buffer.from(recording),
     "report.md": [
       "# Release report",
       "![remote](https://example.invalid/track.png)",
@@ -264,6 +286,17 @@ async function exercise(browser) {
     const expand = (name) =>
       p.locator("summary").filter({ hasText: name }).click();
     await visit(reports);
+    await p.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copied = text;
+          },
+        },
+      }),
+    );
+    await p.getByText("Copy run ID").click();
+    assert.equal(await p.evaluate(() => window.copied), reports);
     await expand("report.md");
     await p.getByRole("heading", { name: "Release report" }).waitFor();
     await p.getByRole("cell", { name: "Ready" }).waitFor();
@@ -282,6 +315,11 @@ async function exercise(browser) {
       ),
     );
     assert.equal(await p.locator(".report img, .report script").count(), 0);
+    const toolbar = p.locator(".file[open] .file-actions");
+    assert.equal(
+      (await toolbar.getByText("Show source").boundingBox()).y,
+      (await toolbar.getByText("Download").boundingBox()).y,
+    );
     await p.getByText("Show source").click();
     await p
       .locator(".file pre")
@@ -306,15 +344,40 @@ async function exercise(browser) {
       .locator(".file pre")
       .filter({ hasText: "9007199254740993" })
       .waitFor();
+    await expand("layout.webm");
+    await p.waitForFunction(
+      () => document.querySelector("video")?.videoWidth === 320,
+    );
+    assert(
+      await p
+        .locator("video")
+        .evaluate((v) => v.clientWidth <= 320 && v.clientHeight <= 180),
+    );
+    await expand("layout.webm");
     await expand("clip.webm");
     await p.getByText("This browser can’t display the file.").waitFor();
-    await expand("Image gallery");
-    await p
-      .locator(".gallery button")
-      .filter({ hasText: "before.png" })
-      .click();
-    await p.locator("img.evidence-image").waitFor();
-    await p.getByText("Use as baseline").click();
+    assert.equal(
+      await p.getByText(/Image gallery|Source and identifiers/).count(),
+      0,
+    );
+    await expand("before.png");
+    const photo = p.locator("details.file").filter({ hasText: "before.png" });
+    await photo.locator("img.evidence-image").waitFor();
+    assert.equal(await photo.locator("code").count(), 0);
+    const compare = photo.getByRole("button", { name: "Compare with…" });
+    assert.equal(
+      (await compare.boundingBox()).y,
+      (await photo.getByText("Download").boundingBox()).y,
+    );
+    await compare.click();
+    await p.getByText(/Open another image/).waitFor();
+    await expand("after.png");
+    await p.locator(".image-pair img").nth(1).waitFor();
+    await p.getByText("End comparison").click();
+    await p.locator(".image-pair").waitFor({ state: "detached" });
+    await expand("before.png");
+    await compare.click();
+    await p.getByText(/Open another image/).waitFor();
     await visit(next);
     await p
       .locator(".file")
@@ -322,7 +385,7 @@ async function exercise(browser) {
       .waitFor({ state: "detached" });
     await expand("after.png");
     await p.waitForFunction(() => {
-      const imgs = Array.from(document.querySelectorAll(".pair img"));
+      const imgs = Array.from(document.querySelectorAll(".image-pair img"));
       return imgs.length === 2 && imgs.every((img) => img.naturalWidth === 1);
     });
     assert.equal(
@@ -332,8 +395,8 @@ async function exercise(browser) {
       }),
       true,
     );
-    await p.getByText("Clear baseline").click();
-    await p.locator(".pair img").waitFor();
+    await p.getByText("End comparison").click();
+    await p.locator("img.evidence-image").waitFor();
   }
   assert(pages > 0);
   assert.deepEqual(errors, []);

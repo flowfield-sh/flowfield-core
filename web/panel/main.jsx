@@ -180,7 +180,7 @@ function App() {
     [busy, setBusy] = useState(false),
     [modal, dialog] = useState(null),
     [draft, setDraft] = useState(null),
-    [baseline, setBaseline] = useState(null),
+    [comparison, setComparison] = useState(null),
     [open, menu] = useState(false);
   const previous = useRef(location.hash),
     positions = useRef(new Map()),
@@ -352,8 +352,8 @@ function App() {
   const props = {
     data,
     route,
-    baseline,
-    setBaseline,
+    comparison,
+    setComparison,
     draft,
     setDraft,
     confirm,
