@@ -1,9 +1,9 @@
+import { href } from "./routes";
 import { Outputs } from "./outputs";
 import React, { useState, useRef, useEffect } from "react";
 import {
   Table,
   Pager,
-  href,
   Fields,
   State,
   Duration,

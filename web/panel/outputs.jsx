@@ -278,6 +278,39 @@ function Document(props) {
   );
 }
 
+// A pasted run URL can load a new document. Keep only the selected image's
+// reference in this tab and fetch its bytes from the controller when needed.
+export function useComparison() {
+  const key = "flowfield:comparison";
+  const [selected, select] = useState(() => {
+    try {
+      const f = JSON.parse(sessionStorage.getItem(key));
+      return ["scope", "id", "step", "name", "hash", "title"].every(
+        (k) => typeof f?.[k] === "string",
+      )
+        ? f
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  function change(file) {
+    select(file);
+    try {
+      if (file) {
+        const { scope, id, step, name, hash, title } = file;
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({ scope, id, step, name, hash, title }),
+        );
+      } else sessionStorage.removeItem(key);
+    } catch {
+      // Private browsing can restrict storage. In-app comparisons still work.
+    }
+  }
+  return [selected, change];
+}
+
 function ImagePair({ first, second }) {
   const differentRuns = first.id !== second.id;
   return (

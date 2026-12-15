@@ -103,6 +103,8 @@ async function exercise(browser) {
   await first.getByRole("columnheader", { name: "Environment" }).waitFor();
   await first.getByRole("link", { name: "prepare", exact: true }).click();
   await first.getByRole("heading", { name: "Command" }).waitFor();
+  assert.equal(first.url(), url + "runs/" + id + "/steps/prepare");
+  await first.reload();
   await first.getByText("None", { exact: true }).first().waitFor();
   await first.locator("summary").filter({ hasText: "notes.txt" }).click();
   const [download] = await Promise.all([
@@ -110,6 +112,21 @@ async function exercise(browser) {
     first.getByRole("button", { name: "Download", exact: true }).click(),
   ]);
   assert.equal(fs.readFileSync(await download.path(), "utf8"), "Release notes");
+  await first.goBack();
+  await first.locator("textarea").fill("Still reviewing");
+  first.once("dialog", (dialog) => dialog.dismiss());
+  await first.locator("#nav").getByText("Usage").click();
+  assert.equal(first.url(), url + "runs/" + id);
+  const dismissed = first
+    .waitForEvent("dialog")
+    .then((dialog) => dialog.dismiss());
+  await first.goBack();
+  await dismissed;
+  await first.waitForURL(url + "runs/" + id);
+  assert.equal(await first.locator("textarea").inputValue(), "Still reviewing");
+  await first.locator("textarea").fill("");
+  await first.goForward();
+  await first.getByRole("heading", { name: "Command" }).waitFor();
   await first.goBack();
   await second.goto(cli(["dashboard", "--run", id]));
   await second.locator("textarea").fill("Looks good");
@@ -149,6 +166,9 @@ async function exercise(browser) {
   await first.locator("#nav").getByText("Recipes").click();
   await first.locator("td a").filter({ hasText: "Release notes" }).click();
   await first.locator("td a").filter({ hasText: "prepare" }).click();
+  await first.getByRole("heading", { name: "Command" }).waitFor();
+  assert.match(first.url(), /\/recipes\/saved\/notes\/[0-9a-f]{12}\/steps\/prepare$/);
+  await first.reload();
   await first.getByRole("heading", { name: "Command" }).waitFor();
   const names = Array.from(
     { length: 28 },
@@ -200,6 +220,7 @@ async function exercise(browser) {
   await runs.getByText("51–53 of 53").waitFor();
   await first.locator("#search").fill("message-1");
   await runs.getByText("1–11 of 11").waitFor();
+  assert.equal(first.url(), url + "runs?q=message-1");
   const live = cli([
     "run",
     "--allow-local",
@@ -210,6 +231,7 @@ async function exercise(browser) {
     "echo build-start; echo linting >&2; sleep 25",
   ]);
   await first.goto(url + "#view=runs&project=*&id=" + live.id + "&step=run");
+  await first.waitForURL(url + "runs/" + live.id + "/steps/run");
   const output = first.locator(".live-output");
   await output.getByText("build-start").waitFor();
   await output.getByLabel("Log stream").selectOption("stderr");
@@ -282,7 +304,7 @@ async function exercise(browser) {
     p.on("request", (req) => {
       if (req.url().includes("example.invalid")) external.push(req.url());
     });
-    const visit = (id) => p.goto(url + "#view=runs&project=*&id=" + id);
+    const visit = (id) => p.goto(url + "runs/" + id);
     const expand = (name) =>
       p.locator("summary").filter({ hasText: name }).click();
     await visit(reports);
@@ -379,6 +401,7 @@ async function exercise(browser) {
     await compare.click();
     await p.getByText(/Open another image/).waitFor();
     await visit(next);
+    await p.getByText(/Open another image/).waitFor();
     await p
       .locator(".file")
       .filter({ hasText: "before.png" })
@@ -397,6 +420,9 @@ async function exercise(browser) {
     );
     await p.getByText("End comparison").click();
     await p.locator("img.evidence-image").waitFor();
+    await p.reload();
+    await p.locator("summary").first().waitFor();
+    assert.equal(await p.getByText(/Open another image/).count(), 0);
   }
   assert(pages > 0);
   assert.deepEqual(errors, []);

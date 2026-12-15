@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 
 def cli(*args, code=0):
@@ -53,7 +53,21 @@ def exercise():
     finally:
         os.close(reader)
     port = link.port
-    assert parse_qs(link.fragment) == {"view":["runs"], "project":["books"]}
+    assert link.path == "/projects/books/runs" and not link.query and not link.fragment
+    for path in ("", "/runs", "/runs/abc/steps/build", "/recipes/store/site/123456789abc",
+                 "/recipes/store/site/123456789abc/steps/check", "/workstreams/edition",
+                 "/workstreams", "/usage", "/inbox", "/missing", "/runs/abc/unknown"):
+        for prefix in ("", "/default", "/projects/books"):
+            if not path and prefix:
+                continue
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", prefix + (path or "/"))
+            response = conn.getresponse()
+            if path in ("/missing", "/runs/abc/unknown"):
+                assert response.status == 404
+            else:
+                assert response.status == 200 and b'src="/admin.js"' in response.read()
+            conn.close()
     assert urlsplit(cli(*scope,"dashboard")) == link
     assert cli("service","status")["url"] == cli("dashboard")
     assert set(json.loads((home/"service.json").read_text())) == {"port"}
@@ -89,7 +103,7 @@ def exercise():
     rid = run["id"]
     assert run["state"] == "waiting"
     assert cli(*scope, "show", rid, "--step", "compose")["definition"]["outputs"] == ["book.txt"]
-    assert parse_qs(urlsplit(cli(*scope, "dashboard", "--run", rid)).fragment)["id"] == [rid]
+    assert cli(*scope, "dashboard", "--run", rid) == f"{link.geturl()}/{rid}"
     assert cli("list") == []
     assert post(req)["runs"][0]["id"] == rid
     assert cli(*scope, "list")[0]["id"] == rid

@@ -97,7 +97,7 @@ impl Cache {
     pub fn new(home: &Path) -> Result<Self> {
         Ok(Self(Mutex::new(crate::db::open(home)?)))
     }
-    pub fn query(&self, home: &Path, q: Query) -> Result<Value> {
+    pub fn query(&self, home: &Path, mut q: Query) -> Result<Value> {
         let size = match q.size {
             0 => 25,
             10 | 25 | 50 | 100 => q.size,
@@ -147,13 +147,22 @@ impl Cache {
         } else if !q.id.is_empty() && q.view == "runs" {
             vec![history::get(db, &q.scope, &q.id)?]
         } else if !q.id.is_empty() && q.view == "recipes" {
-            let hash = recipes
+            // Links use a short revision. Never guess if two revisions share it.
+            let (_, revision) = q.id.rsplit_once(':').context("Missing recipe revision")?;
+            ensure!(
+                matches!(revision.len(), 12 | 64)
+                    && revision.bytes().all(|c| c.is_ascii_hexdigit()),
+                "Invalid recipe revision"
+            );
+            let mut candidates = recipes
                 .as_array()
                 .context("recipes")?
                 .iter()
-                .find(|r| project(r) == q.scope && recipe_id(r) == q.id)
-                .and_then(|r| r["hash"].as_str())
-                .context("Recipe unavailable")?;
+                .filter(|r| project(r) == q.scope && recipe_id(r).starts_with(&q.id));
+            let recipe = candidates.next().context("Recipe unavailable")?;
+            ensure!(candidates.next().is_none(), "Ambiguous recipe revision");
+            let hash = recipe["hash"].as_str().context("Missing recipe revision")?;
+            q.id = recipe_id(recipe);
             history::matching(db, &q.scope, hash)?
         } else {
             vec![]

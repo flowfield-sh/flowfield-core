@@ -1,3 +1,4 @@
+import { href, navigate } from "./routes";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
@@ -5,13 +6,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
 } from "lucide-react";
-export const views = {
-  inbox: "Inbox",
-  runs: "Runs",
-  recipes: "Recipes",
-  streams: "Workstreams",
-  usage: "Usage",
-};
 export const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString());
 export const money = (n) =>
   n == null ? "—" : n > 0 && n < 0.0001 ? "<$0.0001" : "$" + n.toFixed(4);
@@ -125,8 +119,6 @@ export function Table({ headers, rows }) {
     </div>
   );
 }
-export const href = (route, view, args = {}) =>
-  "#" + new URLSearchParams({ view, project: route.project, ...args });
 export function RunLink({ route, r, children }) {
   return (
     <a
@@ -154,7 +146,7 @@ export function Pager({ route, data, field = "page", name }) {
   const last = Math.ceil(total / size);
   if (total <= 10) return null;
   const jump = (n) =>
-    location.assign(href(route, route.view, { ...route, [field]: n }));
+    navigate(href(route, route.view, { ...route, [field]: n }));
   return (
     <div className="pager" role="group" aria-label={name + " pagination"}>
       <label>
@@ -163,14 +155,16 @@ export function Pager({ route, data, field = "page", name }) {
           aria-label={name + " rows per page"}
           value={size}
           onChange={(e) => {
-            location.hash = href(route, route.view, {
-              ...route,
-              page: 1,
-              files: 1,
-              steps: 1,
-              usage: 1,
-              size: e.target.value,
-            });
+            navigate(
+              href(route, route.view, {
+                ...route,
+                page: 1,
+                files: 1,
+                steps: 1,
+                usage: 1,
+                size: e.target.value,
+              }),
+            );
           }}
         >
           {[10, 25, 50, 100].map((n) => (

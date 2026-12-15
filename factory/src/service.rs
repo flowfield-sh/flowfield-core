@@ -177,11 +177,27 @@ pub fn serve(root: &Path, port: u16) -> Result<()> {
             cache: crate::panel::Cache::new(root)?,
             stopped: false.into(),
         });
+        let panel_page = get(|| async { axum::response::Html(include_str!("admin.html")) });
+        let mut pages = Router::new();
+        for route in [
+            "/inbox",
+            "/runs",
+            "/runs/{run}",
+            "/runs/{run}/steps/{step}",
+            "/recipes",
+            "/recipes/{source}/{name}/{revision}",
+            "/recipes/{source}/{name}/{revision}/steps/{step}",
+            "/workstreams",
+            "/workstreams/{name}",
+            "/usage",
+        ] {
+            pages = pages.route(route, panel_page.clone());
+        }
         let app = Router::new()
-            .route(
-                "/",
-                get(|| async { axum::response::Html(include_str!("admin.html")) }),
-            )
+            .route("/", panel_page)
+            .nest("/projects/{project}", pages.clone())
+            .nest("/default", pages.clone())
+            .merge(pages)
             .route(
                 "/mark.svg",
                 get(|| async {

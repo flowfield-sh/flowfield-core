@@ -168,11 +168,14 @@ pub fn dashboard(root: &Path, project: Option<&str>, run: Option<&str>) -> Resul
         fs::create_dir_all(root.join(dir))?
     }
     let mut url = start(root, 0)?.url();
+    if let Some(name) = project {
+        url.push_str(&format!("projects/{name}/"));
+    }
     if project.is_some() || run.is_some() {
-        url.push_str(&format!("#view=runs&project={}", project.unwrap_or("*")));
+        url.push_str("runs");
     }
     if let Some(id) = run {
-        url.push_str(&format!("&id={id}&scope={}", project.unwrap_or_default()));
+        url.push_str(&format!("/{id}"));
     }
     Ok(url)
 }

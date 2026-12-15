@@ -10,9 +10,11 @@ import {
   X,
   Menu,
 } from "lucide-react";
-import { cap, Confirm, views, href, post, RunLink } from "./shared";
+import { cap, Confirm, post, RunLink } from "./shared";
+import { currentUrl, href, navigate, read, views } from "./routes";
 import { Index } from "./lists";
 import { Detail, Actions } from "./details";
+import { useComparison } from "./outputs";
 
 const icons = {
   inbox: Inbox,
@@ -21,16 +23,6 @@ const icons = {
   streams: GitBranch,
   usage: ChartColumn,
 };
-function read() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const q = { view: "runs", project: "*" };
-  for (const k of ["project", "view", "scope", "id", "step", "filter", "q"])
-    if (params.has(k)) q[k] = params.get(k);
-  for (const k of ["page", "size", "files", "steps", "usage"])
-    if (/^[1-9][0-9]{0,8}$/.test(params.get(k))) q[k] = Number(params.get(k));
-  if (!Object.hasOwn(views, q.view)) q.view = "runs";
-  return q;
-}
 const pageKey = (r) =>
   JSON.stringify([r.view, r.project, r.id, r.scope, r.step]);
 function Sidebar({ route: r, data, connected, close }) {
@@ -63,9 +55,7 @@ function Sidebar({ route: r, data, connected, close }) {
         aria-label="Project"
         id="project"
         value={r.project}
-        onChange={(e) =>
-          (location.hash = href(r, r.view, { project: e.target.value }))
-        }
+        onChange={(e) => navigate(href(r, r.view, { project: e.target.value }))}
       >
         <option value="*">All projects</option>
         <option value="">Default</option>
@@ -172,7 +162,7 @@ function Filters({ route, set }) {
   );
 }
 function App() {
-  const [route, setRoute] = useState(read),
+  const [route, setRoute] = useState(() => read(currentUrl())),
     [response, setResponse] = useState(null),
     [connected, connect] = useState(null),
     [error, fail] = useState(""),
@@ -180,9 +170,10 @@ function App() {
     [busy, setBusy] = useState(false),
     [modal, dialog] = useState(null),
     [draft, setDraft] = useState(null),
-    [comparison, setComparison] = useState(null),
+    [comparison, setComparison] = useComparison(),
     [open, menu] = useState(false);
-  const previous = useRef(location.hash),
+  const previous = useRef(location.href),
+    index = useRef(history.state.index),
     positions = useRef(new Map()),
     pane = useRef(null),
     restore = useRef(null);
@@ -214,8 +205,8 @@ function App() {
   }, [reviewing, watchingCommit]);
   function change(fields) {
     const q = { ...route, ...fields, page: 1 };
-    history.replaceState(null, "", href(route, route.view, q));
-    previous.current = location.hash;
+    history.replaceState(history.state, "", href(route, route.view, q));
+    previous.current = location.href;
     setRoute(q);
     pane.current.scrollTop = 0;
   }
@@ -294,15 +285,35 @@ function App() {
         e.returnValue = true;
       }
     }
-    function navigate() {
-      const next = read(),
-        leaving = pageKey(route) !== pageKey(next);
-      if (leaving && dirty && !window.confirm("Discard the unsent review?")) {
-        history.replaceState(null, "", previous.current);
+    function visit(event) {
+      const pop = event.type === "popstate";
+      const url = pop ? currentUrl() : new URL(event.detail, location.href);
+      if (url.href === previous.current) {
+        menu(false);
         return;
       }
+      const next = read(url);
+      const leaving = pageKey(route) !== pageKey(next);
+      const position = pop ? history.state?.index : index.current + 1;
+      if (leaving && dirty && !window.confirm("Discard the unsent review?")) {
+        if (pop) {
+          if (position != null && position !== index.current)
+            history.go(index.current - position);
+          else
+            history.replaceState(
+              { index: index.current },
+              "",
+              previous.current,
+            );
+        }
+        return;
+      }
+      if (!pop) history.pushState({ index: position }, "", url);
+      else if (position == null)
+        history.replaceState({ index: index.current + 1 }, "", url);
+      index.current = history.state.index;
       positions.current.set(previous.current, pane.current.scrollTop);
-      previous.current = location.hash;
+      previous.current = url.href;
       restore.current = positions.current.get(previous.current) ?? 0;
       if (leaving) setDraft(null);
       setIssue("");
@@ -311,10 +322,35 @@ function App() {
       setRoute(next);
       pane.current.focus({ preventScroll: true });
     }
-    window.addEventListener("hashchange", navigate);
+    function follow(event) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = event.target.closest('a[href^="/"]');
+      if (
+        !link ||
+        link.target ||
+        link.hasAttribute("download") ||
+        link.origin !== location.origin
+      )
+        return;
+      event.preventDefault();
+      navigate(link.href);
+    }
+    document.addEventListener("click", follow);
+    window.addEventListener("panel:navigate", visit);
+    window.addEventListener("popstate", visit);
     window.addEventListener("beforeunload", before);
     return () => {
-      window.removeEventListener("hashchange", navigate);
+      document.removeEventListener("click", follow);
+      window.removeEventListener("panel:navigate", visit);
+      window.removeEventListener("popstate", visit);
       window.removeEventListener("beforeunload", before);
     };
   }, [dirty, route]);
@@ -445,4 +481,6 @@ function App() {
   );
 }
 history.scrollRestoration = "manual";
+if (history.state?.index == null)
+  history.replaceState({ index: 0 }, "", location.href);
 createRoot(document.getElementById("app")).render(<App />);
