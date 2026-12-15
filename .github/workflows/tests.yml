@@ -51,7 +51,7 @@ jobs:
 
   checked:
     name: All checks passed
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [quality, docs, artifacts]
     runs-on: ubuntu-24.04
     timeout-minutes: 2

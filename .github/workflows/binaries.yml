@@ -15,7 +15,8 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             asset: darwin-arm64
-          - os: macos-15-intel
+          # Test Intel binaries under Rosetta on routine builds. Tags use native Intel.
+          - os: ${{ github.ref_type == 'tag' && 'macos-15-intel' || 'macos-15' }}
             target: x86_64-apple-darwin
             asset: darwin-x86_64
           - os: ubuntu-24.04
@@ -47,10 +48,15 @@ jobs:
           cargo build --locked --release --target "$TARGET"
           cargo test --locked --release --target "$TARGET"
           bin="target/$TARGET/release/flowfield"
-          python3 tests/install.py "$bin"
-          python3 tests/github_issue.py "$bin"
-          python3 tests/dashboard.py "$bin"
-          python3 tests/service.py "$bin"
+          python=(python3)
+          if [ "$ASSET" = darwin-x86_64 ]; then
+            lipo -verify_arch x86_64 "$bin"
+            # The installer chooses the asset by the calling process's architecture.
+            python=(arch -x86_64 /usr/bin/python3)
+          fi
+          for suite in install github_issue dashboard service; do
+            "${python[@]}" "tests/$suite.py" "$bin"
+          done
           mkdir dist
           cp "$bin" "dist/flowfield-$ASSET"
           "$bin" --version | cut -d' ' -f2 > "dist/$ASSET.version"
