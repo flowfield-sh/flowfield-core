@@ -54,7 +54,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"o
             "working",
             "--guidance",
             "SKILL.md",
-            "--reference",
+            "--references",
             "notes.txt",
         ])
         .output()

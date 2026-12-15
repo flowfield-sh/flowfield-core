@@ -49,7 +49,7 @@
       {
         "group": "Reference",
         "pages": [
-          "primitives",
+          "glossary",
           "cli",
           "troubleshooting"
         ]
@@ -63,10 +63,6 @@
     }
   },
   "redirects": [
-    {
-      "source": "/architecture",
-      "destination": "/concepts"
-    },
     {
       "source": "/protocols",
       "destination": "/agents/overview"

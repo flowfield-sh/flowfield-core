@@ -109,7 +109,7 @@ fn status_and_evidence() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "data",
             "--",
             "sh",
@@ -142,7 +142,7 @@ fn status_and_evidence() {
     ff(d, &["logs", id, "run", "artifacts/data"], 2);
     ff(
         d,
-        &["run", "--allow-local", "--output", "never", "--", "true"],
+        &["run", "--allow-local", "--outputs", "never", "--", "true"],
         1,
     );
     ff(
@@ -150,7 +150,7 @@ fn status_and_evidence() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "file",
             "--",
             "ln",
@@ -165,7 +165,7 @@ fn status_and_evidence() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "../private",
             "--",
             "true",
@@ -193,7 +193,7 @@ fn execution_deadlines_are_optional_and_survive_saving_and_replay() {
     let d = t.path();
     let mut plan = json!({"version":1,"title":"Deadlines","steps":[
         {"id":"unlimited","command":["true"]},
-        {"id":"long","command":["true"],"timeout_s":172800}
+        {"id":"long","command":["true"],"timeout":172800}
     ]});
     let p = recipe(d, plan.clone());
     ff(d, &["save", "work", &p], 0);
@@ -351,7 +351,7 @@ fn recorded_source_is_immutable() {
     assert_eq!(result["steps"][1]["reused"], true);
     assert_eq!(result["usage"]["attempts"], 0);
     let origin = result["id"].as_str().unwrap();
-    let replay = ff(d, &["recheck", origin, "--allow-local"], 0);
+    let replay = ff(d, &["repeat", origin, "--reuse-agents", "--allow-local"], 0);
     assert_eq!(replay["steps"][1]["reused"], true);
     assert_eq!(replay["parent"], origin);
     assert_eq!(replay["usage"]["attempts"], 0);
@@ -362,7 +362,7 @@ fn recorded_source_is_immutable() {
         "modified",
     )
     .unwrap();
-    let failed = ff(d, &["recheck", origin, "--allow-local"], 2);
+    let failed = ff(d, &["repeat", origin, "--reuse-agents", "--allow-local"], 2);
     assert!(
         failed["error"]
             .as_str()
@@ -427,7 +427,7 @@ fn schedule_and_retry() {
     let run = ff(d, &["wait", jid, "--seconds", "6"], 0);
     assert_eq!(run["actor"], "timer");
     assert_eq!(run["parent"], id);
-    assert_eq!(ff(d, &["catalog"], 0)[0]["remaining"], 0);
+    assert_eq!(ff(d, &["recipes", "--registered"], 0)[0]["remaining"], 0);
     assert_eq!(ff(d, &["tick"], 0), json!([]));
     let a = ff(d, &["dispatch", "probe", "--key", "one"], 0);
     let b = ff(d, &["dispatch", "probe", "--key", "one"], 0);
@@ -441,7 +441,7 @@ fn schedule_and_retry() {
         events.as_array().unwrap().last().unwrap()["state"],
         "passed"
     );
-    let board = ff(d, &["board"], 0);
+    let board = ff(d, &["dashboard", "--export"], 0);
     assert!(
         fs::read_to_string(board.as_str().unwrap())
             .unwrap()
@@ -548,7 +548,7 @@ fn delivery_requires_hash_and_fresh_path() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "out",
             "--",
             "sh",
@@ -643,7 +643,7 @@ fn decline_is_distinct_from_failure() {
     let r = ff(d, &["apply", &p, "--allow-local"], 3);
     let id = r["id"].as_str().unwrap();
     ff(d, &["clean", id], 2);
-    let declined = ff(d, &["answer", id, "ok", "No", "--reject"], 1);
+    let declined = ff(d, &["answer", id, "ok", "No", "--decision", "decline"], 1);
     assert_eq!(declined["state"], "declined");
     assert_eq!(declined["steps"][1]["state"], "skipped");
     let r = ff(d, &["apply", &p, "--allow-local"], 3);
@@ -670,7 +670,7 @@ fn docker_isolation_and_cancellation() {
             "run",
             "--image",
             "alpine:3.22",
-            "--output",
+            "--outputs",
             "result",
             "--",
             "sh",
@@ -878,7 +878,7 @@ fn exact_bundle_and_private_workspace() {
         ff(root, &["apply", &check, "--allow-local"], 1)["steps"][1]["state"],
         "skipped"
     );
-    ff(root, &["board", "--refresh"], 2);
+    ff(root, &["dashboard", "--export", "--refresh"], 2);
     let p = recipe(
         root,
         json!({"version":1,"title":"No direct edge","steps":[{"id":"check","command":["true"],"workspace_from":"absent"}]}),
@@ -942,7 +942,7 @@ fn workstream_ledger_is_scoped_idempotent_and_private() {
     assert_eq!(usage["events"][0]["cached_input_tokens"], 55);
     assert!(usage["events"][0]["reported_usd"].is_null());
     assert!(!usage.to_string().contains("hidden-"));
-    ff(d, &["board", "--refresh"], 0);
+    ff(d, &["dashboard", "--export", "--refresh"], 0);
     let board = fs::read_to_string(d.join("stream-example.html")).unwrap();
     assert!(board.contains(id) && !board.contains(unrelated));
     assert!(board.contains("--primary: #315f80") && board.contains("prefers-color-scheme:dark"));

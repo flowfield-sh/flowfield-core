@@ -172,7 +172,7 @@ fn changed_policy_blocks_stale_answers_and_delivery() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "test",
             "--",
             "touch",
@@ -200,7 +200,11 @@ fn changed_policy_blocks_stale_answers_and_delivery() {
         ],
         2,
     );
-    ff(d, &["answer", id, "review", "no", "--reject"], 1);
+    ff(
+        d,
+        &["answer", id, "review", "no", "--decision", "decline"],
+        1,
+    );
     let next = ff(d, &["apply", &p], 3);
     assert_ne!(r["policy"], next["policy"]);
     ff(d, &["answer", text(&next["id"]), "review", "yes"], 0);
@@ -221,7 +225,7 @@ fn package_roundtrip_and_tamper_checks() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "app.js",
             "--",
             "sh",
@@ -261,13 +265,13 @@ fn settings_and_capability_mismatches_fail_before_work() {
         json!({"version":1,"title":"Shared","steps":[
  {"id":"verify","command":["true"],"environment":"linux"},
  {"id":"review","agent":{"harness":"pi","prompt":"review","guidance":["local.md"]}},
- {"id":"long","command":["true"],"environment":"linux","timeout_s":172800},
- {"id":"unlimited","command":["true"],"environment":"linux","timeout_s":null}]}),
+ {"id":"long","command":["true"],"environment":"linux","timeout":172800},
+ {"id":"unlimited","command":["true"],"environment":"linux","timeout":null}]}),
     );
     let settings = file(
         d,
         "settings",
-        &json!({"environments":{"linux":{"image":"alpine:3.22","timeout_s":80}},"guidance":["skills/check/SKILL.md"]}),
+        &json!({"environments":{"linux":{"image":"alpine:3.22","timeout":80}},"guidance":["skills/check/SKILL.md"]}),
     );
     ff(d, &["plan", &p], 2);
     let plan = ff(d, &["plan", &p, "--settings", &settings], 0);
@@ -473,7 +477,7 @@ while [ "$1" != -- ]; do shift; done
 echo "$2" >> "$LOG"
 case "$(cat)" in
     *capabilities*) echo '{"result":{"os":"macos","arch":"aarch64"}}';;
-    *catalog*) echo '{"result":[{"name":"build","paused":false}]}';;
+    *recipes*registered*) echo '{"result":[{"name":"build","paused":false}]}';;
     *dispatch*) echo '{"result":{"id":"first","state":"queued"}}';;
     *show*) printf '{"result":{"id":"first","state":"%s"}}\n' "$OUTCOME";;
     *) exit 2;;

@@ -20,11 +20,9 @@ struct Settings {
 #[serde(deny_unknown_fields)]
 struct Environment {
     image: String,
-    #[serde(alias = "timeout_s")]
     timeout: Option<u64>,
     log_bytes: Option<u64>,
     resource: Option<String>,
-    #[serde(alias = "resource_timeout_s")]
     resource_timeout: Option<u64>,
     requires: Option<crate::runner::Requirements>,
 }
@@ -115,14 +113,10 @@ pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
                 );
                 obj.insert("requires".into(), json!(requirements));
             }
-            if let Some(t) = env.timeout
-                && !obj.contains_key("timeout_s")
-            {
+            if let Some(t) = env.timeout {
                 obj.entry("timeout").or_insert(json!(t));
             }
-            if let Some(n) = env.resource_timeout
-                && !obj.contains_key("resource_timeout_s")
-            {
+            if let Some(n) = env.resource_timeout {
                 obj.entry("resource_timeout").or_insert(json!(n));
             }
             if let Some(n) = env.log_bytes {

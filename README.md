@@ -23,7 +23,7 @@ Flowfield is a framework for building software factories with the coding agent y
 curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/download/install.sh | sh
 ```
 
-Run `flowfield` and open the dashboard URL it prints. In a project you already work on, ask your agent to read `flowfield skill` and check for saved recipes. You can also [connect an MCP client](docs/mcp-integration.mdx).
+Run `flowfield` to open the dashboard in your browser. Use `flowfield --no-open` to print the URL instead. In a project you already work on, ask your agent to read `flowfield skill` and check for saved recipes. You can also [connect an MCP client](docs/mcp-integration.mdx).
 
 The [installation guide](docs/installation.mdx) covers updates and [building from source](docs/installation.mdx#build-from-source).
 
@@ -34,7 +34,7 @@ The [installation guide](docs/installation.mdx) covers updates and [building fro
 - A **run** ties the steps to a **snapshot** of the source. Its **artifacts** are the files you and other agents can inspect or reuse, even after the branch moves.
 - A **recipe** saves the steps for next time. Keep it in the project or share it in Git. A **workstream** groups related runs across sessions.
 
-See the [primitive reference](docs/primitives.mdx) for definitions and examples.
+See the [glossary](docs/glossary.mdx) for definitions and examples.
 
 ## Screenshots
 

@@ -230,8 +230,7 @@ async function exercise(browser) {
     "-c",
     "echo build-start; echo linting >&2; sleep 25",
   ]);
-  await first.goto(url + "#view=runs&project=*&id=" + live.id + "&step=run");
-  await first.waitForURL(url + "runs/" + live.id + "/steps/run");
+  await first.goto(url + "runs/" + live.id + "/steps/run");
   const output = first.locator(".live-output");
   await output.getByText("build-start").waitFor();
   await output.getByLabel("Log stream").selectOption("stderr");

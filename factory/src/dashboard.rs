@@ -99,7 +99,7 @@ pub fn recipes(
     }
     Ok(())
 }
-pub fn data(
+fn data(
     home: &Path,
     projects: bool,
     refresh: bool,
@@ -111,9 +111,7 @@ pub fn data(
     recipes(home, None, repo, &mut library)?;
     let at = now();
     let mut rows = vec![];
-    if refresh {
-        report::board(home, true)?;
-    }
+    report::indexes(home, refresh)?;
     collect(home, None, &mut rows)?;
     if projects && crate::db::scope(home)?.1.is_empty() {
         for project in crate::db::projects(&crate::db::open(home)?)? {
@@ -121,9 +119,7 @@ pub fn data(
             name(k)?;
             let p = home.join("projects").join(k);
             names.push(k.to_string());
-            if refresh {
-                report::board(&p, true)?;
-            }
+            report::indexes(&p, refresh)?;
             recipes(&p, Some(k), None, &mut library)?;
             collect(&p, Some(k), &mut rows)?;
         }
@@ -152,7 +148,7 @@ pub fn build(
     // One fixed program. The only variable input is HTML-escaped text inside a template.
     html = html.replacen(
         "default-src 'none';",
-        "default-src 'none';script-src 'sha256-v0illXAOopaQLmhkWwjAMGWyCwNvJ5nhFUCarTYb2PQ=';",
+        "default-src 'none';script-src 'sha256-cA/XwuF6E7ESWkfogu05X+AbNdKaJNjZ9ItRvMrO/WY=';",
         1,
     );
     html.push_str(include_str!("dashboard.html"));

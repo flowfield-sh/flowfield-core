@@ -5,16 +5,18 @@ description: "Follow runs across projects, answer questions and inspect the step
 
 ## Open the dashboard
 
-Run `flowfield` and open the URL on the same machine. It starts the local service if needed. Use `flowfield --project NAME dashboard --run RUN_ID` to get a direct link. The address is local to the controller. For [review on another device](./review.mdx#review-from-another-device), ask your agent to share selected evidence in your usual chat. Anyone who can reach this local port can read the projects and make review decisions.
+Run `flowfield` in a terminal to start the local service and open the dashboard in your browser. Use `flowfield --no-open` to print the URL instead. JSON output and redirected input or output never open a browser.
+
+The address is local to the controller. For [review on another device](./review.mdx#review-from-another-device), ask your agent to share selected evidence in your usual chat. Anyone who can reach this local port can read the projects and make review decisions.
 
 ```sh
 flowfield dashboard --run RUN_ID
-flowfield --project web dashboard
+flowfield --project web dashboard --run RUN_ID --no-open
 flowfield service status
 flowfield service stop
 ```
 
-The project selector filters the view. Closing a tab leaves the service up. Stopping the service leaves active runs under their supervisors. After a restart, `flowfield` prints the current address. To manage the process yourself, use `flowfield service serve --port 7410` in the foreground.
+The project selector filters the view. Closing a tab leaves the service up. Stopping the service leaves active runs under their supervisors. After a restart, `flowfield` opens the current address. To manage the process yourself, use `flowfield service serve --port 7410` in the foreground.
 
 ## Find your work
 

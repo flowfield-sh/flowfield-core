@@ -5,6 +5,8 @@ description: "Your agent plans the work. Flowfield executes it and keeps a recor
 
 ## Describe the work
 
+The basic [building blocks](./glossary.mdx#building-blocks) let your agent describe a job once and repeat it on another revision.
+
 A **step** is one operation. It can run a command, start a worker, collect files, accept input, reuse a result or ask a question. A **recipe** connects steps through dependencies. Independent steps can run in parallel.
 
 ```json
@@ -60,4 +62,4 @@ Source snapshots, logs, artifacts and exported reports live alongside the databa
 | Several attempts at the same goal | A [workstream](./metrics.mdx#group-related-work) |
 | A fixed recipe and source that others may start | A [registration](./automation.mdx) |
 
-[Primitive reference](./primitives.mdx) · [Command reference](./cli.mdx)
+[Glossary](./glossary.mdx) · [Command reference](./cli.mdx)

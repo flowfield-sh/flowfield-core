@@ -82,7 +82,7 @@ fn tools(key: Option<&str>, allowed: &[String], all: bool) -> Result<Value> {
             let mut required = vec![];
             for a in cmd.get_arguments().filter(|a| !a.is_global_set()) {
                 let k = a.get_id().as_str();
-                if matches!(k, "detach" | "reject") {
+                if k == "detach" {
                     continue;
                 }
                 let mut schema = match a.get_action() {
@@ -236,7 +236,9 @@ fn invoke(home: &Path, name: &str, args: &Value) -> Result<Value> {
             }
         }
     }
-    let action = crate::Cli::try_parse_from(argv)?.action;
+    let action = crate::Cli::try_parse_from(argv)?
+        .action
+        .context("missing tool operation")?;
     if let crate::Action::Capture { name, check_json } = action {
         let text = args["data"].as_str().context("missing data")?;
         ensure!(!text.is_empty(), "empty capture");

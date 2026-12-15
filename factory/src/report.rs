@@ -1,7 +1,7 @@
 use crate::{agent, model::*, store::*};
 use anyhow::Result;
 use std::fmt::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -94,7 +94,7 @@ fn passed(r: &Run) -> usize {
         .filter(|o| o.state == State::Passed)
         .count()
 }
-pub fn board(home: &Path, refresh: bool) -> Result<PathBuf> {
+pub fn indexes(home: &Path, refresh: bool) -> Result<()> {
     let all = runs(home)?;
     if refresh {
         for r in all.iter().filter(|r| !r.state.active()) {
@@ -115,7 +115,7 @@ pub fn board(home: &Path, refresh: bool) -> Result<PathBuf> {
     }
     index(home, &all, None, &names)
 }
-fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> Result<PathBuf> {
+fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> Result<()> {
     let mut html = start(
         stream.unwrap_or("Runs"),
         &format!("Snapshot · {}", date(now())),
@@ -200,14 +200,13 @@ fn index(home: &Path, runs: &[Run], stream: Option<&str>, names: &[String]) -> R
     if home.join("dashboard.html").is_file() {
         html.push_str("<p><a href='dashboard.html'>Work history and usage</a></p>");
     }
-    html.push_str("<footer>Local snapshot. Run <code>flowfield board</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
+    html.push_str("<footer>Local snapshot. Run <code>flowfield dashboard --export --refresh</code> to refresh. Active runs can be inspected with <code>show</code>.</footer></main>");
     let path = home.join(
         stream
             .map(|k| format!("stream-{k}.html"))
             .unwrap_or_else(|| "index.html".into()),
     );
-    atomic(&path, html.as_bytes())?;
-    Ok(path)
+    atomic(&path, html.as_bytes())
 }
 pub fn render(dir: &Path, r: &Run) -> Result<()> {
     let mut html = start(

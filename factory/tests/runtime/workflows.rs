@@ -145,7 +145,7 @@ fn waiters_keep_arrival_order_across_cancellation_and_stale_tickets() {
         let p = recipe(
             d,
             json!({"version":1,"title":item,"steps":[
-                {"id":"work","resource":"device","resource_timeout_s":15,
+                {"id":"work","resource":"device","resource_timeout":15,
                  "command":["sh","-ec","echo \"$1\" >> \"$2\"","sh",item,order]}
             ]}),
         );
@@ -192,7 +192,7 @@ fn verification_reports_lost_results_and_evidence_records() {
         &[
             "run",
             "--allow-local",
-            "--output",
+            "--outputs",
             "sample",
             "--",
             "touch",

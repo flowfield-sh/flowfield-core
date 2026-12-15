@@ -14,6 +14,8 @@ flowfield doctor
 
 The installer selects the binary for your operating system and processor, checks its SHA-256 digest and installs it in `$HOME/.local/bin`. Add the export to your shell profile if that directory isn’t on your path. Flowfield uses Git and tar to take repository snapshots.
 
+Run `flowfield` to open the dashboard. For a headless session, run `flowfield --no-open` to print the URL.
+
 ## Already have a flowfield command?
 
 Check `command -v flowfield` first. The installer refuses to overwrite a different installation. To keep an existing command, install into a separate directory and use the absolute path.

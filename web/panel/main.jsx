@@ -11,7 +11,7 @@ import {
   Menu,
 } from "lucide-react";
 import { cap, Confirm, post, RunLink } from "./shared";
-import { currentUrl, href, navigate, read, views } from "./routes";
+import { href, navigate, read, views } from "./routes";
 import { Index } from "./lists";
 import { Detail, Actions } from "./details";
 import { useComparison } from "./outputs";
@@ -162,7 +162,7 @@ function Filters({ route, set }) {
   );
 }
 function App() {
-  const [route, setRoute] = useState(() => read(currentUrl())),
+  const [route, setRoute] = useState(() => read(new URL(location.href))),
     [response, setResponse] = useState(null),
     [connected, connect] = useState(null),
     [error, fail] = useState(""),
@@ -287,7 +287,9 @@ function App() {
     }
     function visit(event) {
       const pop = event.type === "popstate";
-      const url = pop ? currentUrl() : new URL(event.detail, location.href);
+      const url = pop
+        ? new URL(location.href)
+        : new URL(event.detail, location.href);
       if (url.href === previous.current) {
         menu(false);
         return;

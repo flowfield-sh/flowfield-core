@@ -57,7 +57,7 @@ pub struct Step {
     pub id: String,
     #[serde(default)]
     pub needs: Vec<String>,
-    /// Absent keeps the original transfer behavior. An empty map orders work only.
+    /// Omit to transfer all declared inputs. An empty map orders work only.
     #[serde(
         default,
         deserialize_with = "input_selection",
@@ -83,15 +83,13 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protect_snapshot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "timeout")]
-    pub timeout_s: Option<u64>,
+    pub timeout: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_bytes: Option<u64>,
     #[serde(default)]
     pub resource: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "resource_timeout")]
-    pub resource_timeout_s: Option<u64>,
+    pub resource_timeout: Option<u64>,
     #[serde(default)]
     pub agent: Option<crate::agent::Agent>,
     #[serde(default)]
@@ -132,25 +130,6 @@ fn input_selection<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Inpu
     Inputs::deserialize(d).map(Some)
 }
 
-impl Plan {
-    /// Keep persisted v1 field names stable for existing recipe and registration hashes.
-    /// Public definitions always use the same names as the CLI and settings.
-    pub fn definition(&self) -> serde_json::Value {
-        let mut plan = serde_json::json!(self);
-        for s in plan["steps"].as_array_mut().expect("serialized steps") {
-            let map = s.as_object_mut().expect("serialized step");
-            for (old, current) in [
-                ("timeout_s", "timeout"),
-                ("resource_timeout_s", "resource_timeout"),
-            ] {
-                if let Some(v) = map.remove(old) {
-                    map.insert(current.into(), v);
-                }
-            }
-        }
-        plan
-    }
-}
 impl Step {
     fn provides(&self, key: &str) -> bool {
         if self.event.is_some() {
@@ -254,7 +233,7 @@ impl Plan {
                 s.id
             );
             ensure!(
-                s.timeout_s != Some(0),
+                s.timeout != Some(0),
                 "timeout must be a positive number of seconds for {}",
                 s.id
             );
@@ -375,7 +354,7 @@ impl Plan {
             if let Some(c) = s.command.first() {
                 ensure!(!c.is_empty(), "empty executable");
             }
-            if let Some(limit) = s.resource_timeout_s {
+            if let Some(limit) = s.resource_timeout {
                 ensure!(
                     s.resource.is_some() && limit > 0,
                     "resource_timeout requires a resource and positive seconds"
@@ -524,7 +503,7 @@ pub struct Outcome {
     pub usage: Option<crate::agent::Usage>,
     #[serde(default)]
     pub reused: bool,
-    /// Absent on older records and non-worker steps.
+    /// Metadata reported by a worker session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_started: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

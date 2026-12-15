@@ -17,8 +17,6 @@ pub enum Role {
 #[derive(clap::Subcommand, Serialize, Deserialize, Debug)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    #[command(hide = true)]
-    Catalog,
     Streams,
     /// List reusable plans and workflows without exposing command arguments or prompts.
     Recipes {
@@ -76,7 +74,6 @@ fn handle(home: &Path, role: Role, actor: &str, q: Request) -> Result<Value> {
     let action = match q {
         Request::Capabilities => Action::Capabilities,
         Request::Queue => Action::Queue,
-        Request::Catalog => return catalog::list(home),
         Request::Streams => Action::Streams,
         Request::Recipes { query, registered } => Action::Recipes(crate::library::Find {
             query,

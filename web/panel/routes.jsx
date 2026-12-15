@@ -67,19 +67,6 @@ export function read(url) {
   return r;
 }
 
-// Upgrade links copied from earlier dashboards without adding a history entry.
-export function currentUrl() {
-  let url = new URL(location.href);
-  if (url.hash.startsWith("#view=")) {
-    const old = Object.fromEntries(new URLSearchParams(url.hash.slice(1)));
-    if (Object.hasOwn(views, old.view)) {
-      url = new URL(href({ project: "*" }, old.view, old), url);
-      history.replaceState(history.state, "", url);
-    }
-  }
-  return url;
-}
-
 export function navigate(path) {
   window.dispatchEvent(new CustomEvent("panel:navigate", { detail: path }));
 }

@@ -78,7 +78,9 @@ const runLink = (r) => {
   return a;
 };
 const filters = ["query", "project", "stream", "period", "outcome"];
-const params = new URLSearchParams(location.hash.slice(1));
+function address(section, params) {
+  return "#" + section + (params.size ? "?" + params : "");
+}
 for (const [id, values] of [
   ["project", rows.map((r) => r.project ?? "~")],
   ["stream", rows.flatMap((r) => r.streams)],
@@ -97,11 +99,10 @@ for (const [id, values] of [
     el(id).append(opt);
   }
 }
-for (const id of filters) el(id).value = params.get(id) || "";
 el("refresh").textContent =
   "flowfield" +
   (data.scope ? " --project=" + data.scope : "") +
-  " dashboard" +
+  " dashboard --export --refresh" +
   (data.projects ? " --projects" : "") +
   (data.repository ? " --repo ." : "");
 const details = (r) => {
@@ -419,7 +420,7 @@ function change() {
   for (const id of filters) if (el(id).value) params.set(id, el(id).value);
   render();
   try {
-    history.replaceState(null, "", "#" + params.toString());
+    history.replaceState(null, "", address("runs", params));
   } catch {}
 }
 for (const id of filters) el(id).addEventListener("input", change);
@@ -438,7 +439,7 @@ const inStore = (item) => item.project ?? "~";
 const inProject = (item) => item.project || data.scope || "Current store";
 const asLink = (text, values) => {
   const a = node("a", text);
-  a.href = "#" + new URLSearchParams(values);
+  a.href = address("runs", new URLSearchParams(values));
   return a;
 };
 const cell = (label, caption, cls) => {
@@ -705,10 +706,9 @@ function browse() {
   );
 }
 function locationChanged() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  view = ["recipes", "streams"].includes(params.get("view"))
-    ? params.get("view")
-    : "runs";
+  const [section, search] = location.hash.slice(1).split("?");
+  const params = new URLSearchParams(search);
+  view = ["recipes", "streams"].includes(section) ? section : "runs";
   for (const a of document.querySelectorAll("#views a")) {
     if (a.dataset.view === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -728,12 +728,12 @@ function locationChanged() {
   }
 }
 function filterShelf() {
-  const params = new URLSearchParams({ view });
+  const params = new URLSearchParams();
   for (const id of shelfFilters) if (el(id).value) params.set(id, el(id).value);
   if (el("older").checked) params.set("older", "1");
   browse();
   try {
-    history.replaceState(null, "", "#" + params);
+    history.replaceState(null, "", address(view, params));
   } catch {}
 }
 for (const id of [...shelfFilters, "older"])

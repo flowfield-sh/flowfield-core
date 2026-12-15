@@ -36,7 +36,11 @@ class Viewer(HTMLParser):
 with tempfile.TemporaryDirectory() as home:
     subprocess.run([sys.argv[1], "--home", home, "dashboard", "--export"], check=True, capture_output=True)
     viewer = Viewer()
-    viewer.feed((Path(home) / "dashboard.html").read_text(encoding="utf-8"))
+    html = (Path(home) / "dashboard.html").read_text(encoding="utf-8")
+    assert (Path(home) / "index.html").is_file()
+    assert all(f'href="#{view}"' in html for view in ("runs","streams","recipes"))
+    assert "dashboard --export --refresh" in html
+    viewer.feed(html)
     (program,) = viewer.programs
     digest = base64.b64encode(hashlib.sha256(program.encode()).digest()).decode()
     expected = f"script-src 'sha256-{digest}'"

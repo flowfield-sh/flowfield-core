@@ -285,7 +285,7 @@ impl Cache {
                 out["list"] = page(&matching, q.page, size, |r| brief(r));
                 if let Some(id) = rec["origin"].as_str() {
                     out["origin"] = json!(scoped.iter().find(|r| r["id"] == id).map(|r| brief(r)));
-                    crate::db::run(db, &q.scope, id)?.plan.definition()
+                    json!(crate::db::run(db, &q.scope, id)?.plan)
                 } else {
                     Action::Plan {
                         reference: rec["reference"]

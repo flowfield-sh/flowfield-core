@@ -52,7 +52,7 @@ flowfield answer RUN_ID review "Keep the archive" --decision approve
 | --- | --- |
 | `hold` | Keep the question open with a reason. Exit code 3 means it is still waiting. |
 | `changes-requested` | Stop dependent work and record what needs another pass. |
-| `decline` | Reject the proposed result. `--reject` also does this. |
+| `decline` | Reject the proposed result. |
 | `approve` | Record approval and continue eligible work. |
 
 A plain answer without a decision resumes the run too. Use `--decision hold` if you want to wait. The run report keeps the decision history and reasons. Approval can resume commands or workers already authorized in the recipe.

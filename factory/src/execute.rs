@@ -384,7 +384,7 @@ fn execute(dir: &Path, run: &Run, s: &Step, cancel: &AtomicBool, out: &mut Outco
         let reason = if stopping() {
             Some("stopped by request")
         } else if s
-            .timeout_s
+            .timeout
             .is_some_and(|limit| start.elapsed() >= Duration::from_secs(limit))
         {
             Some("timeout")

@@ -28,7 +28,7 @@ repair)
     status=0
     "$ff" apply "$here/examples/repair.json" --repo "$fixture" --agents 1 || status=$?
     if [ "$status" -ne 3 ]; then exit "$status"; fi
-    printf '%s\n' 'Open Inbox to review the change. Use ./demo.command answer RUN_ID review "Keep this fixture" to finish or add --reject to decline.'
+    printf '%s\n' 'Open Inbox to review the change. Use ./demo.command answer RUN_ID review "Keep this fixture" to finish or add --decision decline to decline.'
     ;;
 answer|stop|recover|recheck)
     status=0

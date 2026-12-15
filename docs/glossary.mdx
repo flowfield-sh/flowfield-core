@@ -1,11 +1,11 @@
 ---
-title: "Primitive reference"
+title: "Glossary"
 description: "Look up a Flowfield term and see how to use it."
 ---
 
 A **recipe** connects **steps**. A **run** executes a recipe on a **snapshot** and keeps the **artifacts** it produces.
 
-- [Core primitives](#core-primitives)
+- [Building blocks](#building-blocks)
 - [Connecting steps](#connecting-steps)
 - [Agents and reusable instructions](#agents-and-reusable-instructions)
 - [Execution and scheduling](#execution-and-scheduling)
@@ -14,7 +14,7 @@ A **recipe** connects **steps**. A **run** executes a recipe on a **snapshot** a
 
 The JSON examples are fragments unless they include `version`. Replace uppercase IDs and hashes with values from your runs.
 
-## Core primitives
+## Building blocks
 
 ### Step
 
@@ -116,7 +116,7 @@ A step that waits for a decision. For human review, have the agent relay the que
 
 A recorded response to a question. Approve, hold, request changes or decline. A hold keeps the question open. [Review decisions](./review.mdx#answer-a-question).
 
-`flowfield answer RUN_ID review "Missing stylesheet" --reject` declines the result.
+`flowfield answer RUN_ID review "Missing stylesheet" --decision decline` declines the result.
 
 ## Agents and reusable instructions
 

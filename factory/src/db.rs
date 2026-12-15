@@ -14,7 +14,7 @@ use std::{
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 const FILE: &str = "history.sqlite3";
 const GUARD: &str = ".store-version";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 pub fn scope(home: &Path) -> Result<(&Path, &str)> {
     let root = ROOT.get().context("missing controller home")?.as_path();
@@ -81,25 +81,15 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
     }
     let guard = root.join(GUARD);
     let installed = guard.try_exists()?;
-    let previous = installed && fs::read(&guard)? == b"2\n";
+    let marker = format!("{VERSION}\n");
     if installed {
         ensure!(
-            previous || fs::read(&guard)? == b"3\n",
-            "unexpected store version. Check the installed version of Flowfield"
+            fs::read(&guard)? == marker.as_bytes(),
+            "unsupported store version"
         );
     }
     let mut db = connect(root, !installed && !verify)?;
-    let v = version(&db)?;
-    ensure!(v <= VERSION, "database needs a newer Flowfield");
-    if v < VERSION {
-        ensure!(
-            !installed || (previous && v == 2),
-            "database has been replaced. Restore the complete store from backup"
-        );
-        ensure!(
-            !verify,
-            "store needs migration. Back it up and run flowfield list first"
-        );
+    if !installed && !verify {
         // Serialize first use, including the journal mode switch, across CLI processes.
         let gate = fs::File::options()
             .read(true)
@@ -108,19 +98,24 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
             .truncate(false)
             .open(root.join("locks/storage.init"))?;
         gate.lock()?;
-        if version(&db)? < VERSION {
-            let _service = store::lock(&root.join("locks/service"))?
-                .context("stop the previous Flowfield service before migration")?;
+        if version(&db)? == 0 {
+            ensure!(
+                !db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| r
+                    .get::<_, bool>(0))?,
+                "expected an empty history database"
+            );
             db.execute_batch("PRAGMA journal_mode=WAL;")?;
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            crate::migration::upgrade(&tx, root, version(&tx)?)?;
+            tx.execute_batch(include_str!("schema.sql"))?;
+            tx.pragma_update(None, "user_version", VERSION)?;
+            tx.execute("INSERT INTO projects VALUES ('')", [])?;
+            history::save_rates(&tx)?;
             tx.commit()?;
         }
+        ensure!(version(&db)? == VERSION, "unsupported database version");
+        store::atomic(&guard, marker.as_bytes())?;
     }
-    ensure!(version(&db)? == VERSION, "unexpected database version");
-    if !verify && (!installed || previous) {
-        store::atomic(&guard, b"3\n")?;
-    }
+    ensure!(version(&db)? == VERSION, "unsupported database version");
     if !db.query_row(
         "SELECT EXISTS(SELECT 1 FROM projects WHERE project=?)",
         [project],

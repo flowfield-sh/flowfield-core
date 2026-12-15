@@ -17,7 +17,6 @@ pub struct Request {
 pub enum Action {
     Status,
     Shutdown,
-    Overview,
     List {
         #[serde(default)]
         page: Option<u32>,
@@ -100,7 +99,7 @@ pub fn detail(home: &Path, r: &Run) -> Result<Value> {
     if v["revision"].is_null() {
         v["revision"] = json!(crate::drift::revision(r, &Value::Null)?);
     }
-    v["plan"] = r.plan.definition();
+    v["plan"] = json!(&r.plan);
     v["resolvedHash"] = json!(library::hash_plan(&r.plan)?);
     Ok(v)
 }
@@ -112,8 +111,7 @@ impl Action {
     pub fn browser(&self) -> bool {
         matches!(
             self,
-            Self::Overview
-                | Self::Detail { .. }
+            Self::Detail { .. }
                 | Self::Plan { .. }
                 | Self::Output { .. }
                 | Self::LogTail { .. }
@@ -130,7 +128,6 @@ impl Action {
     }
     pub fn execute(self, home: &Path) -> Result<Value> {
         Ok(match self {
-            Self::Overview => crate::dashboard::data(home, true, false, None, None)?,
             Self::List { page, query } => {
                 crate::history::list(home, page.unwrap_or(1), query.as_deref().unwrap_or(""))?
             }
@@ -139,9 +136,7 @@ impl Action {
             Self::Detail { id } => detail(home, &load(home, &id)?)?,
             Self::Plan { reference } => {
                 ensure!(reference.starts_with('@'), "use a saved recipe reference");
-                library::resolve(home, Path::new(&reference), None, None, "HEAD")?
-                    .0
-                    .definition()
+                json!(library::resolve(home, Path::new(&reference), None, None, "HEAD")?.0)
             }
             Self::Recipes { find } => {
                 ensure!(

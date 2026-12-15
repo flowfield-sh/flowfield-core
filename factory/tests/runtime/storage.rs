@@ -1,121 +1,83 @@
 use super::*;
 use std::sync::{Arc, Barrier};
 
-fn legacy(d: &Path, id: &str) {
-    let dir = d.join("runs").join(id);
-    fs::create_dir_all(dir.join("source")).unwrap();
-    let run = json!({
-        "id":id,"actor":"tester","created_ms":12,"ended_ms":null,"state":"queued",
-        "source":"empty","snapshot":blake3::hash(b"").to_hex().to_string(),
-        "parent":null,"plan":{"title":"Publish notes","version":1,"steps":[
-            {"id":"compile","command":["true"]},{"id":"check","needs":["compile"],"question":"Ship?"}]},
-        "results":{},"events":[{"at_ms":12,"step":null,"state":"queued","actor":"tester"}]
-    });
-    fs::write(dir.join("run.json"), run.to_string()).unwrap();
-}
-fn v1(d: &Path) {
-    database(d).execute_batch("CREATE TABLE runs(project TEXT,id TEXT,stamp TEXT,created INTEGER,state TEXT,search TEXT,summary TEXT);
-        CREATE TABLE attempts(ordinal INTEGER); PRAGMA user_version=1;").unwrap();
+#[test]
+fn only_empty_databases_are_initialized() {
+    for version in [0, 1, 2, 3, 99] {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let db = database(d);
+        db.execute_batch("CREATE TABLE unrelated(x); INSERT INTO unrelated VALUES (42);")
+            .unwrap();
+        db.pragma_update(None, "user_version", version).unwrap();
+        ff(d, &["list"], 2);
+        assert_eq!(
+            db.query_row("SELECT x FROM unrelated", [], |r| r.get::<_, u32>(0))
+                .unwrap(),
+            42
+        );
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
+                .unwrap(),
+            version
+        );
+        assert!(!d.join(".store-version").exists());
+    }
 }
 
 #[test]
-fn migration_is_atomic_and_stale_files_never_replace_database_rows() {
+fn only_sqlite_supplies_run_history() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
+    let dir = d.join("runs").join("1".repeat(32));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("run.json"), "invalid").unwrap();
+    assert_eq!(ff(d, &["list"], 0), json!([]));
+    let run = ff(
+        d,
+        &["--project", "site", "run", "--allow-local", "--", "true"],
+        0,
+    );
     let project = d.join("projects/site");
-    let id = "1".repeat(32);
-    legacy(d, &id);
-    legacy(&project, &id);
-    v1(d);
-    let bad = project.join("streams/publication.json");
-    fs::create_dir_all(bad.parent().unwrap()).unwrap();
-    fs::write(&bad, "broken").unwrap();
-    ff(d, &["list"], 2);
-    assert_eq!(
-        database(d)
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
-            .unwrap(),
-        1
-    );
-    assert!(!d.join(".store-version").exists());
-    fs::write(&bad, json!([id]).to_string()).unwrap();
-    assert_eq!(
-        ff(
-            d,
-            &["--project", "site", "list", "--query", "publication"],
-            0
-        )[0]["id"],
-        id
-    );
-    let db = database(d);
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM steps", [], |r| r.get::<_, u32>(0))
-            .unwrap(),
-        4
-    );
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, u32>(0))
-            .unwrap(),
-        2
-    );
     ff(&project, &["list"], 2);
     assert!(!project.join("history.sqlite3").exists());
-    assert_eq!(ff(d, &["list", "--query", "publication"], 0), json!([]));
-    for path in [project.join("runs").join(&id).join("run.json"), bad] {
-        fs::write(path, "no longer a record").unwrap();
-    }
-    legacy(&project, &"2".repeat(32));
+    let db = database(d);
     let version = || {
         db.query_row("PRAGMA data_version", [], |r| r.get::<_, u64>(0))
             .unwrap()
     };
     let before = version();
-    let list = ff(d, &["--project", "site", "list"], 0);
-    assert_eq!(list.as_array().unwrap().len(), 1);
-    assert_eq!(list[0]["steps"][1]["id"], "check");
-    assert_eq!(
-        ff(d, &["--project", "site", "stream", "publication"], 0)["runs"][0]["id"],
-        id
-    );
-    assert_eq!(
-        ff(d, &["--project", "site", "show", &id], 0)["state"],
-        "queued"
-    );
+    assert_eq!(ff(d, &["--project", "site", "list"], 0)[0]["id"], run["id"]);
+    assert_eq!(ff(d, &["list"], 0), json!([]));
     assert_eq!(version(), before, "read paths wrote to the database");
+    drop(db);
+    fs::rename(d.join("history.sqlite3"), d.join("missing")).unwrap();
+    ff(d, &["list"], 2);
+    assert!(!d.join("history.sqlite3").exists());
 }
 
 #[test]
-fn concurrent_first_use_imports_once_and_refuses_a_live_supervisor() {
+fn concurrent_first_use_creates_one_store() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
-    let id = "3".repeat(32);
-    legacy(d, &id);
-    let guard = fs::File::create(d.join("runs").join(&id).join("owner")).unwrap();
-    guard.lock().unwrap();
-    ff(d, &["list"], 2);
-    drop(guard);
     let gate = Arc::new(Barrier::new(6));
     std::thread::scope(|s| {
         for n in 0..6 {
             let start = gate.clone();
-            let id = &id;
             s.spawn(move || {
                 start.wait();
-                assert_eq!(ff(d, &["list"], 0)[0]["id"], *id);
-                ff(d, &["stream", &format!("batch{n}"), id], 0);
+                assert_eq!(
+                    ff(d, &["--project", &format!("batch{n}"), "list"], 0),
+                    json!([])
+                );
             });
         }
     });
-    let db = database(d);
     assert_eq!(
-        db.query_row("SELECT count(*) FROM streams", [], |r| r.get::<_, u32>(0))
+        database(d)
+            .query_row("SELECT count(*) FROM projects", [], |r| r.get::<_, u32>(0))
             .unwrap(),
-        6
-    );
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM runs", [], |r| r.get::<_, u32>(0))
-            .unwrap(),
-        1
+        7
     );
 }
 
@@ -145,7 +107,7 @@ fn dispatch_failure_rolls_back_budget_registration_and_all_run_rows() {
     }
     assert_eq!(fs::read_dir(d.join("runs")).unwrap().count(), 1);
     assert_eq!(ff(d, &["budget", "jobs"], 0)["remaining"], 1);
-    assert!(ff(d, &["catalog"], 0)[0]["last"].is_null());
+    assert!(ff(d, &["recipes", "--registered"], 0)[0]["last"].is_null());
     db.execute_batch("DROP TRIGGER fail").unwrap();
     let job = ff(d, &dispatch, 0);
     ff(d, &["wait", job["id"].as_str().unwrap()], 0);
@@ -190,28 +152,6 @@ fn history_is_independent_of_artifacts_but_verification_checks_the_bytes() {
     );
     fs::rename(d.join("unmounted"), &dir).unwrap();
     ff(d, &["verify-store"], 0);
-}
-
-#[test]
-fn upgrade_does_not_drop_outstanding_legacy_reservations() {
-    let t = tempfile::tempdir().unwrap();
-    let d = t.path();
-    let r = ff(d, &["run", "--allow-local", "--", "true"], 0);
-    database(d)
-        .execute_batch("DROP TABLE resource_queue; DROP TABLE checkouts; PRAGMA user_version=2;")
-        .unwrap();
-    fs::write(d.join(".store-version"), "2\n").unwrap();
-    fs::write(d.join("locks/device.claim"), r["id"].to_string()).unwrap();
-    ff(d, &["list"], 2);
-    assert_eq!(
-        database(d)
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
-            .unwrap(),
-        2
-    );
-    fs::remove_file(d.join("locks/device.claim")).unwrap();
-    assert_eq!(ff(d, &["list"], 0)[0]["id"], r["id"]);
-    assert_eq!(fs::read_to_string(d.join(".store-version")).unwrap(), "3\n");
 }
 
 #[test]

@@ -217,7 +217,14 @@ pub fn route(home: &Path, a: Route) -> Result<(Value, bool)> {
             {
                 continue;
             }
-            let Ok(workflows) = remote(host, cfg, Request::Catalog) else {
+            let Ok(workflows) = remote(
+                host,
+                cfg,
+                Request::Recipes {
+                    query: None,
+                    registered: true,
+                },
+            ) else {
                 continue;
             };
             if workflows.as_array().is_some_and(|items| {

@@ -6,6 +6,7 @@ Flowfield is now a Rust framework for building software factories with your codi
 
 - Run commands locally or in Docker, start Codex, Claude Code or Pi workers, and share registered recipes over SSH.
 - Keep source snapshots, files, logs and decisions across sessions. Reviewers can see when the checkout has moved since a run began.
+- Run `flowfield` to open the dashboard in a terminal session or `flowfield --no-open` to print the URL.
 - Track usage, API cost estimates, queue position and review time across projects.
 
 ### Switching from 0.13.0

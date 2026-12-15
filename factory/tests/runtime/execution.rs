@@ -253,16 +253,26 @@ fn interleaved_dispatch_cannot_replace_a_waiting_timer() {
 fn names_are_consistent_across_plans_flags_and_tools() {
     let root = tempfile::tempdir().unwrap();
     let d = root.path();
-    let legacy = recipe(
+    let definition = recipe(
         d,
-        json!({"version":1,"title":"Shared","steps":[{"id":"test","command":["true"],"timeout_s":12,"resource":"lab","resource_timeout_s":6}]}),
+        json!({"version":1,"title":"Shared","steps":[{"id":"test","command":["true"],"timeout":12,"resource":"lab","resource_timeout":6}]}),
     );
-    let a = ff(d, &["save", "shared", &legacy], 0);
+    let a = ff(d, &["save", "shared", &definition], 0);
     let plan = ff(d, &["plan", "@shared"], 0);
     let step = &plan["steps"][0];
     assert_eq!(step["timeout"], 12);
     assert_eq!(step["resource_timeout"], 6);
-    assert!(step.get("timeout_s").is_none());
+    let saved: String = database(d)
+        .query_row(
+            "SELECT data FROM records WHERE kind='recipes' AND key='shared'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap()["revisions"][0]["plan"],
+        plan
+    );
     let b = ff(d, &["save", "copy", &recipe(d, plan)], 0);
     assert_eq!(a["hash"], b["hash"]);
     let run = ff(
@@ -306,4 +316,31 @@ fn explicit_home_named_like_a_project_keeps_its_own_database() {
     ff(&nested, &["list"], 0);
     assert!(nested.join("history.sqlite3").is_file());
     assert!(!temp.path().join("history.sqlite3").exists());
+}
+
+#[test]
+fn reject_superseded_names_instead_of_guessing() {
+    let root = tempfile::tempdir().unwrap();
+    let d = root.path();
+    for field in ["timeout_s", "resource_timeout_s"] {
+        let spec = json!({"version":1,"title":"Test","steps":[{"id":"test","command":["true"],"resource":"lab",field:12}]});
+        let f = recipe(d, spec);
+        ff(d, &["plan", &f], 2);
+    }
+    for args in [
+        vec!["board"],
+        vec!["recheck", "job"],
+        vec!["catalog"],
+        vec!["run", "--output", "item", "--", "true"],
+        vec!["answer", "job", "test", "stop", "--reject"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_flowfield"))
+            .arg("--home")
+            .arg(d)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Usage:"));
+    }
 }

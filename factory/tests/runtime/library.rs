@@ -13,7 +13,12 @@ fn recipes_are_immutable_and_never_grant_authority() {
     let a = ff(d, &["save", "check", &p], 0);
     assert_eq!(ff(d, &["save", "check", &p], 0), a);
     assert!(ff(d, &["list"], 0).as_array().unwrap().is_empty());
-    assert!(ff(d, &["catalog"], 0).as_array().unwrap().is_empty());
+    assert!(
+        ff(d, &["recipes", "--registered"], 0)
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let list = ff(d, &["recipes", "RELEASE package"], 0);
     assert_eq!(list[0], a);
     let remote = super::wire(
@@ -262,7 +267,11 @@ fn project_container_restriction_survives_resume_dispatch_and_allowances() {
     let id = wait["id"].as_str().unwrap();
     ff(d, &["project", "--containers-only", "true"], 0);
     ff(d, &["answer", id, "decision", "Go"], 2);
-    ff(d, &["answer", id, "decision", "Stop", "--reject"], 1);
+    ff(
+        d,
+        &["answer", id, "decision", "Stop", "--decision", "decline"],
+        1,
+    );
     ff(d, &["dispatch", "echo", "--key", "once"], 2);
     ff(
         d,

@@ -54,7 +54,7 @@ pub fn plan(home: &Path, old: &Run, mode: Mode) -> Result<Plan> {
         *s = Step {
             id: s.id.clone(),
             needs: std::mem::take(&mut s.needs),
-            timeout_s: s.timeout_s,
+            timeout: s.timeout,
             saved: Some(Saved {
                 run: old.id.clone(),
                 step: s.id.clone(),

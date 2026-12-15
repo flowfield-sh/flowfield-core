@@ -3,6 +3,8 @@ import concurrent.futures
 import http.client
 import json
 import os
+import pty
+import time
 import select
 from pathlib import Path
 import subprocess
@@ -35,6 +37,43 @@ def post(body, status=200, raw=False, **headers):
 
 def browser(op, status=200, raw=False, **args):
     return post({"project": "books", "action": {"op": op, **args}}, status, raw=raw, Origin=f"http://127.0.0.1:{port}")
+
+
+def check_browser(default_url, project_url):
+    # Exercise the real terminal checks while keeping CI and developer desktops quiet.
+    directory = home / "launchers"
+    directory.mkdir()
+    events = directory / "opened"
+    for name in ["open", "xdg-open"]:
+        launcher = directory / name
+        launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$OPENED"\n')
+        launcher.chmod(0o700)
+    env = dict(os.environ, PATH=str(directory), OPENED=str(events),
+               FLOWFIELD_HOME=str(home), FLOWFIELD_UPDATE_CHECKS="0")
+    master, slave = pty.openpty()
+    try:
+        def terminal(*args, stdin=slave, stdout=slave):
+            return subprocess.run([cmd[0], *args], env=env, stdin=stdin, stdout=stdout,
+                                  stderr=subprocess.PIPE, check=True, timeout=10)
+
+        terminal()
+        terminal("--project", "books", "dashboard")
+        terminal("--no-open")
+        terminal("dashboard", "--no-open")
+        terminal("--json")
+        terminal("dashboard", "--export")
+        terminal(stdin=subprocess.DEVNULL)
+        redirected = terminal(stdout=subprocess.PIPE)
+        assert redirected.stdout.decode().strip() == default_url
+        assert json.loads(terminal("--json", stdout=subprocess.PIPE).stdout) == default_url
+        deadline = time.monotonic() + 3
+        while (not events.exists() or len(events.read_text().splitlines()) < 2) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert sorted(events.read_text().splitlines()) == sorted([default_url, project_url])
+        assert default_url.encode() in os.read(master, 4096)
+    finally:
+        os.close(slave)
+        os.close(master)
 
 
 def exercise():
@@ -70,17 +109,18 @@ def exercise():
             conn.close()
     assert urlsplit(cli(*scope,"dashboard")) == link
     assert cli("service","status")["url"] == cli("dashboard")
+    check_browser(cli("dashboard"), link.geturl())
     assert set(json.loads((home/"service.json").read_text())) == {"port"}
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         assert len(set(pool.map(lambda _: cli("service", "start")["pid"], range(4)))) == 1
-    req = {"action": {"op": "overview"}}
+    req = {"project": "books", "action": {"op": "list"}}
     post(req, 403, Origin="https://example.invalid")
     post(req, 403, Host="example.invalid")
-    assert post(req)["runs"] == []
+    assert post(req) == []
     browser("shutdown", 403)
     browser("launch", 403, id="a")
     browser("plan", 409, reference="/etc/hosts")
-    post({"project": "../", "action": {"op": "overview"}}, 409)
+    post({"project": "../", "action": {"op": "list"}}, 409)
     settings = home / "settings.json"
     settings.write_text(json.dumps({"steps": {"publish": {
         "command": ["sh", "-c", "printf 'chapter 1' > book.txt"],
@@ -105,7 +145,7 @@ def exercise():
     assert cli(*scope, "show", rid, "--step", "compose")["definition"]["outputs"] == ["book.txt"]
     assert cli(*scope, "dashboard", "--run", rid) == f"{link.geturl()}/{rid}"
     assert cli("list") == []
-    assert post(req)["runs"][0]["id"] == rid
+    assert post(req)[0]["id"] == rid
     assert cli(*scope, "list")[0]["id"] == rid
     detail = browser("detail", id=rid)
     def stable(steps):
@@ -150,7 +190,7 @@ def exercise():
     assert not cli("service", "status")["running"]
     assert cli(*scope, "wait", pending["id"], "--seconds", "5")["state"] == "passed"
     port = urlsplit(cli("dashboard")).port
-    assert post(req)["runs"][-1]["id"] == rid
+    assert post(req)[-1]["id"] == rid
     assert cli(*scope, "show", pending["id"])["state"] == "passed"
     def tool(selection, operation, **arguments):
         batch = [*messages[:2], {"id": 3, "method": "tools/call",

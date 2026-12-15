@@ -209,7 +209,11 @@ fn request_key_survives_a_missing_latest_receipt() {
         1
     );
     ff(d, &["dispatch", "checks", "--key", "first"], 2);
-    assert!(ff(d, &["catalog"], 0)[0].get("last_request").is_none());
+    assert!(
+        ff(d, &["recipes", "--registered"], 0)[0]
+            .get("last_request")
+            .is_none()
+    );
     ff(d, &["resume", "checks"], 0);
     db.execute("DELETE FROM requests", []).unwrap();
     let b = dispatch("second");
@@ -226,7 +230,7 @@ fn resource_deadline_does_not_charge_a_worker_or_block_other_steps() {
     let p = recipe(
         d,
         json!({"version":1,"title":"Busy device","parallel":1,"steps":[
-            {"id":"agent","agent":{"harness":"codex","prompt":"local test"},"resource":"device","resource_timeout_s":1},
+            {"id":"agent","agent":{"harness":"codex","prompt":"local test"},"resource":"device","resource_timeout":1},
             {"id":"check","command":["true"]},
             {"id":"dependent","needs":["agent"],"command":["true"]}
         ]}),
@@ -258,7 +262,7 @@ fn resource_wait_is_visible_before_launch_and_survives_completion() {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
     let lock = super::reserve(d, true);
-    let mut p = json!({"version":1,"title":"Wait","steps":[{"id":"step","command":["true"],"resource_timeout_s":10}]});
+    let mut p = json!({"version":1,"title":"Wait","steps":[{"id":"step","command":["true"],"resource_timeout":10}]});
     ff(d, &["plan", &recipe(d, p.clone())], 2);
     p["steps"][0]["resource"] = json!("device");
     let run = ff(d, &["apply", &recipe(d, p), "--allow-local", "--detach"], 0);

@@ -429,7 +429,7 @@ pub fn drive(home: &Path, key: &str) -> Result<Run> {
                 .results
                 .get(&step.id)
                 .and_then(|o| o.resource_wait.as_ref())
-                && let Some(limit) = step.resource_timeout_s
+                && let Some(limit) = step.resource_timeout
                 && now().saturating_sub(wait.since_ms) >= limit.saturating_mul(1000)
             {
                 finish_wait(

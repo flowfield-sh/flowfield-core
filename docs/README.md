@@ -34,6 +34,6 @@ Flowfield is a framework for building software factories. Your agent chooses how
 
 ## Reference
 
-- [Primitive reference](primitives.mdx)
+- [Glossary](glossary.mdx)
 - [Command reference](cli.mdx)
 - [When a run goes wrong](troubleshooting.mdx)

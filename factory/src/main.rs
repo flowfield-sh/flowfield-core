@@ -18,7 +18,6 @@ mod logs;
 mod maintenance;
 mod matrix;
 mod mcp;
-mod migration;
 mod model;
 mod panel;
 mod pricing;
@@ -58,8 +57,11 @@ struct Cli {
     #[arg(long, global = true)]
     /// Select a named project.
     project: Option<String>,
+    /// Print the dashboard URL without opening a browser.
+    #[arg(long, global = true)]
+    no_open: bool,
     #[command(subcommand)]
-    action: Action,
+    action: Option<Action>,
 }
 #[derive(Args)]
 struct Start {
@@ -158,7 +160,7 @@ enum Action {
         start: Start,
         #[arg(long)]
         image: Option<String>,
-        #[arg(long, alias = "output")]
+        #[arg(long)]
         outputs: Vec<PathBuf>,
         #[arg(long)]
         expect: Option<String>,
@@ -197,9 +199,9 @@ enum Action {
         #[arg(long)]
         guidance: Vec<PathBuf>,
         /// Background material in the source snapshot, treated as data.
-        #[arg(long, alias = "reference")]
+        #[arg(long)]
         references: Vec<PathBuf>,
-        #[arg(long, alias = "output")]
+        #[arg(long)]
         outputs: Vec<PathBuf>,
         /// Hold one named resource while this step runs.
         #[arg(long)]
@@ -232,10 +234,8 @@ enum Action {
         #[arg(long)]
         revision: Option<String>,
         /// Hold keeps the question open. Changes requested and decline stop the run.
-        #[arg(long, conflicts_with = "reject", value_enum)]
+        #[arg(long, value_enum)]
         decision: Option<Verdict>,
-        #[arg(long)]
-        reject: bool,
         #[arg(long)]
         detach: bool,
     },
@@ -265,18 +265,6 @@ enum Action {
         at: String,
         #[arg(long)]
         settings: Option<PathBuf>,
-    },
-    /// Rerun checks on the same snapshot with verified prior outputs for all native agents.
-    #[command(hide = true)]
-    Recheck {
-        id: String,
-        /// List the planned actions and permissions without creating a run.
-        #[arg(long, conflicts_with = "detach")]
-        dry_run: bool,
-        #[arg(long)]
-        allow_local: bool,
-        #[arg(long)]
-        detach: bool,
     },
     /// Repeat the same frozen inputs under a new ID.
     Repeat {
@@ -330,9 +318,6 @@ enum Action {
         #[arg(long)]
         count: Option<u32>,
     },
-    /// List registered recipes and schedules.
-    #[command(hide = true)]
-    Catalog,
     /// Pause a registration.
     Pause { name: String },
     /// Enable a paused registration.
@@ -446,7 +431,7 @@ enum Action {
         #[command(subcommand)]
         command: client::Service,
     },
-    /// Print the local dashboard URL. Starts the service if needed.
+    /// Open the local dashboard. Use --no-open to print the URL only.
     Dashboard {
         /// Write a static HTML history instead.
         #[arg(long)]
@@ -460,16 +445,9 @@ enum Action {
         #[arg(long)]
         repo: Option<PathBuf>,
         /// Include named project stores under this home.
-        #[arg(long)]
+        #[arg(long, requires = "export")]
         projects: bool,
         /// Rebuild inactive reports before collecting history.
-        #[arg(long)]
-        refresh: bool,
-    },
-    /// Build a local HTML index of all runs in this store.
-    #[command(hide = true)]
-    Board {
-        /// Rebuild inactive reports from verified evidence before indexing them.
         #[arg(long)]
         refresh: bool,
     },
@@ -516,7 +494,7 @@ fn summary(home: &Path, r: &Run) -> Value {
             if v.state == State::Queued {
                 detail["elapsed_ms"] = json!(now().saturating_sub(wait.since_ms));
             }
-            detail["timeout"] = json!(s.resource_timeout_s);
+            detail["timeout"] = json!(s.resource_timeout);
             status["resource_wait"] = detail;
         }
         if let (Some(a),Some(o))=(&s.agent,r.results.get(&s.id)){
@@ -524,9 +502,9 @@ fn summary(home: &Path, r: &Run) -> Value {
             status["usage"]=json!(o.usage);
         }
         if !s.command.is_empty() || s.agent.is_some() {
-            status["timeout"] = json!(s.timeout_s);
+            status["timeout"] = json!(s.timeout);
             status["log_bytes"] = json!(s.log_bytes);
-            status["resource_timeout"]=json!(s.resource_timeout_s);
+            status["resource_timeout"]=json!(s.resource_timeout);
         }
         status["id"] = json!(s.id);
         status["needs"] = json!(s.needs);
@@ -721,9 +699,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     id: "run".into(),
                     command,
                     image,
-                    timeout_s: timeout,
+                    timeout,
                     resource,
-                    resource_timeout_s: resource_timeout,
+                    resource_timeout,
                     log_bytes,
                     outputs,
                     expect,
@@ -786,9 +764,9 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                         effort,
                         write,
                     }),
-                    timeout_s: timeout,
+                    timeout,
                     resource,
-                    resource_timeout_s: resource_timeout,
+                    resource_timeout,
                     log_bytes,
                     outputs,
                     ..Step::default()
@@ -814,7 +792,6 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             answer,
             revision,
             decision,
-            reject,
             detach,
         } => {
             if client::connected(home)? {
@@ -824,28 +801,13 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                         id,
                         step,
                         reason: answer,
-                        decision: if reject {
-                            Some(Verdict::Decline)
-                        } else {
-                            decision
-                        },
+                        decision,
                         revision,
                     },
                 )?;
                 return client::finish(home, v, detach);
             }
-            let r = engine::answer(
-                home,
-                &id,
-                &step,
-                &answer,
-                if reject {
-                    Some(Verdict::Decline)
-                } else {
-                    decision
-                },
-                revision.as_deref(),
-            )?;
+            let r = engine::answer(home, &id, &step, &answer, decision, revision.as_deref())?;
             if r.state == State::Waiting {
                 return Ok((summary(home, &r), false));
             }
@@ -862,7 +824,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         } => {
             let (p, _) =
                 library::resolve(home, &recipe, settings.as_deref(), repo.as_deref(), &at)?;
-            p.definition()
+            json!(p)
         }
         Action::Apply {
             recipe,
@@ -898,22 +860,6 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 start.detach,
             );
         }
-        Action::Recheck {
-            id,
-            allow_local,
-            detach,
-            dry_run,
-        } => {
-            return replay_run(
-                home,
-                &id,
-                replay::Mode::Recheck,
-                allow_local,
-                0,
-                detach,
-                dry_run,
-            );
-        }
         Action::Repeat {
             id,
             allow_local,
@@ -943,7 +889,6 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             every,
             count,
         } => catalog::register(home, &name, &id, every, count)?,
-        Action::Catalog => catalog::list(home)?,
         Action::Dispatch { name, key, event } => client::request(
             home,
             Op::Dispatch {
@@ -1064,7 +1009,6 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 scope.as_deref()
             )?)
         }
-        Action::Board { refresh } => json!(report::board(home, refresh)?),
         Action::Usage { stream } => stream::ledger(home, &stream)?,
         Action::Streams => client::request(home, Op::Streams)?,
         Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
@@ -1130,26 +1074,37 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
     };
     Ok((value, true))
 }
-fn run(mut cli: Cli) -> Result<ExitCode> {
+fn run(cli: Cli) -> Result<ExitCode> {
+    let mut action = cli.action.unwrap_or(Action::Dashboard {
+        export: false,
+        run: None,
+        scope: None,
+        repo: None,
+        projects: false,
+        refresh: false,
+    });
+    anyhow::ensure!(
+        !cli.no_open || matches!(action, Action::Dashboard { export: false, .. }),
+        "--no-open applies to the live dashboard"
+    );
     if let Action::Drain {
         file,
         limit,
         harness,
-    } = cli.action
+    } = action
     {
         logs::drain(&file, limit, harness)?;
         return Ok(ExitCode::SUCCESS);
     }
-    if let Action::Update { check } = cli.action {
+    if let Action::Update { check } = action {
         update::run(check, cli.json)?;
         return Ok(ExitCode::SUCCESS);
     }
     if !cli.json
         && matches!(
-            cli.action,
+            action,
             Action::Doctor
                 | Action::List { .. }
-                | Action::Board { .. }
                 | Action::Show { .. }
                 | Action::Run { .. }
                 | Action::Apply { .. }
@@ -1172,11 +1127,11 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
     let root = home.clone();
     if let Some(project) = cli.project.clone() {
         anyhow::ensure!(
-            !matches!(cli.action, Action::Dashboard { projects: true, .. }),
+            !matches!(action, Action::Dashboard { projects: true, .. }),
             "choose --project NAME or --projects"
         );
         anyhow::ensure!(
-            !matches!(cli.action, Action::Remote { .. }),
+            !matches!(action, Action::Remote { .. }),
             "select the team project through its SSH alias"
         );
         name(&project)?;
@@ -1184,12 +1139,12 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             project == project.to_ascii_lowercase(),
             "use a lowercase project name"
         );
-        if let Action::Dashboard { scope, .. } = &mut cli.action {
+        if let Action::Dashboard { scope, .. } = &mut action {
             *scope = Some(project.clone());
         }
         home = home.join("projects").join(project);
     }
-    if !matches!(cli.action, Action::VerifyStore { .. }) {
+    if !matches!(action, Action::VerifyStore { .. }) {
         for k in ["runs", "locks"] {
             fs::create_dir_all(root.join(k))?;
             fs::create_dir_all(home.join(k))?;
@@ -1202,21 +1157,17 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             "project path changed"
         );
     }
-    // Always allow stopping an older service, even if it is holding a v1 store.
+    // Status and shutdown must remain available even if the store is unavailable.
     let management = matches!(
-        cli.action,
+        action,
         Action::Service {
             command: client::Service::Stop | client::Service::Status
         }
     );
     if !management
-        && let Err(e) = db::initialize(
-            &root,
-            &home,
-            matches!(cli.action, Action::VerifyStore { .. }),
-        )
+        && let Err(e) = db::initialize(&root, &home, matches!(action, Action::VerifyStore { .. }))
     {
-        if matches!(cli.action, Action::VerifyStore { .. }) {
+        if matches!(action, Action::VerifyStore { .. }) {
             if cli.json {
                 println!("{}", json!({"issues":[e.to_string()],"repaired":0}));
             } else {
@@ -1226,7 +1177,7 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         }
         return Err(e);
     }
-    match &cli.action {
+    match &action {
         Action::Service { command } => {
             anyhow::ensure!(
                 cli.project.is_none(),
@@ -1268,7 +1219,10 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
             if cli.json {
                 println!("{}", json!(link))
             } else {
-                println!("{link}")
+                println!("{link}");
+                if !cli.no_open {
+                    client::open_browser(&link);
+                }
             }
             return Ok(ExitCode::SUCCESS);
         }
@@ -1338,13 +1292,13 @@ fn run(mut cli: Cli) -> Result<ExitCode> {
         }
         _ => {}
     }
-    let list = if let Action::List { page, .. } = cli.action {
+    let list = if let Action::List { page, .. } = action {
         Some(page.unwrap_or(1))
     } else {
         None
     };
-    let recipes = matches!(cli.action, Action::Recipes(_));
-    let (v, ok) = act(&home, cli.action)?;
+    let recipes = matches!(action, Action::Recipes(_));
+    let (v, ok) = act(&home, action)?;
     if cli.json {
         println!("{v}")
     } else if let Some(page) = list {
@@ -1487,11 +1441,7 @@ fn main() -> ExitCode {
     unsafe {
         libc::umask(0o077);
     }
-    let cli = if std::env::args_os().len() == 1 {
-        Cli::parse_from(["flowfield", "dashboard"])
-    } else {
-        Cli::parse()
-    };
+    let cli = Cli::parse();
     let json = cli.json;
     match run(cli) {
         Ok(code) => code,

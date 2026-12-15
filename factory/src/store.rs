@@ -155,8 +155,8 @@ fn private_copy(path: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Repeating a frozen snapshot never copies its bytes on a hard-link volume.
-/// Older writable snapshots are copied once before sharing.
+/// Share only read-only files. Freezing a linked writable file would also
+/// change the permissions of the source run.
 pub fn repeat_source(src: &Path, dest: &Path) -> Result<()> {
     fs::create_dir(dest)?;
     each(src, src, &mut |path, rel| {

@@ -163,6 +163,29 @@ fn start(root: &Path, port: u16) -> Result<Endpoint> {
     }
     anyhow::bail!("service busy")
 }
+pub fn open_browser(url: &str) {
+    use std::io::{self, IsTerminal};
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return;
+    }
+    let launcher = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // Leave startup independent of the desktop session and any browser lifetime.
+    if let Err(e) = Command::new(launcher)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+    {
+        eprintln!("Could not launch {launcher}: {e}. Open {url} in your browser.");
+    }
+}
+
 pub fn dashboard(root: &Path, project: Option<&str>, run: Option<&str>) -> Result<String> {
     for dir in ["locks", "runs"] {
         fs::create_dir_all(root.join(dir))?
