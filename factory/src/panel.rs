@@ -38,7 +38,7 @@ fn recipe_id(v: &Value) -> String {
     )
 }
 pub fn brief(v: &Value) -> Value {
-    json!({"id":v["id"],"title":v["title"],"state":v["state"],"project":v["project"],"steps":v["steps"],"passed":v["passed"],"created":v["created"],"elapsed":v["elapsed"],"questions":v["questions"],"streams":v["streams"]})
+    json!({"id":v["id"],"pruned":v["pruned"]==true,"title":v["title"],"state":v["state"],"project":v["project"],"steps":v["steps"],"passed":v["passed"],"created":v["created"],"elapsed":v["elapsed"],"questions":v["questions"],"streams":v["streams"]})
 }
 fn page<T>(items: &[T], number: usize, size: usize, render: impl Fn(&T) -> Value) -> Value {
     let total = items.len();
@@ -258,9 +258,8 @@ impl Cache {
                 out["related"] = json!(
                     recipes
                         .iter()
-                        .filter(
-                            |t| t["hash"] == row["resolvedHash"] || t["hash"] == row["recipeHash"]
-                        )
+                        .filter(|t| t["hash"].is_string()
+                            && (t["hash"] == row["resolvedHash"] || t["hash"] == row["recipeHash"]))
                         .collect::<Vec<_>>()
                 );
                 detail = control::detail(&dir, &crate::db::run(db, &q.scope, &q.id)?)?;
@@ -286,6 +285,11 @@ impl Cache {
                 if let Some(id) = rec["origin"].as_str() {
                     out["origin"] = json!(scoped.iter().find(|r| r["id"] == id).map(|r| brief(r)));
                     json!(crate::db::run(db, &q.scope, id)?.plan)
+                } else if let Some(commit) = rec["commit"].as_str() {
+                    let reference = rec["reference"].as_str().context("Recipe reference")?;
+                    json!(
+                        crate::library::resolve(&dir, Path::new(reference), None, None, commit)?.0
+                    )
                 } else {
                     Action::Plan {
                         reference: rec["reference"]

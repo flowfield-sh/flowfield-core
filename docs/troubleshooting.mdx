@@ -13,7 +13,7 @@ flowfield show RUN_ID
 flowfield dashboard --run RUN_ID
 ```
 
-An empty list often means a different `--home` or `--project`. [Restore the checkout’s settings](./repository.mdx) in a new shell. A waiting run needs an [answer](./review.mdx#answer-a-question).
+An empty list often means a different `--home` or `--project`. Check the resolved home with `flowfield doctor` and compare it with your [checkout setup](./repository.mdx). A waiting run needs an [answer](./review.mdx#answer-a-question).
 
 ## It passes in my checkout but fails in Flowfield
 
@@ -52,6 +52,7 @@ Run `flowfield queue` on the controller.
 | `supervised` | A process holds the run lock. Inspect the run and wait. |
 | `resume` | A queued run lost its supervisor. Review the plan and use `flowfield resume-queued RUN_ID`. |
 | `reconcile` | Execution was interrupted. Investigate `live_workers` and external effects before recovery. |
+| `record_effects` | The run was closed. Record your findings before retrying. |
 
 Check host processes, worker logs and containers named `ff-RUN_ID-STEP`. Leave lock files alone. If ownership is uncertain, keep the reservation.
 
@@ -63,7 +64,7 @@ Compare the policy hash in `flowfield project` with `flowfield --json show RUN_I
 
 ## The store is growing
 
-Check for undeclared files before running `flowfield clean RUN_ID` on a finished run. It removes scratch and working directories. Snapshots, declared files, logs and reports remain.
+Check `flowfield storage` for the largest runs and review the [cleanup options](./workspaces.mdx#measure-disk-use). Look for undeclared files before running `flowfield clean RUN_ID` on a finished run. It removes scratch and working directories. Snapshots, declared files, logs and reports remain.
 
 ## A backup was only partly restored
 

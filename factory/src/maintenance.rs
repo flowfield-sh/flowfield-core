@@ -55,7 +55,13 @@ pub fn write_new(
 
 pub fn clean(home: &Path, id: &str) -> Result<Value> {
     let r = load(home, id)?;
+    r.require_files()?;
     let dir = directory(home, &r);
+    ensure!(
+        home.join("runs").symlink_metadata()?.is_dir() && dir.symlink_metadata()?.is_dir(),
+        "invalid run path"
+    );
+    crate::checkout::directory(&dir.join("steps"), false)?;
     let _owner = lock(&dir.join("owner"))?.context("supervisor active")?;
     ensure!(r.ended_ms.is_some(), "run unfinished");
     let mut removed = 0;
@@ -80,6 +86,7 @@ pub fn clean(home: &Path, id: &str) -> Result<Value> {
 
 pub fn recover(home: &Path, id: &str, confirmed: bool) -> Result<Run> {
     name(id)?;
+    load(home, id)?.require_files()?;
     let dir = home.join("runs").join(id);
     let _owner = lock(&dir.join("owner"))?.context("supervisor active")?;
     let mut r = load(home, id)?;
@@ -138,6 +145,7 @@ pub fn pin(home: &Path, id: &str, step: &str, alias: Option<&str>) -> Result<Val
     name(alias)?;
     let run = load(home, id)?;
     let hashes = declared_files(home, &run, step, false)?.hashes;
+    crate::db::set(home, "pins", id, &json!({"step":step}))?;
     let saved = Saved {
         run: id.to_string(),
         step: step.to_string(),
@@ -154,6 +162,7 @@ struct Changes<'a> {
 }
 
 fn declared_files<'a>(home: &Path, run: &'a Run, step: &str, review: bool) -> Result<Changes<'a>> {
+    run.require_files()?;
     ensure!(
         run.state == State::Passed || (review && run.state == State::Waiting),
         "only passed runs can supply a bundle or pin"

@@ -82,6 +82,17 @@ with tempfile.TemporaryDirectory(prefix="flowfield install ") as tmp:
     assert not (binary.parent / ".flowfield-install.lock").exists()
     package.write_text("#!/bin/sh\nprintf 'flowfield 99.0.0\\n'\n")
     publish("99.0.0")
+    # A single installed executable can serve several independent homes.
+    other = root / "other"
+    run(binary, "--home", other, "service", "start")
+    try:
+        run("sh", script, ok=False)
+        run("sh", script, "update", ok=False)
+        run(binary, "update", ok=False)
+        assert json.loads(run(binary, "--json", "update", "--check"))["available"]
+        assert digest(binary) == digest(source)
+    finally:
+        run(binary, "--home", other, "service", "stop")
     assert json.loads(run(binary, "--json", "update"))["updated"]
     assert digest(binary) == digest(package)
     binary.write_text("changed")

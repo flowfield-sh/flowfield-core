@@ -244,6 +244,7 @@ fn stage(
         agent.verify_context(&tmp.path().join("source"), None)?;
     }
     let r = Run {
+        pruned_ms: None,
         decisions: vec![],
         id,
         actor: std::env::var("USER").unwrap_or_else(|_| "local".into()),

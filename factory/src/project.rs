@@ -117,13 +117,16 @@ pub fn current(home: &Path, r: &Run) -> Result<()> {
     Ok(())
 }
 
-pub fn retention(home: &Path, apply: bool) -> Result<Value> {
+pub fn retention(home: &Path, apply: bool, prune: bool, plan_hash: Option<&str>) -> Result<Value> {
     let days = config(home)?
         .keep_days
         .context("set project --keep-days first")?;
+    if prune {
+        return crate::storage::prune(home, days, apply, plan_hash);
+    }
     let cutoff = now().saturating_sub(days * 86_400_000);
     let expired=crate::db::strings(&crate::db::open(home)?,
-        "SELECT id FROM runs WHERE project=? AND ended<=? AND state NOT IN ('queued','running','waiting')
+        "SELECT id FROM runs WHERE project=? AND ended<=? AND state NOT IN ('queued','running','waiting','interrupted') AND NOT EXISTS(SELECT 1 FROM records WHERE project=runs.project AND kind='pruned' AND key=runs.id)
          ORDER BY created DESC,id", rusqlite::params![crate::db::scope(home)?.1,cutoff])?;
     if apply {
         for id in &expired {

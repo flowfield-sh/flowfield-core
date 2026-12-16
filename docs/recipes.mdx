@@ -38,7 +38,7 @@ Open **Recipes**, choose a revision and select a step for its command, inputs or
 
 ![The handoff recipe with build, verify and review steps and its matching run.](/images/recipe.png)
 
-The dashboard shows the store’s library. To keep an independent copy of a committed recipe there, use `flowfield save handoff @repo/site --repo .`.
+The dashboard lists saved recipes and, in an initialized checkout, committed repository recipes. To keep an independent copy of a committed recipe there, use `flowfield save handoff @repo/site --repo .`.
 
 ## Keep a useful run
 
@@ -50,6 +50,19 @@ This saves the finished plan with resolved Docker image IDs. The source, answers
 
 To follow an image tag, save the recipe file with `flowfield save NAME FILE`. Add `--settings FILE` to expand shared settings at save time. Guidance files come from the source you run against.
 
+## Check definitions
+
+```sh
+flowfield validate
+flowfield validate recipe.json --settings settings.json
+flowfield schema recipe
+flowfield schema settings
+```
+
+With no file, `validate` checks the working copies in `.flowfield/recipes/` and reports every error. It exits 1 if any definition fails. `recipes` reads committed files and lists errors next to the affected entries. Valid entries remain usable.
+
+Use the JSON schemas in an editor. Run `validate` to check references, dependencies and the resolved steps. Both recipes and [settings](./execution.mdx#share-settings) use `"version": 1`. Steps follow the enclosing format. An unsupported version stops before execution.
+
 ## Update a saved version
 
 ```sh
@@ -58,4 +71,4 @@ flowfield save handoff revised.json --replace CURRENT_HASH
 flowfield plan @handoff:OLD_HASH
 ```
 
-Use full hashes from the listing. Replacement fails if someone else changed the recipe. `@handoff` follows the latest version. Use `@handoff:HASH` for a particular version or `--recipe-hash HASH` to reject changes at launch. Pin the Git revision separately with `--at COMMIT`.
+A hash identifies the expanded plan. The format version tells Flowfield how to read it. Use full hashes from the listing. Replacement fails if someone else changed the recipe. `@handoff` follows the latest version. Use `@handoff:HASH` for a particular version or `--recipe-hash HASH` to reject changes at launch. Pin the Git revision separately with `--at COMMIT`.

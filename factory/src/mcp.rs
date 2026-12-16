@@ -47,7 +47,16 @@ fn tools(key: Option<&str>, allowed: &[String], all: bool) -> Result<Value> {
             "List 50 runs per page, newest first. Page numbers start at 1.",
             &[],
         );
-        add("list_recipes", "List saved recipes and registrations.", &[]);
+        add(
+            "list_recipes",
+            "List saved, repository and registered recipes.",
+            &[],
+        );
+        add(
+            "storage",
+            "Measure allocated space for a run, its project and the store. Omit id for the largest runs.",
+            &[],
+        );
         add(
             "list_streams",
             "Summarize related runs and deliveries.",
@@ -58,6 +67,10 @@ fn tools(key: Option<&str>, allowed: &[String], all: bool) -> Result<Value> {
         let name = tool["name"].as_str().unwrap().to_owned();
         let props = &mut tool["inputSchema"]["properties"];
         match name.as_str() {
+            "storage" => {
+                props["page"] = json!({"type":"integer","minimum":1,"maximum":u32::MAX});
+                props["id"] = json!({"type":"string"});
+            }
             "list_runs" => {
                 props["page"] = json!({"type":"integer","minimum":1,"maximum":u32::MAX});
                 props["query"] = json!({"type":"string"});
@@ -91,6 +104,7 @@ fn tools(key: Option<&str>, allowed: &[String], all: bool) -> Result<Value> {
                     _ if matches!(
                         k,
                         "agents"
+                            | "page"
                             | "limit"
                             | "count"
                             | "log_bytes"
@@ -163,6 +177,8 @@ fn tools(key: Option<&str>, allowed: &[String], all: bool) -> Result<Value> {
 // Adding a new administrative command does not make it remotely callable.
 const OPERATIONS: &[&str] = &[
     "plan",
+    "validate",
+    "schema",
     "save",
     "run",
     "agent",
@@ -301,7 +317,31 @@ fn call(home: &Path, key: Option<&str>, list: &Value, p: &Value) -> Result<Strin
             key: args["key"].as_str().context("request key")?.into(),
             event: args.get("event").cloned(),
         },
+        Some("storage") => {
+            return Ok(crate::act(
+                home,
+                crate::Action::Storage {
+                    id: args["id"].as_str().map(str::to_string),
+                    page: page.unwrap_or(1),
+                },
+            )?
+            .0
+            .to_string());
+        }
         Some("list_runs") => Op::List { page, query },
+        Some("list_recipes")
+            if crate::checkout::source(home).is_some() && args["registered"] != true =>
+        {
+            let find = Find {
+                query,
+                repo: crate::checkout::source(home),
+                history: false,
+                registered: false,
+                examples: false,
+                at: "HEAD".into(),
+            };
+            return Ok(serde_json::to_string(&crate::library::find(home, &find)?)?);
+        }
         Some("list_recipes") => Op::Recipes {
             find: Find {
                 query,

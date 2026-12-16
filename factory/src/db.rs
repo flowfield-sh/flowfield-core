@@ -14,7 +14,9 @@ use std::{
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 const FILE: &str = "history.sqlite3";
 const GUARD: &str = ".store-version";
-const VERSION: u32 = 4;
+pub mod upgrade;
+pub const VERSION: u32 = upgrade::CURRENT;
+const MARKER: &[u8] = b"4\n";
 
 pub fn scope(home: &Path) -> Result<(&Path, &str)> {
     let root = ROOT.get().context("missing controller home")?.as_path();
@@ -81,12 +83,9 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
     }
     let guard = root.join(GUARD);
     let installed = guard.try_exists()?;
-    let marker = format!("{VERSION}\n");
+    let marker = MARKER;
     if installed {
-        ensure!(
-            fs::read(&guard)? == marker.as_bytes(),
-            "unsupported store version"
-        );
+        ensure!(fs::read(&guard)? == marker, "unsupported store version");
     }
     let mut db = connect(root, !installed && !verify)?;
     if !installed && !verify {
@@ -113,9 +112,13 @@ pub fn initialize(root: &Path, home: &Path, verify: bool) -> Result<()> {
             tx.commit()?;
         }
         ensure!(version(&db)? == VERSION, "unsupported database version");
-        store::atomic(&guard, marker.as_bytes())?;
+        store::atomic(&guard, marker)?;
     }
-    ensure!(version(&db)? == VERSION, "unsupported database version");
+    let stored = version(&db)?;
+    ensure!(
+        stored == VERSION,
+        "database version {stored}, expected {VERSION}. Check flowfield migrate --check before continuing"
+    );
     if !db.query_row(
         "SELECT EXISTS(SELECT 1 FROM projects WHERE project=?)",
         [project],
@@ -196,11 +199,13 @@ fn parse<T: DeserializeOwned>(text: String) -> Result<T> {
 }
 pub fn run(db: &Connection, p: &str, id: &str) -> Result<Run> {
     let mut header=db.prepare_cached(
-        "SELECT created,ended,state,actor,source,snapshot,parent,recipe_hash,policy,budget,input,plan
+        "SELECT created,ended,state,actor,source,snapshot,parent,recipe_hash,policy,budget,input,plan,
+         (SELECT json_extract(data,'$.at_ms') FROM records WHERE project=runs.project AND kind='pruned' AND key=runs.id)
          FROM runs WHERE project=? AND id=?")?;
     let mut headers = header.query([p, id])?;
     let row = headers.next()?.context("run unavailable")?;
     let mut r = Run {
+        pruned_ms: row.get(12)?,
         id: id.into(),
         created_ms: row.get(0)?,
         ended_ms: row.get(1)?,

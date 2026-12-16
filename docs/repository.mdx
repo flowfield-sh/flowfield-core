@@ -5,14 +5,16 @@ description: "Share recipes through Git while keeping run history private to eac
 
 ## Choose the store
 
-The default store is `~/.flowfield`. To keep runs in a checkout, commit `.flowfield/.gitignore` with the line `/state/` before you start. Run these commands from the Git root.
+Run this once from anywhere in the Git checkout.
 
 ```sh
-export FLOWFIELD_HOME="$PWD/.flowfield/state"
-flowfield recipes --repo .
+flowfield init
+flowfield doctor
 ```
 
-`--repo` selects source code. `FLOWFIELD_HOME` selects the store and dashboard. Set it in each new shell or pass `--home` with the absolute store path to individual commands and [MCP servers](./mcp-integration.mdx).
+`init` creates the recipes directory and adds `/state/` to `.flowfield/.gitignore`. Commit that file to share the setup. Each checkout gets its own private history on first use.
+
+Flowfield looks for that rule at the nearest Git root. A recipes directory alone leaves the default store at `~/.flowfield`. An explicit `--home` takes precedence over `FLOWFIELD_HOME`, which takes precedence over discovery. Use an absolute home for [MCP clients](./mcp-integration.mdx) launched outside the checkout.
 
 | Path | What goes there |
 | --- | --- |
@@ -27,11 +29,11 @@ Follow the [site example](./tasks.mdx#prepare-the-run) for the input files and D
 
 ```sh
 revision=$(git rev-parse HEAD)
-flowfield plan @repo/site --repo . --at "$revision"
-flowfield apply @repo/site --repo . --at "$revision"
+flowfield plan @repo/site --at "$revision"
+flowfield apply @repo/site --at "$revision"
 ```
 
-`@repo/site` reads the recipe and source at the same commit. To try tracked edits, use `flowfield apply .flowfield/recipes/site.json --repo . --at working`.
+In an initialized checkout, `@repo/site` reads the recipe and source at the same commit. Elsewhere, pass `--repo PATH` to select the source. To try tracked edits, use `flowfield apply .flowfield/recipes/site.json --repo . --at working`.
 
 Keep committed recipes self-contained. If you use [shared settings](./execution.mdx#share-settings), review the expanded JSON from `flowfield --json plan FILE --settings FILE` before committing it.
 
@@ -39,4 +41,4 @@ Keep committed recipes self-contained. If you use [shared settings](./execution.
 
 Add this to your project instructions if you want the same setup in future sessions.
 
-> Use the Git root as the source and its `.flowfield/state` directory as the Flowfield home for every command. Check existing runs and committed recipes first. Return the run ID and a dashboard link without opening a window.
+> Use the checkout’s Flowfield store. Check existing runs and committed recipes first. Return the run ID and a dashboard link without opening a window.

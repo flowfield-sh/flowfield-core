@@ -475,6 +475,16 @@ for (const r of rows) {
   }
 }
 function recipeCard(item) {
+  if (item.error) {
+    const line = node("summary");
+    line.append(
+      titleCell(item.name, inProject(item)),
+      cell(sourceLabel[item.source]),
+      cell("Unavailable"),
+      cell("—"),
+    );
+    return box(line, node("p", item.error));
+  }
   const workflow = item.source === "registered";
   const matching = recipeRows.get(identity(item, item.hash)) || [];
   const line = node("summary"),
@@ -688,8 +698,8 @@ function browse() {
               x.title,
               x.reference,
               sourceLabel[x.source],
-              ...x.tags,
-              ...x.steps.map((s) => s.id),
+              ...(x.tags || []),
+              ...(x.steps || []).map((s) => s.id),
             ]
           : x.items.map((r) => r.title)),
       ]

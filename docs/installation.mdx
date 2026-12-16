@@ -33,7 +33,7 @@ export FLOWFIELD_HOME="$HOME/.local/share/flowfield/0.14"
 
 Interactive standalone installations check at most once a day. Set `FLOWFIELD_UPDATE_CHECKS=0` to disable background checks. Run `flowfield update --check` for a fresh answer or `flowfield --json doctor` for the cached version.
 
-Let active jobs finish and [resolve interruptions](./troubleshooting.mdx#the-supervisor-disappeared) before updating. Pending reviews can stay open. For rollback, [back up the store](./workspaces.mdx#back-up-a-controller).
+Let active jobs finish and [resolve interruptions](./troubleshooting.mdx#the-supervisor-disappeared). Close MCP clients and stop services in every home that uses this executable. An active client blocks replacement. Pending reviews can stay open. For rollback, [back up the store](./workspaces.mdx#back-up-a-controller).
 
 ```sh
 flowfield service stop
@@ -42,24 +42,35 @@ flowfield update
 
 Use the same build for clients and supervisors sharing a store. For a source installation, rebuild with Cargo.
 
-## Build from source
-
-Use Git and Rust 1.90 or later. Choose HTTPS or SSH. For a specific revision, replace `--branch experiment/rust-factory` with `--rev COMMIT`.
+## Check a store after updating
 
 ```sh
-cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+flowfield migrate --check
+```
+
+Run this once per existing home. If changes are pending, keep clients stopped and run `flowfield migrate`. It verifies a database backup, then upgrades every project in one transaction. A failure rolls back the transaction. Keep a whole-store backup for restoring files with their database.
+
+0.14.0 establishes the first Rust store format. Future releases will include an upgrade path for these stores and [versioned definitions](./recipes.mdx#check-definitions). Check the [changelog](https://github.com/flowfield-sh/flowfield-core/blob/main/CHANGELOG.md) before updating scripts or MCP clients during 0.x.
+
+## Build from source
+
+Use Git and Rust 1.90 or later. Choose HTTPS or SSH. For a specific revision, replace `--branch main` with `--rev COMMIT`.
+
+```sh
+cargo install --git https://github.com/flowfield-sh/flowfield-core.git --branch main --locked flowfield
 ```
 
 ```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch experiment/rust-factory --locked flowfield
+CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git ssh://git@github.com/flowfield-sh/flowfield-core.git --branch main --locked flowfield
 ```
 
 ## Offline installation
 
-Copy `install.sh`, `flowfield-manifest-v1.txt` and your platform binary from one trusted release into a directory. Run this there to install or update.
+Copy `install.sh`, `flowfield-manifest-v1.txt` and your platform binary from one trusted release into a directory. Run the first command for a new installation or the second for an update.
 
 ```sh
 FLOWFIELD_DIST_DIR="$PWD" sh ./install.sh
+FLOWFIELD_DIST_DIR="$PWD" flowfield update
 ```
 
 ## Uninstall

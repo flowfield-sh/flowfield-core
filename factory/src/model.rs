@@ -205,8 +205,13 @@ impl Step {
 impl Plan {
     pub fn check(&self, local: bool) -> Result<()> {
         ensure!(
-            self.version == 1 && !self.title.trim().is_empty(),
-            "expected version 1 and title"
+            self.version == crate::format::VERSION,
+            "unsupported recipe version {}. This build reads version 1",
+            self.version
+        );
+        ensure!(
+            !self.title.trim().is_empty(),
+            "expected a nonempty recipe title"
         );
         ensure!(
             self.description.len() <= 512 && self.tags.len() <= 24,
@@ -532,6 +537,8 @@ impl Outcome {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pruned_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<Decision>,
     pub id: String,
@@ -562,6 +569,15 @@ pub enum Verdict {
     ChangesRequested,
     Hold,
     Decline,
+}
+impl Run {
+    pub fn require_files(&self) -> Result<()> {
+        ensure!(
+            self.pruned_ms.is_none(),
+            "retention removed the files for this run. Start a new run"
+        );
+        Ok(())
+    }
 }
 impl Verdict {
     pub fn label(self) -> &'static str {

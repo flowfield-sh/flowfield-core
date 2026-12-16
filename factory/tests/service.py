@@ -122,7 +122,7 @@ def exercise():
     browser("plan", 409, reference="/etc/hosts")
     post({"project": "../", "action": {"op": "list"}}, 409)
     settings = home / "settings.json"
-    settings.write_text(json.dumps({"steps": {"publish": {
+    settings.write_text(json.dumps({"version": 1, "steps": {"publish": {
         "command": ["sh", "-c", "printf 'chapter 1' > book.txt"],
         "outputs": ["book.txt"]
     }}}))
@@ -163,6 +163,7 @@ def exercise():
         {"id": 5, "method": "tools/call", "params": {"name": "list_recipes"}},
         {"id": 7, "method": "tools/call", "params": {"name": "list_runs", "arguments": {"page": 2}}},
         {"id": 6, "method": "tools/call", "params": {"name": "run_status", "arguments": {"id": rid}}},
+        {"id": 8, "method": "tools/call", "params": {"name": "storage", "arguments": {"id": rid}}},
     ]
     wire = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages)
     results = subprocess.check_output([*cmd, *scope, "mcp"], input=wire, text=True, timeout=10)
@@ -173,6 +174,8 @@ def exercise():
     assert json.loads(replies[4]["content"][0]["text"])[0]["name"] == "edition"
     assert json.loads(replies[5]["content"][0]["text"]) == cli(*scope, "list", "--page", "2") == []
     assert json.loads(replies[6]["content"][0]["text"])["steps"][0]["timeout"] is None
+    space = json.loads(replies[7]["content"][0]["text"])
+    assert space["runs"][0]["id"] == rid and space["store_bytes"] >= space["project_bytes"]
     answer = dict(id=rid, step="editor", reason="private editorial note", revision=detail["revision"])
     browser("answer", decision="hold", **answer)
     browser("answer", 409, decision="approve", **answer)

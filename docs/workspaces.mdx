@@ -27,7 +27,7 @@ Registration authorizes future use of the controller’s tools, native sessions 
 
 ## Connect over SSH
 
-Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/docs/controller.md) to bind an SSH alias to a project. Give teammates distinct actor names. The server selects the project.
+Follow [controller setup](https://github.com/flowfield-sh/flowfield-core/blob/main/factory/docs/controller.md) to bind an SSH alias to a project. Give teammates distinct actor names. The server selects the project.
 
 ```sh
 flowfield remote team recipes --registered
@@ -69,6 +69,15 @@ flowfield --project web project
 
 New runs record the file’s digest. A change blocks approval, repeat, dispatch from an old definition and reviewed export. Rejection stays available. Review the new policy and apply the recipe again. Your checks enforce the policy’s contents.
 
+## Measure disk use
+
+```sh
+flowfield --project web storage
+flowfield --project web --json storage RUN_ID
+```
+
+The first command lists the largest runs, 50 per page. The second shows one run alongside the project total, store total and free space. Shared files count once in each total, so adding up run sizes can overstate disk use. Figures estimate allocated space for run files, snapshots and controller data. Filesystem compression and copy-on-write can affect actual savings.
+
 ## Manage working copies
 
 ```sh
@@ -77,6 +86,20 @@ flowfield --project web retention --apply
 ```
 
 Inspect the listed runs for undeclared files before applying retention. It removes working and scratch directories for finished runs older than the configured age. Snapshots, logs, declared files and reports stay available.
+
+### Remove older outputs and snapshots
+
+Flowfield keeps files until you request cleanup. Set an age with `flowfield --project web project --keep-days 30`. This schedules no deletion.
+
+```sh
+flowfield --project web retention --prune
+```
+
+Review `expired`, the reasons in `protected` and `reclaimable_bytes`. Flowfield protects unfinished work, reviews and decisions, workstreams, pins, registered runs and files referenced by other runs or deliveries.
+
+To remove the selected files, run `flowfield --project web retention --prune --apply --plan-hash HASH` with the returned hash. A changed selection requires another review. If interrupted, inspect the plan again and check `pending_cleanup` before retrying.
+
+History and usage remain visible. Removed logs, reports, snapshots and outputs are gone. You can run a saved recipe again, but you can’t repeat a pruned run. Separate copies and exports remain wherever you saved them.
 
 ### Snapshot storage
 

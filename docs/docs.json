@@ -60,7 +60,7 @@
   "navbar": {
     "primary": {
       "type": "github",
-      "href": "https://github.com/flowfield-sh/flowfield-core/tree/experiment/rust-factory/factory"
+      "href": "https://github.com/flowfield-sh/flowfield-core/tree/main/factory"
     }
   },
   "redirects": [

@@ -81,6 +81,7 @@ install_flowfield() {
             return
         fi
         awk -v a="$version" -v b="$previous" 'BEGIN {split(a,x,"[.]");split(b,y,"[.]");for(i=1;i<=3;i++) if(x[i]+0!=y[i]+0) exit !(x[i]+0>y[i]+0);exit 1}' || fail "refusing to downgrade $previous to $version"
+        [ "$mode" = update ] || fail "use flowfield update to upgrade a managed installation"
     fi
     fetch "download/v$version/$asset" "$work/binary" 180 134217728
     [ "$(checksum "$work/binary")" = "$digest" ] || fail "download checksum mismatch"
@@ -93,4 +94,5 @@ install_flowfield() {
     printf 'Installed Flowfield %s at %s\n' "$version" "$target"
     case ":$PATH:" in *":$dir:"*) ;; *) printf 'Add %s to your PATH or run the executable by its full path.\n' "$dir" ;; esac
 }
-install_flowfield "$@"
+[ "$#" -eq 0 ] || fail "run flowfield update for an existing installation"
+install_flowfield install

@@ -4,8 +4,8 @@ Flowfield · A framework for building software factories with coding agents
   flowfield [OPTIONS] COMMAND        Run a command
   flowfield COMMAND --help           See command arguments and options
 
-Start           dashboard   service   skill   doctor   update   mcp
-Plan            recipes   plan   save   context   capabilities
+Start           init   dashboard   service   skill   doctor   update   mcp
+Plan            validate   schema   recipes   plan   save   context   capabilities
 Run             run   agent   apply   capture   matrix   repeat
 Inspect         list   show   logs   events   wait   stop   answer   compare
 Handoff         report   pin   bundle   export   pack   import   delivery
@@ -13,10 +13,10 @@ History         streams   stream   usage
 Automate        register   dispatch   pause   resume   tick   budget
 Share           project   remote   route   gateway
 Recover         queue   resume-queued   recover   reconcile   verify-store
-Maintain        clean   retention
+Maintain        storage   migrate   clean   retention
 
 Options
-  --home DIR        State directory (default ~/.flowfield, env FLOWFIELD_HOME)
+  --home DIR        State directory (initialized checkout or ~/.flowfield, env FLOWFIELD_HOME)
   --project NAME    Select a named project
   --no-open         Print the dashboard URL without opening a browser
   --json            Emit structured output

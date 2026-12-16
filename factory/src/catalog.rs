@@ -46,9 +46,7 @@ fn locked(home: &Path, k: &str) -> Result<fs::File> {
     Ok(guard)
 }
 fn digest(r: &Run) -> Result<String> {
-    Ok(blake3::hash(&serde_json::to_vec(&(&r.plan, &r.snapshot))?)
-        .to_hex()
-        .to_string())
+    crate::format::digest(&r.plan, Some(&r.snapshot))
 }
 pub fn register(
     home: &Path,
@@ -73,6 +71,7 @@ pub fn register(
         );
     }
     let r = load(home, id)?;
+    r.require_files()?;
     ensure!(
         r.state == State::Passed,
         "only passed runs can be registered"

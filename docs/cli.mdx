@@ -9,6 +9,7 @@ Use `--json` for machine output. Replace uppercase placeholders. [Choose the sto
 
 | Goal | Command |
 | --- | --- |
+| [Set up a checkout](./repository.mdx) | `flowfield init` |
 | Check for an update | `flowfield update --check` |
 | Install the latest release | `flowfield update` |
 | Check available tools | `flowfield doctor` |
@@ -26,7 +27,9 @@ Use `--json` for machine output. Replace uppercase placeholders. [Choose the sto
 | [Find recipes](./recipes.mdx) | `flowfield recipes QUERY --repo .` or `flowfield recipes --examples` |
 | Save a file or completed plan | `flowfield save NAME FILE` or `flowfield save NAME --from ID` |
 | Apply a saved or team recipe | `flowfield apply @NAME --repo .` or `flowfield apply @repo/NAME --repo .` |
-| Validate or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
+| Check local definitions | `flowfield validate` or `flowfield validate FILE --settings FILE` |
+| Print a schema | `flowfield schema recipe` or `flowfield schema settings` |
+| Inspect or run a recipe | `flowfield plan FILE` or `flowfield apply FILE` |
 
 ## Inspect and review
 
@@ -64,6 +67,9 @@ Use `--json` for machine output. Replace uppercase placeholders. [Choose the sto
 
 | Goal | Command |
 | --- | --- |
+| [Measure disk use](./workspaces.mdx#measure-disk-use) | `flowfield storage` or `flowfield storage ID` |
+| Review files eligible for removal | `flowfield retention --prune` |
+| Check or upgrade a store | `flowfield migrate --check` or `flowfield migrate` |
 | Check a restored store | `flowfield verify-store` |
 | Restore missing receipts from reservations | `flowfield verify-store --repair-receipts` |
 | Remove working copies | `flowfield clean ID` |

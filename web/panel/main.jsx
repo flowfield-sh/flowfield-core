@@ -115,6 +115,7 @@ function Filters({ route, set }) {
       ? [
           ["", "Current"],
           ["store", "Saved"],
+          ["repository", "Repository"],
           ["registered", "Registered"],
           ["example", "Examples"],
           ["history", "All revisions"],

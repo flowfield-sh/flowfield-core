@@ -9,11 +9,16 @@ use std::{
 };
 
 #[derive(Deserialize, Default)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Settings {
+    version: u32,
+    #[serde(default)]
     steps: BTreeMap<String, serde_json::Map<String, Value>>,
+    #[serde(default)]
     environments: BTreeMap<String, Environment>,
+    #[serde(default)]
     guidance: Vec<PathBuf>,
+    #[serde(default)]
     references: Vec<PathBuf>,
 }
 #[derive(Deserialize)]
@@ -29,8 +34,17 @@ struct Environment {
 
 pub fn load(path: &Path, settings: Option<&Path>) -> Result<Plan> {
     let mut doc: Value = read(path)?;
+    crate::format::check_version(&doc)?;
     let shared: Settings = match settings {
-        Some(path) => read(path)?,
+        Some(path) => {
+            let cfg: Settings = read(path)?;
+            ensure!(
+                cfg.version == crate::format::VERSION,
+                "unsupported settings version {}. This build reads version 1",
+                cfg.version
+            );
+            cfg
+        }
         None => Settings::default(),
     };
     for (key, env) in &shared.environments {

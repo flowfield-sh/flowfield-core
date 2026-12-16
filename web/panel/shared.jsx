@@ -13,7 +13,12 @@ export const cap = (t) =>
   t.charAt(0).toUpperCase() + t.slice(1).replaceAll("_", " ");
 export const project = (r) => r.project || "Default";
 export const src = (r) =>
-  ({ store: "Saved", registered: "Registered", example: "Example" })[r.source];
+  ({
+    store: "Saved",
+    repository: "Repository",
+    registered: "Registered",
+    example: "Example",
+  })[r.source];
 export const access = (r) =>
   [
     r.host && "Host",

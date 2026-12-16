@@ -1,7 +1,9 @@
 mod agent;
 mod catalog;
+mod checkout;
 mod client;
 mod control;
+mod format;
 mod service;
 use control::Action as Op;
 mod context;
@@ -28,6 +30,7 @@ mod replay;
 mod report;
 mod runner;
 mod session;
+mod storage;
 mod store;
 mod stream;
 mod transfer;
@@ -85,6 +88,23 @@ struct Start {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Set up local state and shared recipes in an existing Git checkout.
+    Init {
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Check a file or every recipe in a checkout, including uncommitted edits.
+    Validate(format::Validate),
+    /// Print the JSON Schema for a recipe or shared settings.
+    Schema {
+        #[arg(value_enum)]
+        kind: format::Document,
+    },
+    /// Check or upgrade an existing controller database, including every project.
+    Migrate {
+        #[arg(long)]
+        check: bool,
+    },
     /// Inspect or configure the current project store.
     Project {
         #[arg(long)]
@@ -103,8 +123,20 @@ enum Action {
         #[arg(long,value_parser=clap::value_parser!(u64).range(1..))]
         log_bytes: Option<u64>,
     },
-    /// List expired working copies, or discard their scratch space.
+    /// Measure the store and list the largest runs, or inspect a single run.
+    Storage {
+        id: Option<String>,
+        #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u32).range(1..))]
+        page: u32,
+    },
+    /// List eligible working copies. Pruning also removes evidence and retains history.
     Retention {
+        /// Include snapshots, files and logs of unreferenced runs.
+        #[arg(long)]
+        prune: bool,
+        /// Exact selection from a previous retention --prune.
+        #[arg(long,requires_all=["prune","apply"])]
+        plan_hash: Option<String>,
         #[arg(long)]
         apply: bool,
     },
@@ -524,9 +556,16 @@ fn summary(home: &Path, r: &Run) -> Value {
         "usage":agent::totals(r), "parent":r.parent, "created_ms":r.created_ms,
         "elapsed_ms":r.ended_ms.unwrap_or_else(now).saturating_sub(r.created_ms),
         "source":r.source, "snapshot":r.snapshot,"recipe_hash":r.recipe_hash, "steps":steps,"decisions":r.decisions,
+        "storage":storage::hint(home,r),"pruned_ms":r.pruned_ms,
         "event_hash":r.input.as_ref().map(|v|&v.hash),"budget":r.budget,"policy":r.policy,
-        "report":(!r.state.active()).then(||engine::directory(home,r).join("report.html"))
+        "report":(!r.state.active() && r.pruned_ms.is_none()).then(||engine::directory(home,r).join("report.html"))
     });
+    if r.pruned_ms.is_some() {
+        for s in result["steps"].as_array_mut().unwrap() {
+            s["files"] = json!([]);
+            s["evidence"] = json!({});
+        }
+    }
     if r.state == State::Waiting {
         let status = drift::status(home, r);
         result["revision"] = json!(drift::revision(r, &status).ok());
@@ -543,6 +582,10 @@ fn shared_status(mut v: Value) -> Value {
         let Value::Object(obj) = v else { return };
         obj.remove("report");
         obj.remove("actor");
+        // Project-level storage inspection is separate from sharing a single run.
+        if let Some(storage) = obj.get_mut("storage").and_then(Value::as_object_mut) {
+            storage.remove("available_bytes");
+        }
         if let Some(decisions) = obj.get_mut("decisions").and_then(Value::as_array_mut) {
             for d in decisions.iter_mut().filter_map(Value::as_object_mut) {
                 d.remove("actor");
@@ -597,6 +640,7 @@ fn replay_run(
     dry_run: bool,
 ) -> Result<(Value, bool)> {
     let old = load(home, id)?;
+    old.require_files()?;
     if old.state == State::Interrupted && !dry_run {
         let receipt: Value = db::get(home, "reconciled", id)?
             .context("reconcile the interrupted run before repeating")?;
@@ -621,7 +665,19 @@ fn replay_run(
     )
 }
 fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
+    let exclusive = matches!(
+        action,
+        Action::Retention {
+            apply: true,
+            prune: true,
+            ..
+        }
+    );
+    let _guard = db::upgrade::lease(home, "evidence", exclusive)?;
     let value = match action {
+        Action::Init { .. } | Action::Migrate { .. } => unreachable!(),
+        Action::Validate(args) => return format::validate(&args),
+        Action::Schema { kind } => kind.schema()?,
         Action::Project {
             owner,
             keep_days,
@@ -638,7 +694,12 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             parallel,
             log_bytes,
         )?,
-        Action::Retention { apply } => project::retention(home, apply)?,
+        Action::Storage { id, page } => storage::inspect(home, id.as_deref(), page)?,
+        Action::Retention {
+            apply,
+            prune,
+            plan_hash,
+        } => project::retention(home, apply, prune, plan_hash.as_deref())?,
         Action::Budget {
             name,
             limit,
@@ -813,6 +874,12 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             }
             return launch(home, r, detach);
         }
+        Action::Recipes(mut f)
+            if f.repo.is_none() && !f.registered && checkout::source(home).is_some() =>
+        {
+            f.repo = checkout::source(home);
+            json!(library::find(home, &f)?)
+        }
         Action::Recipes(f) if f.repo.is_none() => client::request(home, Op::Recipes { find: f })?,
         Action::Recipes(f) => json!(library::find(home, &f)?),
         Action::Save(a) => library::preserve(home, a)?,
@@ -833,6 +900,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
             settings,
             event,
         } => {
+            let local = checkout::source(home);
             let (plan, at) = library::resolve(
                 home,
                 &recipe,
@@ -851,7 +919,15 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                 engine::create(
                     home,
                     plan,
-                    engine::Source::Git(start.repo.as_deref(), &at),
+                    engine::Source::Git(
+                        start.repo.as_deref().or_else(|| {
+                            recipe
+                                .to_str()
+                                .filter(|s| s.starts_with("@repo/"))
+                                .and(local.as_deref())
+                        }),
+                        &at,
+                    ),
                     start.allow_local,
                     start.agents,
                     intake::read(event.as_deref())?,
@@ -926,7 +1002,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
                     }),
                 );
             }
-            json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":1,"update":update::cached()})
+            json!({"version":env!("CARGO_PKG_VERSION"),"home":home,"executables":found,"recipe_version":format::VERSION,"store_version":db::VERSION,"settings_version":format::VERSION,"repo":checkout::source(home),"update":update::cached()})
         }
         Action::VerifyStore { repair_receipts } => return verify::store(home, repair_receipts),
         Action::List { page, query } => client::request(home, Op::List { page, query })?,
@@ -1013,6 +1089,7 @@ fn act(home: &Path, action: Action) -> Result<(Value, bool)> {
         Action::Streams => client::request(home, Op::Streams)?,
         Action::Stream { name, ids } => stream::show(home, &name, &ids)?,
         Action::Report { id, summary: brief } => {
+            load(home, &id)?.require_files()?;
             let r = load(home, &id)?;
             let d = engine::directory(home, &r);
             let _guard = lock(&d.join("owner"))?.context("use show for live runs")?;
@@ -1087,6 +1164,40 @@ fn run(cli: Cli) -> Result<ExitCode> {
         !cli.no_open || matches!(action, Action::Dashboard { export: false, .. }),
         "--no-open applies to the live dashboard"
     );
+    let _installation = update::lease(matches!(action, Action::Update { check: false }))?;
+    if let Action::Init { repo } = &action {
+        let v = checkout::init(repo)?;
+        if cli.json {
+            println!("{v}")
+        } else {
+            println!(
+                "Local store: {}\nRecipes: {}\nCommit .flowfield/.gitignore to share this setup.",
+                v["home"].as_str().unwrap(),
+                v["recipes"].as_str().unwrap()
+            );
+            if cli.home.is_some() {
+                eprintln!("An explicit home overrides this store.")
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Action::Schema { kind } = &action {
+        println!("{}", serde_json::to_string_pretty(&kind.schema()?)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Action::Validate(args) = &action {
+        let (report, ok) = format::validate(args)?;
+        if cli.json {
+            println!("{report}")
+        } else {
+            println!("{}", serde_json::to_string_pretty(&report)?)
+        }
+        return Ok(if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
     if let Action::Drain {
         file,
         limit,
@@ -1115,7 +1226,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     let mut home = match cli.home {
         Some(p) => p,
-        None => PathBuf::from(std::env::var_os("HOME").context("set --home")?).join(".flowfield"),
+        None => match checkout::discover()? {
+            Some(dir) => dir,
+            None => {
+                PathBuf::from(std::env::var_os("HOME").context("set --home")?).join(".flowfield")
+            }
+        },
     };
     if home.as_os_str().is_empty() {
         bail!("empty home")
@@ -1124,6 +1240,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
         !home.join("workspace.sqlite3").try_exists()?,
         "earlier Flowfield workspace detected. Keep it intact and choose another directory with FLOWFIELD_HOME or --home"
     );
+    if let Action::Migrate { check } = action {
+        anyhow::ensure!(
+            cli.project.is_none(),
+            "migration applies to all projects. Omit --project"
+        );
+        let v = db::upgrade::run(&home.canonicalize()?, check)?;
+        if cli.json {
+            println!("{v}")
+        } else {
+            println!("{}", serde_json::to_string_pretty(&v)?)
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let root = home.clone();
     if let Some(project) = cli.project.clone() {
         anyhow::ensure!(
@@ -1164,6 +1293,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             command: client::Service::Stop | client::Service::Status
         }
     );
+    let _database = if !management && root.join("locks").is_dir() {
+        Some(db::upgrade::lease(&root, "database", false)?)
+    } else {
+        None
+    };
     if !management
         && let Err(e) = db::initialize(&root, &home, matches!(action, Action::VerifyStore { .. }))
     {
@@ -1297,6 +1431,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     } else {
         None
     };
+    let sizes = matches!(action, Action::Storage { .. });
     let recipes = matches!(action, Action::Recipes(_));
     let (v, ok) = act(&home, action)?;
     if cli.json {
@@ -1327,6 +1462,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 page.saturating_add(1)
             );
         }
+    } else if sizes {
+        storage::display(&v);
     } else if recipes {
         let rows = v.as_array().context("recipe list")?;
         if rows.is_empty() {
@@ -1343,10 +1480,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             println!(
                 "{}  {}  {}",
-                reference,
+                reference.escape_debug(),
                 row["source"].as_str().unwrap_or_default(),
                 row["title"].as_str().unwrap_or_default().escape_debug()
             );
+            if let Some(error) = row["error"].as_str() {
+                eprintln!("  {}", error.escape_debug());
+                continue;
+            }
             if let Some(text) = row["description"].as_str().filter(|s| !s.is_empty()) {
                 println!("  {}", text.escape_debug());
             }

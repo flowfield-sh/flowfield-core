@@ -271,7 +271,7 @@ fn settings_and_capability_mismatches_fail_before_work() {
     let settings = file(
         d,
         "settings",
-        &json!({"environments":{"linux":{"image":"alpine:3.22","timeout":80}},"guidance":["skills/check/SKILL.md"]}),
+        &json!({"version":1,"environments":{"linux":{"image":"alpine:3.22","timeout":80}},"guidance":["skills/check/SKILL.md"]}),
     );
     ff(d, &["plan", &p], 2);
     let plan = ff(d, &["plan", &p, "--settings", &settings], 0);

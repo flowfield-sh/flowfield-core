@@ -13,6 +13,7 @@ pub struct Audit {
     workflows: usize,
     receipts: usize,
     pub repaired: usize,
+    pruned: usize,
     pub issues: Vec<String>,
 }
 
@@ -22,6 +23,20 @@ fn inspect_run(home: &Path, id: &str, audit: &mut Audit) -> Result<()> {
     audit.runs += 1;
     run.plan.check(true)?;
     crate::project::verify_budget(home, &run)?;
+    if run.pruned_ms.is_some() {
+        ensure!(
+            run.ended_ms.is_some() && !run.state.active() && run.state != State::Waiting,
+            "invalid retention record"
+        );
+        let mark =
+            crate::db::get::<Value>(home, "pruned", id)?.context("missing retention receipt")?;
+        ensure!(
+            mark["complete"] == true && !dir.try_exists()?,
+            "cleanup interrupted. Inspect retention --prune"
+        );
+        audit.pruned += 1;
+        return Ok(());
+    }
     for d in &run.decisions {
         ensure!(
             run.plan

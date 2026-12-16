@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Review documentation",
+  "description": "Read a package report and decide whether to proceed.",
+  "tags": ["release"],
+  "steps": [
+    {"id":"report","command":["printf","index"],"timeout":60,"expect":"index"},
+    {"id":"review","needs":["report"],"question":"Accept the index?"}
+  ]
+}

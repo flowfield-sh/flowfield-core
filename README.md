@@ -9,11 +9,11 @@
 
 <p align="center">
   <a href="https://github.com/flowfield-sh/flowfield-core/releases/latest"><img src="https://img.shields.io/github/v/release/flowfield-sh/flowfield-core?logo=github&amp;logoColor=white&amp;color=2563eb" alt="Latest release"></a>
-  <a href="https://github.com/flowfield-sh/flowfield-core/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/flowfield-sh/flowfield-core/tests.yml?branch=experiment%2Frust-factory&amp;label=tests" alt="Tests"></a>
+  <a href="https://github.com/flowfield-sh/flowfield-core/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/flowfield-sh/flowfield-core/tests.yml?branch=main&amp;label=tests" alt="Tests"></a>
   <a href="docs/"><img src="https://img.shields.io/badge/docs-guide-2563eb" alt="Documentation"></a>
 </p>
 
-[![Flowfield waiting for a decision after building and checking an archive in Docker](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/run-review.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/run-review.png)
+[![Flowfield waiting for a decision after building and checking an archive in Docker](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/run-review.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/run-review.png)
 
 Flowfield is a framework for building software factories with the coding agent you already use. Your agent can run commands and other agents in parallel, pause for a decision and save a workflow for next time. A new session can pick up the same files and see what you approved.
 
@@ -25,7 +25,7 @@ curl -fsSL https://github.com/flowfield-sh/flowfield-core/releases/latest/downlo
 
 Run `flowfield` to open the dashboard in your browser. Use `flowfield --no-open` to print the URL instead. In a project you already work on, ask your agent to read `flowfield skill` and check for saved recipes. You can also [connect an MCP client](docs/mcp-integration.mdx).
 
-The [installation guide](docs/installation.mdx) covers updates and [building from source](docs/installation.mdx#build-from-source).
+Run [`flowfield init`](docs/repository.mdx) inside a Git checkout to keep its history and files there. The [installation guide](docs/installation.mdx) covers updates and [building from source](docs/installation.mdx#build-from-source).
 
 ## How it works
 
@@ -38,9 +38,9 @@ See the [glossary](docs/glossary.mdx) for definitions and examples.
 
 ## Screenshots
 
-| [Runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png) | [Recipes](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png) | [Reports](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png) | [Image comparison](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png) |
+| [Runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/runs.png) | [Recipes](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/recipe.png) | [Reports](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/report.png) | [Image comparison](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/compare-images.png) |
 | --- | --- | --- | --- |
-| [![Recent runs and pending reviews](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/runs.png) | [![A saved recipe and its runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/recipe.png) | [![Markdown report with measurements](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/report.png) | [![Before and after screenshots](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/experiment/rust-factory/docs/images/compare-images.png) |
+| [![Recent runs and pending reviews](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/runs.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/runs.png) | [![A saved recipe and its runs](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/recipe.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/recipe.png) | [![Markdown report with measurements](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/report.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/report.png) | [![Before and after screenshots](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/compare-images.png)](https://raw.githubusercontent.com/flowfield-sh/flowfield-core/main/docs/images/compare-images.png) |
 
 ---
 

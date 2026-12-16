@@ -7,7 +7,7 @@ description: "Let the calling agent or an existing service bring work into Flowf
 
 The caller authenticates with GitHub. Flowfield saves the issue as an input for later steps.
 
-Save the [GitHub adapter](https://github.com/flowfield-sh/flowfield-core/blob/experiment/rust-factory/factory/examples/github-issue.py) as `github-issue.py` in your tools directory. Run it there with Python 3.9+, a signed-in GitHub CLI and Flowfield on your path. Replace `OWNER/REPO` and `42` with your issue.
+Save the [GitHub adapter](https://github.com/flowfield-sh/flowfield-core/blob/main/factory/examples/github-issue.py) as `github-issue.py` in your tools directory. Run it there with Python 3.9+, a signed-in GitHub CLI and Flowfield on your path. Replace `OWNER/REPO` and `42` with your issue.
 
 ```sh
 python3 github-issue.py OWNER/REPO 42 --triage-with codex > triage.json

@@ -465,6 +465,7 @@ pub fn log_text(path: &Path, limit: u64) -> Result<String> {
 }
 pub fn artifact_path(dir: &Path, r: &Run, step: &str, artifact: &str) -> Result<PathBuf> {
     name(step)?;
+    r.require_files()?;
     let Some(saved) = r.results.get(step).and_then(|o| o.files.get(artifact)) else {
         bail!("unknown output {step}/{artifact}")
     };

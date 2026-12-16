@@ -47,11 +47,11 @@ pub fn summarize(r: &Run, at: u64) -> Result<Value> {
         }
     }
     Ok(
-        json!({"id":r.id,"parent":r.parent,"reviewMs":stream::review_ms(r,at),
+        json!({"id":r.id,"pruned":r.pruned_ms.is_some(),"parent":r.parent,"reviewMs":stream::review_ms(r,at),
             "approvalMs":stream::approval_ms(r),"decision":stream::decision(r).map(|d|d.verdict.label()),
             "recipeHash":r.recipe_hash,"resolvedHash":crate::library::hash_plan(&r.plan)?,
             "title":r.plan.title,"created":r.created_ms,"elapsed":r.ended_ms.unwrap_or(at).saturating_sub(r.created_ms),
-            "answerOnly":answer_only && checks==0 && !r.plan.steps.iter().any(|s|s.question.is_some()),"state":r.state,"steps":r.plan.steps.len(),"passed":passed,"files":files,"reused":reused,"commands":checks,
+            "answerOnly":answer_only && checks==0 && !r.plan.steps.iter().any(|s|s.question.is_some()),"state":r.state,"steps":r.plan.steps.len(),"passed":passed,"files":if r.pruned_ms.is_some(){0}else{files},"reused":reused,"commands":checks,
             "activeWorkers":r.plan.steps.iter().any(|s|s.agent.is_some() && r.results.get(&s.id).is_some_and(|o|o.state==State::Running)),"failed":failed,"questions":questions,"attempts":attempts}),
     )
 }
@@ -90,7 +90,13 @@ pub fn recipes(
         history: true,
         registered: false,
         examples: project.is_none(),
-        repo: repo.map(Path::to_path_buf),
+        repo: repo.map(Path::to_path_buf).or_else(|| {
+            if project.is_none() {
+                crate::checkout::source(home)
+            } else {
+                None
+            }
+        }),
         at: "HEAD".into(),
     };
     for mut row in crate::library::find(home, &search)? {
@@ -132,7 +138,7 @@ fn data(
     });
     names.sort();
     Ok(
-        json!({"names":names,"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some(),"scope":scope}),
+        json!({"names":names,"at":at,"runs":rows,"projects":projects,"recipes":library,"repository":repo.is_some() || crate::checkout::source(home).is_some(),"scope":scope}),
     )
 }
 pub fn build(
@@ -148,7 +154,7 @@ pub fn build(
     // One fixed program. The only variable input is HTML-escaped text inside a template.
     html = html.replacen(
         "default-src 'none';",
-        "default-src 'none';script-src 'sha256-cA/XwuF6E7ESWkfogu05X+AbNdKaJNjZ9ItRvMrO/WY=';",
+        "default-src 'none';script-src 'sha256-n5sxLfate0EIPlg3Qd6ucyGI4XiIRGMckyZ06dfLunw=';",
         1,
     );
     html.push_str(include_str!("dashboard.html"));

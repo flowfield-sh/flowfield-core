@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "steps": {
+    "report": {"command":["printf","index"],"timeout":60,"expect":"index"}
+  }
+}

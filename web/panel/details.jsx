@@ -286,7 +286,11 @@ function Step(props) {
           <p>{o.note}</p>
         </section>
       )}
-      <Outputs {...props} />
+      {data.run?.pruned_ms ? (
+        <section>Retention removed the files for this run.</section>
+      ) : (
+        <Outputs {...props} />
+      )}
       <details>
         <summary>Step definition</summary>
         <pre>{JSON.stringify(s, null, 2)}</pre>
@@ -394,7 +398,7 @@ export function Actions({ route, data, act, confirm, busy, setDraft }) {
     return (
       <>
         <CopyRun key={run.id} id={run.id} act={act} />
-        {!active && (
+        {!active && !run.pruned_ms && (
           <button
             disabled={busy}
             onClick={() =>
@@ -529,7 +533,11 @@ function Run(props) {
         </div>
       )}
       <Steps route={route} data={data} />
-      <Outputs {...props} />
+      {data.run?.pruned_ms ? (
+        <section>Retention removed the files for this run.</section>
+      ) : (
+        <Outputs {...props} />
+      )}
       {run.decisions.length > 0 && (
         <section>
           <h2>Decisions</h2>
@@ -558,7 +566,9 @@ function Recipe({ data, route, act }) {
   const command =
     "flowfield " +
     (r.project ? "--project " + r.project + " " : "") +
-    (r.reference ? "plan " + r.reference : "show " + r.origin);
+    (r.reference
+      ? "plan " + r.reference + (r.commit ? " --at " + r.commit : "")
+      : "show " + r.origin);
   return (
     <>
       <Fields
@@ -567,6 +577,7 @@ function Recipe({ data, route, act }) {
           ["Recipe", r.name],
           ["Source", src(r)],
           ["Revision", r.revision],
+          ["Commit", r.commit?.slice(0, 8)],
           [
             "Schedule",
             r.every

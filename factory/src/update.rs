@@ -49,6 +49,32 @@ fn managed() -> Option<PathBuf> {
     (bin.file_name()? == "flowfield" && dir.join(".flowfield-install").is_file())
         .then(|| dir.to_owned())
 }
+// Every managed invocation, including a supervisor or an MCP server in a
+// different store, holds the receipt open. An updater must be its sole user.
+pub fn lease(exclusive: bool) -> Result<Option<fs::File>> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let Some(dir) = managed() else {
+        return Ok(None);
+    };
+    let path = dir.join(".flowfield-install");
+    let file = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)?;
+    if exclusive {
+        file.try_lock().context("installation in use. Let jobs finish and close services and MCP clients before updating")?;
+    } else {
+        file.try_lock_shared()
+            .context("update in progress. Retry after installation finishes")?;
+    }
+    let held = file.metadata()?;
+    let current = path.symlink_metadata()?;
+    ensure!(
+        current.is_file() && current.dev() == held.dev() && current.ino() == held.ino(),
+        "installation changed. Retry the command"
+    );
+    Ok(Some(file))
+}
 fn latest() -> Option<Release> {
     let r: Release = read(&cache()?.join("release.json")).ok()?;
     version(&r.version)?;
@@ -61,14 +87,18 @@ pub fn cached() -> Value {
           "checked_ms":release.map(|r|r.checked_ms)})
 }
 pub fn run(check: bool, machine: bool) -> Result<()> {
+    // Only the embedded installer may upgrade. It runs while we hold the receipt lease.
+    let installer = INSTALLER
+        .trim_end()
+        .strip_suffix("install_flowfield install")
+        .context("invalid embedded installer")?;
+    let installer = format!(
+        "{installer}install_flowfield {}",
+        if check { "check" } else { "update" }
+    );
     let mut command = Command::new("/bin/sh");
     command
-        .args([
-            "-c",
-            INSTALLER,
-            "flowfield",
-            if check { "check" } else { "update" },
-        ])
+        .args(["-c", &installer, "flowfield"])
         .stdin(Stdio::null());
     if !check {
         let dir =

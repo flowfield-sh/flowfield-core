@@ -86,7 +86,7 @@ pub fn queue(home: &Path) -> Result<Value> {
     let p = crate::db::scope(home)?.1;
     for id in crate::db::strings(
         &tx,
-        "SELECT id FROM runs WHERE project=? AND state IN ('queued','running') ORDER BY created DESC,id",
+        "SELECT id FROM runs WHERE project=? AND (state IN ('queued','running') OR (state='interrupted' AND NOT EXISTS(SELECT 1 FROM records WHERE project=runs.project AND kind='reconciled' AND key=runs.id))) ORDER BY created DESC,id",
         [p],
     )? {
         let r = crate::db::run(&tx, p, &id)?;
@@ -100,12 +100,22 @@ pub fn queue(home: &Path) -> Result<Value> {
         }
         let action = if live {
             "supervised"
+        } else if r.state == State::Interrupted {
+            "record_effects"
         } else if r.state == State::Queued && leased.is_empty() {
             "resume"
         } else {
             "reconcile"
         };
-        rows.push(json!({"id":r.id,"state":r.state,"action":action,"live_workers":leased,
+        let next = match action {
+            "resume" => "Review the plan before resuming the queued run",
+            _ if !leased.is_empty() => "Inspect live workers before taking further action",
+            "record_effects" => "Record verified external effects with reconcile before retrying",
+            "reconcile" => "Check processes, containers and external effects before recovery",
+            _ => "Follow the running supervisor",
+        };
+        rows.push(json!({"id":r.id,"state":r.state,"action":action,"next":next,
+            "check_external_effects":matches!(action,"reconcile"|"record_effects"),"live_workers":leased,
             "workers":r.results.iter().filter(|(_,o)|o.state==State::Running).map(|(k,_)|k).collect::<Vec<_>>()}));
     }
     Ok(json!(rows))
@@ -127,6 +137,9 @@ pub fn reconcile(home: &Path, id: &str, note: &str) -> Result<Value> {
         crate::db::get::<Value>(home, "reconciled", id)?.is_none(),
         "reconciliation already recorded"
     );
+    for step in &r.plan.steps {
+        ensure!(!worker_live(&dir, &step.id)?, "worker still active");
+    }
     let receipt = json!({"run":id,"note":note,"at_ms":now()});
     crate::db::set(home, "reconciled", id, &receipt)?;
     Ok(receipt)

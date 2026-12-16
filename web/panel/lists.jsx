@@ -32,6 +32,7 @@ export function Runs({ route, list, at, inbox }) {
             <RunLink route={route} r={r} />
             <small>
               {project(r)} · {r.id.slice(0, 8)}
+              {r.pruned ? " · Files removed" : ""}
             </small>
           </>,
           inbox ? r.questions.join(" ") : <State value={r.state} />,
@@ -162,20 +163,34 @@ export function Index({ route, data }) {
       <section>
         <Table
           headers={["Recipe", "Project", "Source", "Steps", "Execution"]}
-          rows={list.rows.map((r) => [
-            [r.project, r.source, r.name, r.hash].join(":"),
-            <>
-              <RecipeLink route={route} r={r} />
-              <small>
-                {r.name}
-                {r.revision ? " · v" + r.revision : ""}
-              </small>
-            </>,
-            project(r),
-            src(r) + (r.paused ? " · paused" : ""),
-            r.steps.length,
-            access(r),
-          ])}
+          rows={list.rows.map((r) =>
+            r.error
+              ? [
+                  [r.project, r.source, r.name, "invalid"].join(":"),
+                  <>
+                    {r.name}
+                    <small>{r.error}</small>
+                  </>,
+                  project(r),
+                  src(r),
+                  "—",
+                  "Unavailable",
+                ]
+              : [
+                  [r.project, r.source, r.name, r.hash].join(":"),
+                  <>
+                    <RecipeLink route={route} r={r} />
+                    <small>
+                      {r.name}
+                      {r.revision ? " · v" + r.revision : ""}
+                    </small>
+                  </>,
+                  project(r),
+                  src(r) + (r.paused ? " · paused" : ""),
+                  r.steps.length,
+                  access(r),
+                ],
+          )}
         />
         <Pager route={route} data={list} name="Recipes" />
       </section>

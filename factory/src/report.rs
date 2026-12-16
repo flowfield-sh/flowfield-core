@@ -97,7 +97,10 @@ fn passed(r: &Run) -> usize {
 pub fn indexes(home: &Path, refresh: bool) -> Result<()> {
     let all = runs(home)?;
     if refresh {
-        for r in all.iter().filter(|r| !r.state.active()) {
+        for r in all
+            .iter()
+            .filter(|r| !r.state.active() && r.pruned_ms.is_none())
+        {
             let d = crate::engine::directory(home, r);
             let Some(_guard) = lock(&d.join("owner"))? else {
                 continue;

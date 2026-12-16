@@ -512,6 +512,11 @@ fn scoped_mcp_and_role_checks() {
     let reply = wire(d, &["mcp", id], &status);
     let projected: Value =
         serde_json::from_str(reply[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(projected["storage"].get("available_bytes").is_none());
+    assert_eq!(
+        projected["storage"]["output_bytes"],
+        a["storage"]["output_bytes"]
+    );
     assert_eq!(read[0]["result"], projected);
     assert!(projected.get("actor").is_none() && projected.get("report").is_none());
     let list = wire(d, &["gateway"], &[json!({"action":"list"})]);
@@ -788,6 +793,13 @@ fn supervisor_loss_never_restarts_work() {
     assert_eq!(ff(d, &["logs", &id, "bounded"], 0), "started\ndone\n");
     assert!(!dir.join("steps/later").exists());
     assert!(holder().is_none());
+    assert_eq!(ff(d, &["queue"], 0)[0]["action"], "record_effects");
+    ff(
+        d,
+        &["reconcile", &id, "Checked the worker and its outputs"],
+        0,
+    );
+    assert_eq!(ff(d, &["queue"], 0), json!([]));
 }
 
 #[test]
@@ -949,3 +961,5 @@ fn workstream_ledger_is_scoped_idempotent_and_private() {
     assert!(board.contains("<svg aria-hidden=") && !board.contains("@import"));
     assert!(!board.contains("<script"));
 }
+#[path = "runtime/readiness.rs"]
+mod readiness;

@@ -127,6 +127,7 @@ impl Action {
         )
     }
     pub fn execute(self, home: &Path) -> Result<Value> {
+        let _guard = crate::db::upgrade::lease(home, "evidence", false)?;
         Ok(match self {
             Self::List { page, query } => {
                 crate::history::list(home, page.unwrap_or(1), query.as_deref().unwrap_or(""))?

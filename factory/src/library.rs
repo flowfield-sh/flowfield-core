@@ -58,7 +58,7 @@ struct Revision {
     plan: Plan,
 }
 pub fn hash_plan(p: &Plan) -> Result<String> {
-    Ok(blake3::hash(&serde_json::to_vec(p)?).to_hex().to_string())
+    crate::format::digest(p, None)
 }
 const EXAMPLES: &[(&str, &str)] = &[
     ("site", include_str!("../examples/site.json")),
@@ -134,7 +134,7 @@ fn describe(p: &Plan, key: &str, source: &str) -> Result<Value> {
         .collect();
     Ok(
         json!({"source":source,"name":key,"title":p.title,"description":p.description,"tags":p.tags,
-        "hash":revision,"steps":steps,"event":crate::intake::schema(p),
+        "valid":true,"version":p.version,"hash":revision,"steps":steps,"event":crate::intake::schema(p),
         "agents":p.steps.iter().filter(|s|s.agent.is_some()).count(),
         "host":p.steps.iter().any(|s| !s.command.is_empty()&&s.image.is_none())}),
     )
@@ -228,17 +228,18 @@ fn tree_entries(repo: &Path, sha: &str) -> Result<Vec<(String, String)>> {
     let records = git(repo, &["ls-tree", "-z", sha, "--", ".flowfield/recipes/"])?;
     let mut entries = vec![];
     for line in records.split(|b| *b == 0).filter(|b| !b.is_empty()) {
-        let text = std::str::from_utf8(line)?;
+        let text = String::from_utf8_lossy(line);
         let (meta, path) = text.split_once('\t').context("invalid tree")?;
         if let Some(k) = path
             .strip_prefix(".flowfield/recipes/")
             .and_then(|s| s.strip_suffix(".json"))
         {
-            name(k)?;
-            ensure!(
-                meta.starts_with("100644 blob ") || meta.starts_with("100755 blob "),
-                "expected a regular recipe file"
-            );
+            if name(k).is_err()
+                || !(meta.starts_with("100644 blob ") || meta.starts_with("100755 blob "))
+            {
+                entries.push((k.to_owned(), String::new()));
+                continue;
+            }
             entries.push((
                 k.to_string(),
                 meta.split_whitespace().last().context("blob id")?.into(),
@@ -248,11 +249,20 @@ fn tree_entries(repo: &Path, sha: &str) -> Result<Vec<(String, String)>> {
     Ok(entries)
 }
 fn blob(repo: &Path, oid: &str) -> Result<Plan> {
+    ensure!(
+        !oid.is_empty(),
+        "expected a regular recipe with a valid name"
+    );
     let size = String::from_utf8(git(repo, &["cat-file", "-s", oid])?)?
         .trim()
         .parse::<u64>()?;
     ensure!(size <= 1_048_576, "repository recipe exceeds 1 MiB");
-    let plan: Plan = serde_json::from_slice(&git(repo, &["cat-file", "blob", oid])?)?;
+    decode(&git(repo, &["cat-file", "blob", oid])?)
+}
+pub fn decode(bytes: &[u8]) -> Result<Plan> {
+    let doc: Value = serde_json::from_slice(bytes)?;
+    crate::format::check_version(&doc)?;
+    let plan: Plan = serde_json::from_value(doc)?;
     portable(&plan)?;
     Ok(plan)
 }
@@ -275,7 +285,10 @@ pub fn resolve(
     }
     if let Some(key) = reference.strip_prefix("repo/") {
         name(key)?;
-        let repo = repo.context("@repo/ needs --repo PATH and a single commit")?;
+        let local = crate::checkout::source(home);
+        let repo = repo
+            .or(local.as_deref())
+            .context("@repo/ needs --repo PATH or a local store")?;
         let sha = commit(repo, at)?;
         let (_, oid) = tree_entries(repo, &sha)?
             .into_iter()
@@ -307,7 +320,15 @@ pub fn check(home: &Path) -> Result<()> {
 pub fn find(home: &Path, f: &Find) -> Result<Vec<Value>> {
     let mut out = vec![];
     for key in keys(home)? {
-        let e = entry(home, &key)?;
+        let e = match entry(home, &key) {
+            Ok(v) => v,
+            Err(e) => {
+                out.push(
+                    json!({"source":"store","name":key,"error":format!("{e:#}"),"valid":false}),
+                );
+                continue;
+            }
+        };
         for i in (0..e.revisions.len()).rev() {
             out.push(stored(&e, i)?);
             if !f.history {
@@ -316,14 +337,26 @@ pub fn find(home: &Path, f: &Find) -> Result<Vec<Value>> {
         }
     }
     if let Some(repo) = &f.repo {
-        let sha = commit(repo, &f.at)?;
-        for (key, oid) in tree_entries(repo, &sha)? {
-            let plan =
-                blob(repo, &oid).with_context(|| format!("invalid repository recipe {key}"))?;
-            let mut row = describe(&plan, &key, "repository")?;
-            row["reference"] = json!(format!("@repo/{key}"));
-            row["commit"] = json!(sha);
-            out.push(row);
+        let sha = if f.at == "HEAD"
+            && git(repo, &["rev-parse", "--verify", "HEAD"]).is_err()
+            && git(repo, &["rev-parse", "--is-inside-work-tree"]).is_ok()
+        {
+            None
+        } else {
+            Some(commit(repo, &f.at)?)
+        };
+        if let Some(sha) = sha {
+            for (key, oid) in tree_entries(repo, &sha)? {
+                let mut row = match blob(repo, &oid) {
+                    Ok(plan) => describe(&plan, &key, "repository")?,
+                    Err(e) => {
+                        json!({"source":"repository","name":key,"error":format!("{e:#}"),"valid":false})
+                    }
+                };
+                row["reference"] = json!(format!("@repo/{key}"));
+                row["commit"] = json!(sha);
+                out.push(row);
+            }
         }
     }
     for workflow in crate::catalog::list(home)?
